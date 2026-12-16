@@ -554,6 +554,38 @@ body{--line:#292039;--ink:#292039}
  .walking #hud #stick{width:clamp(90px,25vh,116px)}
  #hud #tutorial{top:35%}
 }
+
+.localePicker{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:2px auto 12px;background:linear-gradient(124deg,#22325c,#53429a);border-radius:16px;color:#fff;box-shadow:0 3px #221c3f;line-height:1.25}
+.localePicker span{font-size:16px;overflow-wrap:anywhere;max-width:46%}
+#main #language{flex:1;color:#201a34;font:600 16px system-ui,sans-serif;background:white;margin:0;padding:7px;border:2px solid #1d1c45;min-height:43px}
+.intl body{font-family:system-ui,sans-serif;font-weight:650}
+.intl #panel:not(.adminPanel) :is(button,small,p,h2,h3,.row>div,.tabs>*){overflow-wrap:anywhere;white-space:normal;min-width:0}
+.intl #panel:not(.adminPanel) #mtitle{font-size:clamp(17px,4.6vw,24px);line-height:1.2;overflow-wrap:anywhere}
+.intl #panel:not(.adminPanel) .tabs button{font-size:13px;padding:7px 3px;line-height:1.2}
+.intl #hud nav button label{font-size:13px;letter-spacing:0;max-width:105px}
+.intl #hud #stock button span{font-size:11px;letter-spacing:-.2px;white-space:normal;line-height:1.1;overflow-wrap:anywhere}
+.intl #hud #hint{white-space:normal}
+.intl #hud #tutorial{font-size:12px;white-space:normal;text-align:center;max-width:92vw;width:max-content}
+.intl #main .quickGrid button{font-size:13px}
+#hud #money #coins:before{content:var(--cashLabel)}
+#hud #money #tickets:before{content:var(--ticketLabel)}
+#hud #stick.running:before{content:var(--runLabel)}
+.rtl #panel:not(.adminPanel) :is(p,button,small,.row>div,.localePicker,#mtitle),.rtl :is(#hint,#pin,#toast,#go span,#status,#tasktext){direction:rtl;unicode-bidi:isolate}
+.rtl :is(#friendCode,#code,#language,#nick){direction:ltr}
+@media(pointer:coarse),(max-width:700px){
+ .intl #hud #quick,.intl #hud #right button label{font-size:10px;line-height:11px;letter-spacing:-.25px;max-width:64px}
+ .intl #hud #right button label{background:#143e45;border-radius:7px;padding-inline:3px}
+ .intl #hud #profile small{font-size:10px}
+ .intl #hud #go,.north #hud #go{font-size:17px;white-space:normal;line-height:1.15}
+ .intl #hud #go i{flex-shrink:0;width:28px;height:28px}
+ .intl #hud #lookAt{max-width:52vw;font-size:12px;white-space:normal}
+ .intl #hud #pin{white-space:normal;line-height:1.05}
+ .intl #hud #tasktext{font-size:13px;white-space:normal}
+ .intl #main .quickGrid button{font-size:12px}
+ .intl #panel:not(.adminPanel) .tabs button{font-size:11px}
+ .intl #hud #stock button span{font-size:10px;max-height:22px}
+ .intl #hud #stock button b{font-size:12px}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1089,6 +1121,252 @@ const GearArt=(()=>{
 
 
 </script><script>
+// Offline language packs. Only presentation strings change, never the saved game or protocol.
+const Locale=(()=>{
+ const rows=`ko|한국어|언어 설정 메뉴 업그레이드 뽑기 가방 코드 보스 랭킹 친구 탐험|무밭 운반중 생무 썬무 깍두기|무_뽑기 내려놓기 썰기 무치기 판매 연타! 지금! 준비|농부 닉네임 시작 저장 도움말 소리 닫기 취소 확인|행운 뽑기권 판매금 장착 강화 공격 방어|방_만들기 참가 초대_링크_복사 돕기 나가기|불러오기 소리 시점감도 이동 달리기 박자 무 방 선택|그래픽 절전 높음 자동저장 관리자 등록 해제 실험실 행사 무기
+ko-KP|조선말 (문화어)|언어 설정 차림표 능력높이기 추첨 가방 암호 우두머리 순위 동무 탐사|무우밭 나르는중 생무우 썬무우 깍두기|무우_뽑기 내려놓기 썰기 버무리기 팔기 련속_누르기! 지금! 준비|농장원 별명 시작 보관 도움말 소리 닫기 취소 확인|행운 추첨권 판매액 갖추기 강화 공격 방어|방_만들기 참가 초대주소_복사 일손돕기 나가기|불러오기 소리 시선감도 이동 달리기 박자 무우 방 선택|화면 절전 높음 자동보관 관리원 등록 해제 실험실 행사 무기
+en|English|Language Settings Menu Upgrades Draw Bag Codes Boss Ranks Friends Explore|Field Carry Stock Diced Kimchi|Harvest Unload Chop Mix Sell Tap! Now! Ready|Farmer Nickname Start Save Help Sound Close Cancel OK|Luck Tickets Coins Equip Enhance Attack Defend|Create_room Join Copy_invite Help Leave|Load Sound Sensitivity Move Run Beat Radish Room Select|Graphics Eco High Autosave Admin Register Unlink Lab Events Gear
+ja|日本語|言語 設定 メニュー 強化 ガチャ バッグ コード ボス 順位 フレンド 探索|畑 運搬中 大根 角切り カクテキ|大根を抜く 下ろす 切る 和える 売る 連打！ 今！ 準備完了|農家 ニックネーム 開始 保存 ヘルプ サウンド 閉じる キャンセル 確認|運 チケット 売上 装備 強化 攻撃 防御|部屋を作る 参加 招待リンクをコピー 手伝う 退出|読込 音 感度 移動 走る リズム 大根 部屋 選択|画質 省電力 高 自動保存 管理者 登録 解除 研究所 イベント 装備
+zh-Hans|简体中文|语言 设置 菜单 升级 抽取 背包 兑换码 首领 排行 好友 探索|农田 搬运中 萝卜 萝卜丁 泡萝卜|拔萝卜 放下 切丁 拌匀 出售 连点！ 现在！ 就绪|农夫 昵称 开始 保存 帮助 声音 关闭 取消 确认|幸运 抽奖券 金币 装备 强化 攻击 防御|创建房间 加入 复制邀请链接 帮忙 离开|读取 声音 灵敏度 移动 奔跑 节拍 萝卜 房间 选择|画质 省电 高 自动保存 管理员 注册 解绑 研究所 活动 装备
+zh-Hant|繁體中文|語言 設定 選單 升級 抽獎 背包 兌換碼 首領 排行 好友 探索|農田 搬運中 蘿蔔 蘿蔔丁 泡蘿蔔|拔蘿蔔 放下 切丁 拌勻 出售 連點！ 現在！ 就緒|農夫 暱稱 開始 儲存 說明 聲音 關閉 取消 確認|幸運 抽獎券 金幣 裝備 強化 攻擊 防禦|建立房間 加入 複製邀請連結 幫忙 離開|讀取 聲音 靈敏度 移動 奔跑 節拍 蘿蔔 房間 選擇|畫質 省電 高 自動儲存 管理員 註冊 解除 研究所 活動 裝備
+es|Español|Idioma Ajustes Menú Mejoras Sorteo Bolsa Códigos Jefe Ranking Amigos Explorar|Campo Carga Rábanos Dados Kimchi|Cosechar Descargar Cortar Mezclar Vender ¡Pulsa! ¡Ya! Listo|Agricultor Apodo Empezar Guardar Ayuda Sonido Cerrar Cancelar Aceptar|Suerte Boletos Monedas Equipar Mejorar Atacar Defender|Crear_sala Unirse Copiar_invitación Ayudar Salir|Cargar Sonido Sensibilidad Mover Correr Ritmo Rábano Sala Elegir|Gráficos Ahorro Alta Autoguardado Admin Registrar Desvincular Laboratorio Eventos Equipo
+pt|Português|Idioma Ajustes Menu Melhorias Sorteio Bolsa Códigos Chefe Ranking Amigos Explorar|Horta Carga Rabanete Cubos Kimchi|Colher Descarregar Cortar Misturar Vender Toque! Já! Pronto|Fazendeiro Apelido Iniciar Salvar Ajuda Som Fechar Cancelar OK|Sorte Bilhetes Moedas Equipar Melhorar Atacar Defender|Criar_sala Entrar Copiar_convite Ajudar Sair|Carregar Som Sensibilidade Mover Correr Ritmo Rabanete Sala Escolher|Gráficos Economia Alta Salvamento_automático Admin Registrar Desvincular Laboratório Eventos Equipamento
+fr|Français|Langue Réglages Menu Améliorer Tirage Sac Codes Boss Classement Amis Explorer|Champ Charge Radis Dés Kimchi|Récolter Déposer Couper Mélanger Vendre Tape_! Vite_! Prêt|Fermier Pseudo Jouer Sauver Aide Son Fermer Annuler OK|Chance Tickets Pièces Équiper Renforcer Attaquer Défendre|Créer_un_salon Rejoindre Copier_le_lien Aider Quitter|Charger Son Sensibilité Bouger Courir Rythme Radis Salon Choisir|Graphismes Éco Élevés Sauvegarde_auto Admin Enregistrer Dissocier Labo Événements Équipement
+de|Deutsch|Sprache Einstellungen Menü Ausbau Ziehen Tasche Codes Boss Rang Freunde Erkunden|Feld Last Rettich Würfel Kimchi|Ernten Ablegen Schneiden Mischen Verkaufen Tippen! Jetzt! Bereit|Farmer Spitzname Start Speichern Hilfe Ton Schließen Abbrechen OK|Glück Lose Münzen Anlegen Verstärken Angriff Abwehr|Raum_erstellen Beitreten Einladung_kopieren Helfen Verlassen|Laden Ton Empfindlichkeit Bewegen Rennen Takt Rettich Raum Wählen|Grafik Sparmodus Hoch Autospeichern Admin Registrieren Trennen Labor Events Ausrüstung
+it|Italiano|Lingua Impostazioni Menu Migliorie Estrai Borsa Codici Boss Classifica Amici Esplora|Campo Carico Ravanelli Cubetti Kimchi|Raccogli Scarica Taglia Mescola Vendi Tocca! Ora! Pronto|Contadino Nome Inizia Salva Aiuto Audio Chiudi Annulla OK|Fortuna Biglietti Monete Equipaggia Potenzia Attacca Difendi|Crea_stanza Entra Copia_invito Aiuta Esci|Carica Audio Sensibilità Muovi Corri Ritmo Ravanello Stanza Scegli|Grafica Risparmio Alta Salvataggio_auto Admin Registra Scollega Laboratorio Eventi Attrezzatura
+ru|Русский|Язык Настройки Меню Улучшения Розыгрыш Сумка Коды Босс Рейтинг Друзья Поиск|Поле Груз Редька Кубики Кимчи|Собрать Сложить Нарезать Смешать Продать Жми! Сейчас! Готово|Фермер Ник Начать Сохранить Помощь Звук Закрыть Отмена ОК|Удача Билеты Монеты Надеть Усилить Атака Защита|Создать_комнату Войти Копировать_ссылку Помочь Выйти|Загрузить Звук Чувствительность Движение Бег Ритм Редька Комната Выбрать|Графика Экономия Высокая Автосохранение Администратор Регистрация Отвязать Лаборатория События Снаряжение
+uk|Українська|Мова Налаштування Меню Розвиток Розіграш Сумка Коди Бос Рейтинг Друзі Огляд|Поле Вантаж Редька Кубики Кімчі|Зібрати Викласти Нарізати Змішати Продати Тисни! Зараз! Готово|Фермер Ім’я Почати Зберегти Допомога Звук Закрити Скасувати Гаразд|Удача Квитки Монети Одягнути Посилити Атака Захист|Створити_кімнату Увійти Копіювати_посилання Допомогти Вийти|Завантажити Звук Чутливість Рух Біг Ритм Редька Кімната Обрати|Графіка Економія Висока Автозбереження Адмін Реєстрація Від’єднати Лабораторія Події Спорядження
+pl|Polski|Język Ustawienia Menu Ulepszenia Losuj Torba Kody Boss Ranking Znajomi Odkrywaj|Pole Ładunek Rzodkiew Kostki Kimchi|Zbierz Odłóż Pokrój Wymieszaj Sprzedaj Klikaj! Teraz! Gotowe|Rolnik Pseudonim Start Zapisz Pomoc Dźwięk Zamknij Anuluj OK|Szczęście Losy Monety Załóż Wzmocnij Atak Obrona|Utwórz_pokój Dołącz Kopiuj_zaproszenie Pomóż Wyjdź|Wczytaj Dźwięk Czułość Ruch Bieg Rytm Rzodkiew Pokój Wybierz|Grafika Oszczędna Wysoka Autozapis Admin Zarejestruj Odłącz Laboratorium Wydarzenia Sprzęt
+tr|Türkçe|Dil Ayarlar Menü Geliştir Çekiliş Çanta Kodlar Patron Sıralama Arkadaşlar Keşfet|Tarla Yük Turp Küpler Kimchi|Hasat_et Bırak Doğra Karıştır Sat Dokun! Şimdi! Hazır|Çiftçi Takma_ad Başla Kaydet Yardım Ses Kapat İptal Tamam|Şans Bilet Altın Kuşan Güçlendir Saldır Savun|Oda_kur Katıl Daveti_kopyala Yardım_et Ayrıl|Yükle Ses Hassasiyet Hareket Koş Ritim Turp Oda Seç|Grafikler Tasarruf Yüksek Otomatik_kayıt Yönetici Kaydet Bağlantıyı_kes Laboratuvar Etkinlikler Ekipman
+vi|Tiếng Việt|Ngôn_ngữ Cài_đặt Menu Nâng_cấp Quay Túi Mã Trùm Xếp_hạng Bạn_bè Khám_phá|Ruộng Đang_mang Củ_cải Đã_cắt Kim_chi|Nhổ_củ_cải Đặt_xuống Cắt Trộn Bán Nhấn! Ngay! Sẵn_sàng|Nông_dân Biệt_danh Bắt_đầu Lưu Trợ_giúp Âm_thanh Đóng Hủy OK|May_mắn Vé Xu Trang_bị Cường_hóa Tấn_công Phòng_thủ|Tạo_phòng Tham_gia Sao_chép_liên_kết Giúp Rời_phòng|Tải Âm_thanh Độ_nhạy Di_chuyển Chạy Nhịp Củ_cải Phòng Chọn|Đồ_họa Tiết_kiệm Cao Tự_động_lưu Quản_trị_viên Đăng_ký Hủy_liên_kết Phòng_thí_nghiệm Sự_kiện Thiết_bị
+th|ไทย|ภาษา ตั้งค่า เมนู อัปเกรด สุ่ม กระเป๋า รหัส บอส อันดับ เพื่อน สำรวจ|แปลง ขนย้าย หัวไชเท้า หั่นแล้ว กิมจิ|ถอน วาง หั่น คลุก ขาย แตะรัวๆ! ตอนนี้! พร้อม|ชาวไร่ ชื่อเล่น เริ่ม บันทึก ช่วยเหลือ เสียง ปิด ยกเลิก ตกลง|โชค ตั๋ว เหรียญ สวมใส่ เสริมพลัง โจมตี ป้องกัน|สร้างห้อง เข้าร่วม คัดลอกคำเชิญ ช่วย ออก|โหลด เสียง ความไว เคลื่อนที่ วิ่ง จังหวะ หัวไชเท้า ห้อง เลือก|กราฟิก ประหยัด สูง บันทึกอัตโนมัติ ผู้ดูแล ลงทะเบียน ยกเลิกการเชื่อมโยง ห้องทดลอง กิจกรรม อุปกรณ์
+id|Bahasa Indonesia|Bahasa Pengaturan Menu Tingkatkan Undi Tas Kode Bos Peringkat Teman Jelajah|Ladang Bawaan Lobak Potong Kimchi|Panen Taruh Potong Aduk Jual Ketuk! Sekarang! Siap|Petani Nama_panggilan Mulai Simpan Bantuan Suara Tutup Batal OK|Hoki Tiket Koin Pakai Perkuat Serang Bertahan|Buat_ruang Gabung Salin_undangan Bantu Keluar|Muat Suara Sensitivitas Gerak Lari Irama Lobak Ruang Pilih|Grafik Hemat Tinggi Simpan_otomatis Admin Daftar Putuskan Lab Acara Peralatan
+ms|Bahasa Melayu|Bahasa Tetapan Menu Naik_taraf Cabutan Beg Kod Bos Kedudukan Rakan Teroka|Ladang Muatan Lobak Kiub Kimchi|Tuai Letak Potong Gaul Jual Ketik! Kini! Sedia|Petani Nama_samaran Mula Simpan Bantuan Bunyi Tutup Batal OK|Tuah Tiket Syiling Pakai Kuatkan Serang Bertahan|Cipta_bilik Sertai Salin_jemputan Bantu Keluar|Muat Bunyi Kepekaan Gerak Lari Irama Lobak Bilik Pilih|Grafik Jimat Tinggi Simpan_automatik Pentadbir Daftar Nyahpaut Makmal Acara Peralatan
+fil|Filipino|Wika Mga_setting Menu Upgrade Bunot Bag Code Boss Ranggo Kaibigan Tuklasin|Bukid Dala Labanos Hiniwa Kimchi|Ani Ibaba Hiwa Haluin Ibenta Tapikin! Ngayon! Handa|Magsasaka Palayaw Simula I-save Tulong Tunog Isara Kanselahin OK|Suwerte Tiket Barya Isuot Palakasin Atake Depensa|Gumawa_ng_kuwarto Sumali Kopyahin_ang_imbitasyon Tumulong Umalis|I-load Tunog Sensitibidad Galaw Takbo Ritmo Labanos Kuwarto Piliin|Grapiko Tipid Mataas Awtomatikong_save Admin Magrehistro I-unlink Lab Kaganapan Kagamitan
+ar|العربية|اللغة الإعدادات القائمة تطوير سحب حقيبة رموز زعيم ترتيب أصدقاء استكشاف|حقل حمولة فجل مكعبات كيمتشي|احصد ضع قطّع اخلط بع اضغط! الآن! جاهز|مزارع اللقب ابدأ حفظ مساعدة الصوت إغلاق إلغاء موافق|الحظ تذاكر عملات تجهيز تعزيز هجوم دفاع|إنشاء_غرفة انضمام نسخ_الدعوة مساعدة مغادرة|تحميل الصوت الحساسية تحرك اركض إيقاع فجل غرفة اختيار|الرسومات توفير عالية حفظ_تلقائي المشرف تسجيل إلغاء_الربط المختبر الفعاليات المعدات
+he|עברית|שפה הגדרות תפריט שדרוגים הגרלה תיק קודים בוס דירוג חברים גילוי|שדה מטען צנון קוביות קימצ׳י|קטיף הנחה חיתוך ערבוב מכירה ללחוץ! עכשיו! מוכן|חקלאי כינוי התחלה שמירה עזרה צליל סגירה ביטול אישור|מזל כרטיסים מטבעות ציוד חיזוק התקפה הגנה|יצירת_חדר הצטרפות העתקת_הזמנה עזרה יציאה|טעינה צליל רגישות תנועה ריצה קצב צנון חדר בחירה|גרפיקה חיסכון גבוהה שמירה_אוטומטית מנהל רישום ניתוק מעבדה אירועים ציוד
+fa|فارسی|زبان تنظیمات منو ارتقا قرعه‌کشی کیف کدها غول رتبه دوستان کاوش|مزرعه بار ترب خردشده کیمچی|برداشت تخلیه خردکردن مخلوط فروش بزن! حالا! آماده|کشاورز نام_مستعار شروع ذخیره راهنما صدا بستن لغو تأیید|شانس بلیت سکه تجهیز تقویت حمله دفاع|ساخت_اتاق پیوستن کپی_دعوت کمک خروج|بارگذاری صدا حساسیت حرکت دویدن ریتم ترب اتاق انتخاب|گرافیک اقتصادی بالا ذخیره_خودکار مدیر ثبت لغو_اتصال آزمایشگاه رویدادها تجهیزات
+hi|हिन्दी|भाषा सेटिंग्स मेन्यू सुधार ड्रॉ बैग कोड बॉस रैंक दोस्त खोजें|खेत भार मूली टुकड़े किमची|उखाड़ें उतारें काटें मिलाएँ बेचें दबाएँ! अभी! तैयार|किसान उपनाम शुरू_करें सहेजें मदद आवाज़ बंद_करें रद्द ठीक|किस्मत टिकट सिक्के पहनें बढ़ाएँ हमला बचाव|कमरा_बनाएँ जुड़ें लिंक_कॉपी_करें मदद छोड़ें|लोड आवाज़ संवेदनशीलता चलें दौड़ें ताल मूली कमरा चुनें|ग्राफिक्स बचत उच्च स्वतः_सहेजें व्यवस्थापक पंजीकरण अलग_करें प्रयोगशाला आयोजन उपकरण
+bn|বাংলা|ভাষা সেটিংস মেনু উন্নতি ড্র ব্যাগ কোড বস র‍্যাঙ্ক বন্ধু খুঁজুন|জমি বোঝা মুলা টুকরো কিমচি|তুলুন নামান কাটুন মেশান বিক্রি চাপুন! এখন! প্রস্তুত|কৃষক ডাকনাম শুরু সংরক্ষণ সাহায্য শব্দ বন্ধ বাতিল ঠিক|ভাগ্য টিকিট মুদ্রা পরুন বাড়ান আক্রমণ প্রতিরক্ষা|ঘর_তৈরি যোগ_দিন আমন্ত্রণ_কপি সাহায্য প্রস্থান|লোড শব্দ সংবেদনশীলতা চলুন দৌড়ান তাল মুলা ঘর বাছুন|গ্রাফিক্স সাশ্রয় উচ্চ স্বয়ংক্রিয়_সংরক্ষণ অ্যাডমিন নিবন্ধন বিচ্ছিন্ন গবেষণাগার ইভেন্ট সরঞ্জাম
+ur|اردو|زبان ترتیبات مینو ترقی قرعہ بیگ کوڈ باس درجہ دوست تلاش|کھیت بوجھ مولی ٹکڑے کمچی|اکھاڑیں اتاریں کاٹیں ملائیں بیچیں دبائیں! اب! تیار|کسان عرف آغاز محفوظ_کریں مدد آواز بند منسوخ ٹھیک|قسمت ٹکٹ سکے پہنیں بڑھائیں حملہ دفاع|کمرہ_بنائیں شامل_ہوں دعوت_کاپی_کریں مدد نکلیں|لوڈ آواز حساسیت چلیں دوڑیں تال مولی کمرہ منتخب_کریں|گرافکس بچت اعلیٰ خودکار_محفوظ منتظم رجسٹر الگ_کریں تجربہ_گاہ تقریبات سامان
+ta|தமிழ்|மொழி அமைப்புகள் பட்டி மேம்பாடு குலுக்கல் பை குறியீடு தலைவன் தரவரிசை நண்பர்கள் ஆராய்க|வயல் சுமை முள்ளங்கி துண்டுகள் கிம்ச்சி|பறி இறக்கு வெட்டு கல விற்பனை தட்டு! இப்போது! தயார்|விவசாயி புனைப்பெயர் தொடங்கு சேமி உதவி ஒலி மூடு ரத்து சரி|அதிர்ஷ்டம் சீட்டுகள் நாணயம் அணி மேம்படுத்து தாக்கு தடு|அறை_உருவாக்கு இணை அழைப்பை_நகலெடு உதவு வெளியேறு|ஏற்று ஒலி உணர்திறன் நகரு ஓடு தாளம் முள்ளங்கி அறை தேர்வு|வரைகலை சிக்கனம் உயர் தானியங்கிச்_சேமிப்பு நிர்வாகி பதிவு துண்டி ஆய்வகம் நிகழ்வுகள் கருவிகள்
+ne|नेपाली|भाषा सेटिङ मेनु सुधार चिठ्ठा झोला कोड बोस क्रम साथी खोज|बारी भार मुला टुक्रा किम्ची|उखेल राख काट मिसाऊ बेच थिच! अहिले! तयार|किसान उपनाम सुरु बचत मद्दत ध्वनि बन्द रद्द ठीक|भाग्य टिकट सिक्का लगाऊ बढाऊ आक्रमण रक्षा|कोठा_बनाऊ जोडिनु निमन्त्रणा_कपी मद्दत निस्कनु|लोड ध्वनि संवेदनशीलता हिँड दौड ताल मुला कोठा छान|ग्राफिक्स बचत उच्च स्वतः_बचत प्रशासक दर्ता छुट्याउनुहोस् प्रयोगशाला कार्यक्रम उपकरण
+nl|Nederlands|Taal Instellingen Menu Upgrades Trekking Tas Codes Baas Rang Vrienden Ontdek|Veld Lading Radijs Blokjes Kimchi|Oogst Los Snijd Meng Verkoop Tik! Nu! Klaar|Boer Bijnaam Start Opslaan Hulp Geluid Sluiten Annuleren OK|Geluk Loten Munten Draag Versterk Aanval Verdedig|Kamer_maken Deelnemen Link_kopiëren Helpen Verlaten|Laden Geluid Gevoeligheid Bewegen Rennen Ritme Radijs Kamer Kies|Beeld Zuinig Hoog Automatisch_opslaan Beheerder Registreren Ontkoppelen Lab Evenementen Uitrusting
+sv|Svenska|Språk Inställningar Meny Förbättra Lotteri Väska Koder Boss Rankning Vänner Utforska|Fält Last Rättika Tärnat Kimchi|Skörda Lasta_av Hacka Blanda Sälj Tryck! Nu! Klar|Bonde Smeknamn Starta Spara Hjälp Ljud Stäng Avbryt OK|Tur Lotter Mynt Utrusta Förstärk Anfall Försvara|Skapa_rum Anslut Kopiera_inbjudan Hjälp Lämna|Ladda Ljud Känslighet Flytta Spring Takt Rättika Rum Välj|Grafik Sparläge Hög Autospara Admin Registrera Koppla_bort Labb Evenemang Utrustning
+da|Dansk|Sprog Indstillinger Menu Opgrader Træk Taske Koder Boss Rang Venner Udforsk|Mark Last Radise Tern Kimchi|Høst Aflæs Hak Bland Sælg Tryk! Nu! Klar|Landmand Kaldenavn Start Gem Hjælp Lyd Luk Annuller OK|Held Lodder Mønter Udstyr Styrk Angrib Forsvar|Opret_rum Deltag Kopiér_invitation Hjælp Forlad|Indlæs Lyd Følsomhed Bevæg Løb Rytme Radise Rum Vælg|Grafik Spar Høj Autogem Admin Registrer Afbryd Lab Begivenheder Udstyr
+nb|Norsk bokmål|Språk Innstillinger Meny Oppgrader Trekning Veske Koder Boss Rang Venner Utforsk|Åker Last Reddik Terninger Kimchi|Høst Less_av Kutt Bland Selg Trykk! Nå! Klar|Bonde Kallenavn Start Lagre Hjelp Lyd Lukk Avbryt OK|Flaks Lodd Mynter Utstyr Styrk Angrip Forsvar|Lag_rom Bli_med Kopier_invitasjon Hjelp Forlat|Last_inn Lyd Følsomhet Beveg Løp Takt Reddik Rom Velg|Grafikk Spar Høy Autolagring Admin Registrer Koble_fra Lab Hendelser Utstyr
+fi|Suomi|Kieli Asetukset Valikko Päivitys Arvonta Laukku Koodit Pomo Sijat Kaverit Tutki|Pelto Kuorma Retiisi Kuutiot Kimchi|Korjaa Pura Pilko Sekoita Myy Paina! Nyt! Valmis|Viljelijä Nimimerkki Aloita Tallenna Ohje Ääni Sulje Peruuta OK|Onni Arvat Kolikot Varusta Vahvista Hyökkää Puolusta|Luo_huone Liity Kopioi_kutsu Auta Poistu|Lataa Ääni Herkkyys Liiku Juokse Rytmi Retiisi Huone Valitse|Grafiikka Säästö Korkea Automaattitallennus Ylläpitäjä Rekisteröi Irrota Labra Tapahtumat Varusteet
+cs|Čeština|Jazyk Nastavení Menu Vylepšit Losování Batoh Kódy Boss Pořadí Přátelé Objevuj|Pole Náklad Ředkev Kostky Kimči|Sklidit Vyložit Krájet Míchat Prodat Klikej! Teď! Hotovo|Farmář Přezdívka Začít Uložit Pomoc Zvuk Zavřít Zrušit OK|Štěstí Lístky Mince Nasadit Posílit Útok Obrana|Vytvořit_místnost Připojit Kopírovat_pozvánku Pomoci Odejít|Načíst Zvuk Citlivost Pohyb Běh Rytmus Ředkev Místnost Vybrat|Grafika Úsporná Vysoká Automatické_ukládání Správce Registrovat Odpojit Laboratoř Akce Výbava
+sk|Slovenčina|Jazyk Nastavenia Menu Vylepšiť Žrebovanie Batoh Kódy Boss Poradie Priatelia Objavuj|Pole Náklad Reďkev Kocky Kimči|Zberať Vyložiť Krájať Miešať Predať Klikaj! Teraz! Hotovo|Farmár Prezývka Začať Uložiť Pomoc Zvuk Zavrieť Zrušiť OK|Šťastie Lístky Mince Nasadiť Posilniť Útok Obrana|Vytvoriť_miestnosť Pripojiť Kopírovať_pozvánku Pomôcť Odísť|Načítať Zvuk Citlivosť Pohyb Beh Rytmus Reďkev Miestnosť Vybrať|Grafika Úsporná Vysoká Automatické_ukladanie Správca Registrovať Odpojiť Laboratórium Udalosti Výbava
+hu|Magyar|Nyelv Beállítások Menü Fejlesztés Sorsolás Táska Kódok Főellenség Ranglista Barátok Felfedezés|Föld Teher Retek Kockák Kimcsi|Szüret Lerak Vág Kever Elad Koppints! Most! Kész|Gazda Becenév Indítás Mentés Súgó Hang Bezár Mégse OK|Szerencse Jegyek Érmék Felszerel Erősít Támadás Védekezés|Szoba_létrehozása Csatlakozás Meghívó_másolása Segítség Kilépés|Betöltés Hang Érzékenység Mozgás Futás Ritmus Retek Szoba Válassz|Grafika Takarékos Magas Automatikus_mentés Admin Regisztráció Leválasztás Labor Események Felszerelés
+ro|Română|Limbă Setări Meniu Upgrade Extragere Geantă Coduri Șef Clasament Prieteni Explorează|Câmp Marfă Ridichi Cuburi Kimchi|Culege Descarcă Taie Amestecă Vinde Apasă! Acum! Gata|Fermier Poreclă Începe Salvează Ajutor Sunet Închide Anulează OK|Noroc Bilete Monede Echipează Întărește Atacă Apără|Creează_cameră Alătură-te Copiază_invitația Ajută Ieși|Încarcă Sunet Sensibilitate Mișcare Aleargă Ritm Ridiche Cameră Alege|Grafică Economic Ridicată Salvare_automată Admin Înregistrare Deconectare Laborator Evenimente Echipament
+el|Ελληνικά|Γλώσσα Ρυθμίσεις Μενού Αναβάθμιση Κλήρωση Τσάντα Κωδικοί Αρχηγός Κατάταξη Φίλοι Εξερεύνηση|Αγρός Φορτίο Ραπάνι Κύβοι Κίμτσι|Μάζεψε Άφησε Κόψε Ανάμειξε Πούλησε Πάτα! Τώρα! Έτοιμο|Αγρότης Ψευδώνυμο Έναρξη Αποθήκευση Βοήθεια Ήχος Κλείσιμο Ακύρωση ΟΚ|Τύχη Λαχνοί Νομίσματα Εξοπλισμός Ενίσχυση Επίθεση Άμυνα|Νέο_δωμάτιο Συμμετοχή Αντιγραφή_πρόσκλησης Βοήθεια Έξοδος|Φόρτωση Ήχος Ευαισθησία Κίνηση Τρέξιμο Ρυθμός Ραπάνι Δωμάτιο Επιλογή|Γραφικά Οικονομία Υψηλά Αυτόματη_αποθήκευση Διαχειριστής Εγγραφή Αποσύνδεση Εργαστήριο Εκδηλώσεις Εξοπλισμός
+bg|Български|Език Настройки Меню Ъпгрейд Теглене Чанта Кодове Бос Класация Приятели Открий|Нива Товар Ряпа Кубчета Кимчи|Събери Разтовари Нарежи Смеси Продай Натискай! Сега! Готово|Фермер Прякор Старт Запази Помощ Звук Затвори Отказ ОК|Късмет Билети Монети Екипирай Подсили Атака Защита|Създай_стая Влез Копирай_поканата Помогни Излез|Зареди Звук Чувствителност Движение Бяг Ритъм Ряпа Стая Избери|Графика Икономична Висока Автозапис Админ Регистрация Откачане Лаборатория Събития Екипировка
+hr|Hrvatski|Jezik Postavke Izbornik Nadogradi Izvlačenje Torba Kodovi Šef Poredak Prijatelji Istraži|Polje Teret Rotkva Kocke Kimchi|Uberi Odloži Reži Miješaj Prodaj Pritisni! Sad! Spremno|Farmer Nadimak Počni Spremi Pomoć Zvuk Zatvori Odustani U_redu|Sreća Listići Novčići Opremi Ojačaj Napad Obrana|Stvori_sobu Pridruži_se Kopiraj_poziv Pomozi Izađi|Učitaj Zvuk Osjetljivost Kretanje Trčanje Ritam Rotkva Soba Odaberi|Grafika Štedljiva Visoka Automatsko_spremanje Admin Registriraj Odspoji Laboratorij Događaji Oprema
+sr|Српски|Језик Подешавања Мени Надоградња Извлачење Торба Кодови Шеф Поредак Пријатељи Истражи|Поље Терет Ротква Коцке Кимчи|Убери Спусти Сеци Мешај Продај Притисни! Сада! Спремно|Фармер Надимак Почни Сачувај Помоћ Звук Затвори Откажи У_реду|Срећа Листићи Новчићи Опреми Ојачај Напад Одбрана|Направи_собу Придружи_се Копирај_позив Помози Изађи|Учитај Звук Осетљивост Кретање Трчање Ритам Ротква Соба Изабери|Графика Штедљива Висока Аутоматско_чување Админ Региструј Одвоји Лабораторија Догађаји Опрема
+sl|Slovenščina|Jezik Nastavitve Meni Nadgradi Žreb Torba Kode Šef Lestvica Prijatelji Razišči|Polje Tovor Redkev Kocke Kimči|Poberi Odloži Nareži Mešaj Prodaj Tapkaj! Zdaj! Pripravljeno|Kmet Vzdevek Začni Shrani Pomoč Zvok Zapri Prekliči V_redu|Sreča Srečke Kovanci Opremi Okrepi Napad Obramba|Ustvari_sobo Pridruži_se Kopiraj_vabilo Pomagaj Izhod|Naloži Zvok Občutljivost Premik Tek Ritem Redkev Soba Izberi|Grafika Varčna Visoka Samodejno_shranjevanje Skrbnik Registracija Odklopi Laboratorij Dogodki Oprema
+et|Eesti|Keel Seaded Menüü Uuenda Loos Kott Koodid Boss Edetabel Sõbrad Avasta|Põld Koorem Redis Kuubikud Kimchi|Korja Laadi_maha Lõika Sega Müü Vajuta! Nüüd! Valmis|Talunik Hüüdnimi Alusta Salvesta Abi Heli Sulge Tühista OK|Õnn Piletid Mündid Varusta Tugevda Ründa Kaitse|Loo_tuba Liitu Kopeeri_kutse Aita Lahku|Laadi Heli Tundlikkus Liigu Jookse Rütm Redis Tuba Vali|Graafika Sääst Kõrge Automaatsalvestus Haldur Registreeri Eemalda Labor Sündmused Varustus
+lv|Latviešu|Valoda Iestatījumi Izvēlne Uzlabot Izloze Soma Kodi Boss Tops Draugi Izpētīt|Lauks Krava Rutki Kubiņi Kimči|Novākt Izkraut Griezt Maisīt Pārdot Spied! Tagad! Gatavs|Zemnieks Segvārds Sākt Saglabāt Palīdzība Skaņa Aizvērt Atcelt Labi|Veiksme Biļetes Monētas Aprīkot Stiprināt Uzbrukt Aizstāvēties|Izveidot_istabu Pievienoties Kopēt_ielūgumu Palīdzēt Iziet|Ielādēt Skaņa Jutība Kustība Skriet Ritms Rutks Istaba Izvēlies|Grafika Taupīga Augsta Autosaglabāšana Administrators Reģistrēt Atvienot Laboratorija Notikumi Aprīkojums
+lt|Lietuvių|Kalba Nustatymai Meniu Gerinti Burtai Krepšys Kodai Bosas Reitingas Draugai Tyrinėti|Laukas Krovinys Ridikai Kubeliai Kimči|Surinkti Iškrauti Pjaustyti Maišyti Parduoti Spausk! Dabar! Paruošta|Ūkininkas Slapyvardis Pradėti Išsaugoti Pagalba Garsas Uždaryti Atšaukti Gerai|Sėkmė Bilietai Monetos Uždėti Stiprinti Pulti Gintis|Kurti_kambarį Prisijungti Kopijuoti_kvietimą Padėti Išeiti|Įkelti Garsas Jautrumas Judėti Bėgti Ritmas Ridikas Kambarys Pasirinkti|Grafika Taupi Aukšta Automatinis_įrašymas Administratorius Registruoti Atsieti Laboratorija Įvykiai Įranga
+ca|Català|Idioma Opcions Menú Millores Sorteig Bossa Codis Cap Rànquing Amics Explora|Camp Càrrega Raves Daus Kimchi|Collir Deixar Tallar Barrejar Vendre Prem! Ara! A_punt|Pagès Àlies Començar Desar Ajuda So Tancar Cancel·lar D’acord|Sort Bitllets Monedes Equipar Millorar Atacar Defensar|Crear_sala Unir-se Copiar_invitació Ajudar Sortir|Carrega So Sensibilitat Mou Córrer Ritme Rave Sala Tria|Gràfics Estalvi Alta Desament_automàtic Admin Registra Desvincula Laboratori Esdeveniments Equip
+sw|Kiswahili|Lugha Mipangilio Menyu Boresha Droo Begi Misimbo Bosi Nafasi Marafiki Gundua|Shamba Mzigo Figili Vipande Kimchi|Vuna Shusha Kata Changanya Uza Bonyeza! Sasa! Tayari|Mkulima Jina_maarufu Anza Hifadhi Usaidizi Sauti Funga Ghairi Sawa|Bahati Tiketi Sarafu Vaa Imarisha Shambulia Linda|Unda_chumba Jiunge Nakili_mwaliko Saidia Ondoka|Pakia Sauti Unyeti Songa Kimbia Mdundo Figili Chumba Chagua|Picha Akiba Juu Hifadhi_otomatiki Msimamizi Sajili Tenganisha Maabara Matukio Vifaa
+af|Afrikaans|Taal Instellings Kieslys Opgradeer Trekking Sak Kodes Baas Rang Vriende Verken|Land Vrag Radyse Blokkies Kimchi|Oes Aflaai Sny Meng Verkoop Tik! Nou! Gereed|Boer Bynaam Begin Stoor Hulp Klank Sluit Kanselleer OK|Geluk Kaartjies Munte Toerus Versterk Aanval Verdedig|Skep_kamer Sluit_aan Kopieer_skakel Help Verlaat|Laai Klank Sensitiwiteit Beweeg Hardloop Ritme Radys Kamer Kies|Grafika Spaar Hoog Outostoor Admin Registreer Ontkoppel Lab Gebeure Toerusting
+mn|Монгол|Хэл Тохиргоо Цэс Ахиц Сугалаа Цүнх Код Босс Чансаа Найзууд Судлах|Талбай Ачаа Манжин Шоо Кимчи|Хураах Буулгах Хэрчих Холих Зарах Дар! Одоо! Бэлэн|Тариачин Хоч Эхлэх Хадгалах Тусламж Дуу Хаах Цуцлах За|Аз Тасалбар Зоос Өмсөх Сайжруулах Дайрах Хамгаалах|Өрөө_үүсгэх Нэгдэх Урилга_хуулах Туслах Гарах|Ачаалах Дуу Мэдрэмж Хөдлөх Гүйх Хэмнэл Манжин Өрөө Сонгох|Дүрслэл Хэмнэлт Өндөр Автомат_хадгалалт Админ Бүртгэх Салгах Лаборатори Үйл_явдал Хэрэгсэл
+kk|Қазақша|Тіл Баптаулар Мәзір Жетілдіру Ұтыс Сөмке Кодтар Босс Рейтинг Достар Зерттеу|Егіс Жүк Шалғам Текше Кимчи|Жинау Түсіру Турау Араластыру Сату Бас! Қазір! Дайын|Диқан Лақап_ат Бастау Сақтау Көмек Дыбыс Жабу Болдырмау Жарайды|Сәттілік Билет Тиын Киіну Күшейту Шабуыл Қорғаныс|Бөлме_ашу Қосылу Шақыруды_көшіру Көмектесу Шығу|Жүктеу Дыбыс Сезімталдық Қозғалу Жүгіру Ырғақ Шалғам Бөлме Таңдау|Графика Үнемдеу Жоғары Автосақтау Әкімші Тіркеу Ажырату Зертхана Оқиғалар Жабдық
+uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting Do‘stlar Izlash|Dala Yuk Turp Bo‘lak Kimchi|Yig‘ish Tushirish Kesish Aralashtirish Sotish Bos! Hozir! Tayyor|Dehqon Taxallus Boshlash Saqlash Yordam Ovoz Yopish Bekor Xo‘p|Omad Chiptalar Tangalar Jihozlash Kuchaytirish Hujum Himoya|Xona_yaratish Qo‘shilish Taklifni_nusxalash Yordamlash Chiqish|Yuklash Ovoz Sezgirlik Yurish Yugurish Ritm Turp Xona Tanlash|Grafika Tejamkor Yuqori Avtomatik_saqlash Admin Ro‘yxatdan_o‘tish Uzish Laboratoriya Tadbirlar Jihoz`.split('\n')
+ const keys='language settings menu up draw bag code boss rank party regions field carry raw cut mix harvest unload chop season sell tap now ready farmer nickname start save help sound close cancel ok luck tickets coins equip forge attack guard host join invite assist leave load audio gain move run beat radish room choose graphics eco high autosave admin register unlink lab events gear'.split(' ')
+ const packs=new Map()
+ for(const row of rows){
+  const [id,name,...parts]=row.split('|'),values=parts.join(' ').split(' ').map(x=>x.replaceAll('_',' '))
+  if(values.length!==keys.length)throw Error('Locale: '+id)
+  packs.set(id,{name,...Object.fromEntries(keys.map((k,i)=>[k,values[i]]))})
+ }
+ const store='kkakdugi.language'
+ function auto(){
+  for(const value of navigator.languages||[navigator.language]){
+   if(packs.has(value))return value
+   if(/^zh/.test(value))return /^zh-(TW|HK|MO|Hant)/i.test(value)?'zh-Hant':'zh-Hans'
+   const short=value.split('-')[0]
+   if(packs.has(short))return short
+   if(short==='no')return 'nb'
+   if(short==='tl')return 'fil'
+  }
+  return 'en'
+ }
+ let id=auto(),dict,words
+ try{const saved=localStorage.getItem(store);if(packs.has(saved))id=saved}catch{}
+ const aliases={
+ language:'언어',settings:'설정|설정과 저장',menu:'메뉴|농장 메뉴',up:'업그레이드|농장 업그레이드',draw:'장비 뽑기|무료 장비 뽑기|뽑기',bag:'가방|내 장비 가방|가방 열기|장비 교체',code:'코드|보상 코드|코드 입력',boss:'보스|보스 토벌전',rank:'랭킹|서버 최고 기록|내 최고 기록',party:'친구|친구와 플레이|함께 농사짓기',regions:'탐험|지역 이동|농장 탐험',
+ field:'무밭|무밭 확장|내 농장|나의 농장|밭',carry:'운반 중|운반|무 옮기기|운반량|무 옮기기',raw:'쌓인 무|무더미',cut:'썬 무',mix:'깍두기|오늘 담근 깍두기',harvest:'무 뽑기|무 더 뽑기|수확|수확하기|수확량|농기구',unload:'무 내려놓기|도마로 옮기기',chop:'무 썰기|썰기|썰기량|도마|부엌칼|무 썰러 가기',season:'양념 무치기|무치기|무치기량|양념 대야|김장장갑',sell:'깍두기 판매하기|깍두기 판매|판매|판매대|팝니다',
+ tap:'연타!|연타|클릭',now:'지금!',ready:'작업 가능|판매 가능',farmer:'농부|새싹 농부',nickname:'농부 이름 정하기|닉네임|닉네임 변경',start:'농장 시작하기',save:'저장',load:'파일 불러오기|복구 키로 이어하기',help:'도움말|깍두기 만드는 순서',gain:'터치 시점 감도',sound:'효과음',close:'닫기',cancel:'취소|작업 취소',ok:'확인|받기|보상 받기',luck:'행운',tickets:'뽑기권|무료권|무료 뽑기권',coins:'판매금',equip:'장착',forge:'장비 강화|강화 시도',attack:'공격|보스 검',guard:'방어|보스 방패',host:'방 만들기',join:'참가|친구 방 참가',invite:'초대 링크 복사',assist:'돕기',leave:'방 나가기|방 닫기',move:'이동',run:'달리기',beat:'박자 맞추기',radish:'무|청잎무',room:'방 코드'
+ }
+ const extraEn={
+ '이 브라우저에 자동 저장':'Autosaved in this browser','브라우저 데이터를 지우기 전에 파일로 저장해 줘.':'Export a save before clearing browser data.','서버 자동 저장':'Server autosave','다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'Keep your recovery key to continue on another device.',
+ '관리자 기기 등록':'Register admin device','기기 등록 해제':'Unlink device','관리자 인증':'Admin login','관리자 패널':'Admin panel','관리자':'Admin','그래픽 품질':'Graphics','절전':'Eco','높음':'High','시점 변경':'Camera','다음 위치 바라보기 (R)':'Target (R)',
+ '컨베이어 벨트':'Conveyor','수확한 무를 도마로 자동 운반':'Automatically deliver radishes to the board.','설치 완료':'Installed','자동 운반':'Automatic','무제한 운반':'Unlimited','최대':'Max','밭과 재료가 가득 찼을 때의 작업량과 난이도':'Batch size and difficulty at full capacity',
+ '행운 이벤트':'Luck event','보유':'Owned','가치':'Value','기본':'Basic','일반':'Common','외계':'Cosmic','초희귀':'Ultra rare','토벌 전용':'Boss drop','특별':'Special','스타터':'Starter','장착 중':'Equipped','신규 발견!':'New!','이미 보유':'Owned','바로 보기':'Skip','효과':'Power','도감 · 보상':'Collection','돌연변이 무 도감':'Mutations','돌연변이 도감':'Mutations','수령 완료':'Claimed','사용한 코드':'Used codes','코드 하나당 한 번씩 받을 수 있어!':'Each code works once.','첫 농장이라면':'Try','을 입력해 봐.':'!',
+ '초록 들판':'Green fields','노을 사막':'Sunset desert','유리 설산':'Crystal peaks','별고리 우주':'Starlight','사금무':'Gold radish','서리무':'Frost radish','성운무':'Nebula radish','현재 농장':'Current','연구소':'Lab','이벤트':'Events','유성우':'Meteor shower','황금비':'Golden rain','거대 무':'Giant radish','거대 무 출현':'Giant radish','진행 중':'Active','다음':'Next','황금':'Gold','다이아':'Diamond','무지개':'Rainbow','우주':'Space','심기':'Plant','개발':'Develop','표본 부족':'Need samples','지역 기본 품종':'Local variety','재배 중':'Growing','판매한 깍두기':'Kimchi sold','보스 승리':'Boss wins','육론 마스크를 넘어 세계 1위로!':'Become the richest farmer on Earth!','우주 최고 부자':'Richest in the universe','이어하기':'Continue','엔딩 보기':'Ending',
+ '방장':'Host','나':'Me','초대 링크를 복사했어!':'Invite copied!','이미 4명이 있는 방이야.':'Room full.','방을 찾지 못했어. 코드와 방장이 접속 중인지 확인해 줘.':'Room not found. Check the code and ask the host to stay online.','친구 방 연결이 종료됐어.':'Disconnected.','진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.':'Progress stays in your browser. Direct connections may reveal your IP address. Share codes only with friends you trust.',
+ '각자 농장을 키우면서 일손을 60초간 돕거나 함께 보스를 잡아 봐. 방장이 나가면 방이 닫혀.':'Help for 60 seconds or fight together. The room closes when the host leaves.',
+ '한글 완성형, 영문, 숫자로 1~15자까지 입력해 줘.':'Use 1–15 Korean or English letters or digits.','사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.':'Choose a different nickname.','농장으로 돌아가기':'Return','농장 지도':'Map','운반 중인 무가 없어.':'Nothing to unload.','먼저 무를 내려놔 줘':'Unload first','먼저 무를 썰어 줘':'Chop first','먼저 양념을 무쳐 줘':'Mix first','박자 성공!':'Perfect!','조금 늦었어요':'Late','조금 일찍 눌렀어요':'Early','판매금이 부족해! 깍두기를 더 팔아 보자.':'Sell more kimchi first.','새싹':'Sprout','유자':'Yuzu','대숲':'Bamboo','청해':'Ocean','들녘':'Meadow','새벽':'Dawn','해오름':'Sunrise','청자':'Celadon','홍매화':'Plum','설산':'Snow','황금벌':'Golden bee','달토끼':'Moon rabbit','오로라':'Aurora','노을':'Sunset','혜성':'Comet','성운':'Nebula','초신성':'Supernova','은하핵':'Galaxy','고무래':'Rake','손갈퀴':'Claw','발판삽':'Spade','수확 집게':'Tongs','거대 무왕':'Radish King','화산 고추':'Volcano pepper','보상 받기':'Redeem','그래픽':'Graphics'
+ }
+ const north={'닉네임':'별명','친구':'동무','메뉴':'차림표','업그레이드':'능력높이기','장비 뽑기':'장비추첨','뽑기권':'추첨권','코드':'암호','박자 맞추기':'장단 맞추기','연타':'련속 누르기','무밭':'무우밭','무 뽑기':'무우 뽑기','무 썰기':'무우 썰기','무 더 뽑기':'무우 더 뽑기','무를':'무우를','무가':'무우가','휴대폰':'손전화','버튼':'단추','클릭':'누르기','가방':'가방','이벤트':'행사','레벨':'단계','효과음':'효과소리','보스':'우두머리','화면 드래그로 둘러보기':'화면을 밀어 둘러보기','저장':'보관','팝니다':'팝니다','그래픽 품질':'화면 질','초대 링크':'초대주소','서버':'봉사기','모바일':'손전화','데이터':'자료','파일':'파일'}
+ function activate(key,save=true){
+  if(!packs.has(key))return false
+  id=key;words=packs.get(id)
+  if(save)try{localStorage.setItem(store,id)}catch{}
+  const root=document.documentElement
+  root.lang=id
+  root.classList.toggle('intl',!id.startsWith('ko'))
+  root.classList.toggle('north',id==='ko-KP')
+  root.classList.toggle('rtl',/^(ar|he|fa|ur)$/.test(id))
+  const map=new Map(Object.entries(extraEn))
+  for(const [k,names] of Object.entries(aliases))for(const name of names.split('|'))map.set(name,words[k])
+  map.set('소리 켜짐',words.sound+' ✓');map.set('소리 꺼짐',words.sound+' ×')
+  map.set('방 코드 10자리',words.room+' · A–F / 0–9')
+  map.set('최대 4명 · 일손 돕기 · 협동 보스','1–4 · '+words.assist+' · '+words.boss)
+  map.set('초대받았다면 친구의 방 코드를 확인해 줘.',words.join+' · '+words.room+' ↓')
+  map.set('친구의 방에 연결하는 중…',words.join+'…');map.set('방을 만드는 중…',words.host+'…')
+  map.set('무치기 완료',words.season+' ✓');map.set('무 뽑기 완료',words.harvest+' ✓')
+  map.set('수확 완료',words.harvest+' ✓');map.set('썰기 완료',words.chop+' ✓')
+  map.set('판매 완료',words.sell+' ✓');map.set('운반 완료',words.unload+' ✓')
+  map.set('양념이 골고루 묻었어!',words.season+' ✓')
+  map.set('밭에 있는 무',words.field)
+  map.set('무를 도마로 가져가.',words.carry+' → '+words.unload)
+  map.set('연타로 게이지를 채워. 멈추면 게이지가 줄어들어.',words.tap+' → 100%')
+  map.set('버튼을 빠르게 여러 번 눌러.',words.tap+' × N')
+  map.set('흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.',words.beat+' · 🟩 → '+words.tap)
+  map.set('줄을 선 손님에게 깍두기를 팔아.',words.mix+' → '+words.sell+' → '+words.coins)
+  map.set('깍두기 만들기','Kkakdugi · '+words.mix)
+  map.set('장비 뽑기  ·  1장',words.draw+' · 1 🎟')
+  map.set('외계 장비 뽑기  ·  1장','🛸 '+words.draw+' · 1 🎟')
+  map.set('친구 방 연결 완료!',words.party+' ✓')
+  map.set('혼자 플레이로 돌아왔어.',words.leave+' ✓')
+  map.set('농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.',words.nickname+' · 1–15 (A–Z, a–z, 0–9, 한글) · No offensive names.')
+  map.set('WASD 이동　Shift 달리기　드래그로 둘러보기　Alt 마우스 고정　R 목표 보기','WASD '+words.move+' · Shift '+words.run+' · Alt 🖱 · R ➤')
+  map.set('왼쪽 이동 · 화면 드래그로 둘러보기','◉ '+words.move+' · ↔ '+words.gain)
+  map.set('박자 성공!',words.beat+' ✓')
+  map.set('초록 칸에서 눌러!',words.tap+' 🟩')
+  map.set('미발견','?')
+  map.set('방 코드를 확인해 줘.',words.room+' ?')
+  map.set('설정과 저장',words.settings+' · '+words.save)
+  map.set('장비 강화',words.forge)
+  map.set('연구소','⚗ Lab');map.set('이벤트','Events')
+  map.set('유성우','☄ Meteor');map.set('황금비','Gold rain')
+  map.set('돌연변이 무 도감','Mutations')
+  map.set('청잎무',words.radish)
+  map.set('나의 농장',words.field)
+  map.set('박자 맞추기',words.beat)
+  map.set('보스 검','⚔ '+words.attack);map.set('보스 방패','🛡 '+words.guard)
+  map.set('농기구','⛏ '+words.harvest);map.set('부엌칼','🔪 '+words.chop);map.set('김장장갑','🧤 '+words.season)
+  for(const [label,key] of Object.entries({'그래픽 품질':'graphics','절전':'eco','높음':'high','이 브라우저에 자동 저장':'autosave','서버 자동 저장':'autosave','관리자':'admin','연구소':'lab','이벤트':'events','장비':'gear'}))map.set(label,words[key])
+  for(const [key,val] of Object.entries({
+   '관리자 기기 등록':words.admin+' · '+words.register,'기기 등록 해제':words.admin+' · '+words.unlink,
+   '관리자 인증':words.admin,'관리자 패널':words.admin,'브라우저 데이터를 지우기 전에 파일로 저장해 줘.':'🌐 → 💾 · '+words.save+' (.json)',
+   '연타로 게이지를 채워. 멈추면 게이지가 줄어들어.':words.tap+' → 100%','수확한 무를 도마로 가져가.':words.carry+' → '+words.unload,
+   '터치 시점 감도':words.gain,'연타!':words.tap,'장비 뽑기':words.draw,
+   '거대 무':'Giant '+words.radish,'수확 가치 3배 · 첫 수확 시 황금 표본 1개':words.harvest+' ×3 · 🥇 +1',
+   '강화 행운 2배 · 첫 수확 시 우주 표본 1개':words.forge+' · '+words.luck+' ×2 · 🌌 +1',
+   '첫 수확 시 가치 5배 · 무료 뽑기권 3장':'1 × '+words.harvest+' ×5 · 🎟 +3',
+   '첫 수확 보상 완료':words.harvest+' ✓','5분마다 2분 동안 열려. 이벤트 중 무를 뽑으면 첫 수확 보상을 자동으로 받아.':'2 min / 5 min · '+words.harvest+' → 🎁',
+   '성공':'Success','실패해도 강화 단계는 유지돼.':'No level loss on failure.','장착한 장비만 강화할 수 있어. 한 단계마다 기본 성능 +15%':'Equipped gear only · +15% per level',
+   '이동하면 그 지역의 전용 무를 심어. 개발한 품종은 연구소에서 다시 선택할 수 있어.':'Each region has a unique radish. Select hybrids in the lab.',
+   '수확 한 번에 연구 포인트 +1 · 보유':words.harvest+' +1P ·','돌연변이를 수확하면 해당 표본도 얻어.':'Harvest mutations to collect samples.',
+   '표본 두 종류를 하나씩 사용해 영구 품종을 개발해.':'Combine two different samples for a permanent variety.','품종 효과는 지역 배율과 곱해져.':'Variety × region bonus',
+   '태양석무':'Sunstone','오팔무':'Opal','일식무':'Eclipse','빙하꽃무':'Ice bloom','혜성무':'Comet','은하수무':'Galaxy','추출':'Extract',
+   '서리 양배추':'Frost cabbage','화산 고추':'Volcano pepper','뿌리왕':'Root King','서리꽃':'Frostflower','불꽃고추':'Flame pepper','검과 방패':'⚔ + 🛡',
+   '기절':'Stun','4초마다 강타를 방어해!':words.guard+' · 4s','강타 후 1.6초 뒤 한 번 더 방어해!':words.guard+' → 1.6s → '+words.guard,'방어를 놓치면 보스가 체력을 회복해!':'Miss a block and the boss heals.',
+   '60초 협동전 · 참가할수록 강해져!':'60s · 1–4 👤 · HP ↑','공격으로 도전 시작':words.attack+' → '+words.start,'격파! 가방에서 장비 확인':'✓ → '+words.bag,
+   '방어 준비 완료':words.guard+' ✓','반격! 공격을 이어 가자':words.attack+'!','잠시 기절!':'💫','승리 보상':'🎁','장비는 첫 승리 때 지급':'Gear on first win',
+   '도감 보상':'Collection bonus','발견':'✓','활성':'✓','기록이 아직 없어.':'—','한 번에 달성한 최고 기록 기준 · 싱글 플레이':'Personal best',
+   '한 번에 달성한 최고 기록 기준 · 전체 방 상위 20명 · 관리자 제외':'Top 20 · Personal best · No admins',
+   '이 파일은 혼자 하는 버전이야. 친구와 하려면 웹게임 폴더의 서버를 실행하고 같은 서버 주소로 접속해 줘.':'Offline. Open the online game to play with friends.',
+   '멀티 서버에서는 방마다 4명이 함께하고, 도움을 주거나 거대 무 보스에 도전할 수 있어.':'1–4 · '+words.party+' · '+words.boss,
+   '사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.':words.nickname+' ✗','코드를 확인해 줘.':words.code+' ✗','이미 사용한 코드야.':'Already redeemed.',
+   '작업을 마치거나 취소해 줘.':'Finish or cancel the current task.','이용 제한':'Restricted','도마에':'↓','내려놨어':'✓','완성':'✓','썰기 완료':words.chop+' ✓','쏙!':words.harvest+' ✓','감칠맛':'Umami','명품':'Premium','한정판':'Limited'
+  }))map.set(key,val)
+  if(id==='en'){
+   map.set('브라우저 데이터를 지우기 전에 파일로 저장해 줘.','Export a save before clearing browser data.')
+   map.set('연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','Tap repeatedly to fill the gauge. It drains when you stop.')
+   map.set('흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','Tap once when the white line crosses the green zone.')
+  }
+  const kp=new Map(Object.entries(north))
+  for(const [k,names] of Object.entries(aliases)){
+   for(const name of names.split('|'))if(!name.includes(' ')&&!['밭','무','도마','판매대','농기구','부엌칼','김장장갑','무더미','업그레이드'].includes(name)||['무 뽑기','무 내려놓기','무 썰기','양념 무치기','운반 중','쌓인 무','썬 무','방 만들기','방 나가기','농장 시작하기','초대 링크 복사'].includes(name))kp.set(name,words[k])
+  }
+  if(id==='ko-KP'){
+   for(const [k,v] of Object.entries({'설정과 저장':'설정과 보관','농부 이름 정하기':'농장원 별명 정하기','농장 업그레이드':'농장 능력높이기','무우밭':'무우밭','농장 메뉴':'농장 차림표','보상 코드':'보상암호','밭에 있는 무':'밭에 있는 무우','친구와 플레이':'동무와 함께 놀기','무 썰기':'무우 썰기','양념 무치기':'양념 버무리기','깍두기 판매하기':'깍두기 팔기','깍두기 만들기':'깍두기 만들기','연타!':'련속 누르기!','장비 뽑기':'장비추첨','무치기':'버무리기','무치기량':'버무리는 량','도움말':'도움말','박자 맞추기':'장단 맞추기','무':'무우','친구 방 참가':'동무 방에 들어가기','시점 변경':'시점 바꾸기','장비 강화':'장비 강화','그래픽 품질':'화면 질'}))kp.set(k,v)
+   dict=kp
+  }else dict=map
+  document.title=tr('깍두기 만들기')
+  root.style.setProperty('--cashLabel',JSON.stringify(words.coins))
+  root.style.setProperty('--ticketLabel',JSON.stringify(words.tickets))
+  root.style.setProperty('--runLabel',JSON.stringify(words.run))
+  return true
+ }
+ const kpParts=Object.keys(north).sort((a,b)=>b.length-a.length)
+ function phrase(t){
+  if(dict.has(t))return dict.get(t)
+  if(id==='ko-KP')return t.replace('밭에 있는 무 ','밭에 있는 무우 ').replace('  농부','  농장원').replace('터치 시점 감도','접촉 감도').replace('농부님, 반가워!','동무, 반갑습니다!').replace(new RegExp(kpParts.join('|'),'g'),k=>north[k])
+  if(t.includes('실패해도 강화 단계는 유지돼.'))return tr(t.split('·')[0])+' · '+dict.get('실패해도 강화 단계는 유지돼.')
+  if(t.includes(' 검과 방패 ×'))return tr(t.split(' 검과')[0])+' ⚔ + 🛡 ×'+t.split('×')[1]
+  if(t.endsWith('위'))return '#'+t.slice(0,-1)
+  if(t.endsWith('개씩 작업'))return '× '+t.slice(0,-5)
+  if(t.includes('보유')&&t.includes('P 추출'))return t.replace('추출','Extract')
+  if(t.includes('무밭 Lv.'))return t.replace('무밭',words.field).split(' · ').map(tr).join(' · ')
+  if(t.startsWith('도마에 '))return words.unload+' ×'+t.split(' ')[1].replace('개','')+' ✓'
+  if(t.startsWith('남은 횟수'))return words.tap+' '+t.replace('남은 횟수','').replace('개','')
+  if(t.startsWith('1인칭'))return '3D · '+words.move
+  if(t.startsWith('전체 무밭'))return words.field+' · '+t.split(' ').pop().replace('개','')
+  if(t.includes('레벨 상승!'))return tr(t.replace(' 레벨 상승!',''))+' ↑'
+  if(t.includes('다음 위치 바라보기'))return '➤ R'
+  if(t.includes('받았어!'))return '🎁 '+words.tickets+' +'+(t.match(/\d+/)?.[0]||'')
+  if(t.includes('박자 성공!'))return t.replace('박자 성공!',words.beat+' ✓').replace('개','')
+  if(t.includes('초록 칸에서 눌러!'))return t.replace('초록 칸에서 눌러!','🟩 '+words.tap).replace('개','')
+  if(t.startsWith('누적 판매 '))return words.sell+' · '+t.split(' ')[2].replace('개','')+' · Stock kept on travel'
+  if(t.startsWith('판매 ')&&t.endsWith('개에 열림'))return '🔒 '+words.sell+' ×'+t.slice(3,-5)
+  if(t.includes('까지 ')&&t.endsWith('초'))return words.guard+' · '+t.split('까지 ')[1].replace('초','s')
+  if(t.endsWith('지금 방어!'))return words.guard+' · '+words.now
+  if(t.startsWith('수확 한 번에 연구 포인트'))return words.harvest+' +1P · '+t.split(' ').pop()
+  if(t.includes(' 종료까지')||t.includes(' 시작까지'))return tr(t.split(' ')[0]+(t.startsWith('거대 무')?' 무':''))+' · '+t.split(' ').pop()
+  if(t.includes('무가 다시 자라는 중'))return words.field+' ⏱ '+(t.match(/\d+/)?.[0]||0)+'s'
+  if(t.startsWith('WASD로 이동'))return 'WASD · '+words.move+'　Shift · '+words.run+'　Alt · 🖱　R · ➤　E · '+words.start+'　Space · '+words.tap+'\n◉ '+words.move+' · ↔ '+words.gain
+  if(t.startsWith('판매 전에도 현황'))return [words.harvest,words.unload,words.chop,words.season,words.sell].join(' → ')
+  if(t.startsWith('깍두기 60개 판매마다'))return '60 '+words.mix+' → 1 🎟 '+t.slice(t.indexOf('('))
+  if(t.includes('위치로 이동해 줘'))return '➤ '+words.move
+  if(t.startsWith('다음 ')&&t.includes('옮기려면'))return words.harvest+' ×'+t.split(' ')[1].replace('개','')+' · ➤ '+words.carry
+  if(t.includes('농부님, 반가워'))return '👋 '+t.split(' 농부님')[0]
+  return t.replace(/(\d)위 /g,'#$1 ').replace(/(\d)원/g,'$1₩').replace(/(\d)(개|장|회|명|박|종)/g,'$1').replace(/(\d)초/g,'$1s')
+    .replace('개씩 작업',' ×').replace('씩 작업',' ×').replace('멈추면 줄어들어!',words.tap+' ↑').replace('남은 횟수',words.tap)
+    .replace('농장으로 돌아가기',words.field).replace('이상','+').replace('완성!', '✓').replace('지금!',words.now)
+    .replace(/([가-힣]+(?: [가-힣]+){0,3})/g,p=>dict.get(p)||p.split(' ').map(x=>dict.get(x)||x).join(' '))
+ }
+ function tr(v){
+  if(id==='ko'||typeof v!=='string'||!/[가-힣]/.test(v))return v
+  return v.replace(/^(\s*)([\s\S]*?)(\s*)$/,(_,a,t,z)=>a+phrase(t)+z)
+ }
+ function translate(root){
+  if(!root||id==='ko')return
+  const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT)
+  while(walk.nextNode()){
+   const node=walk.currentNode
+   if(!/[가-힣]/.test(node.data)||node.parentElement.closest('[translate=no],svg,option,textarea,input,.adName,#rank,#notice'))continue
+   const value=tr(node.data)
+   if(node.data!==value)node.data=value
+  }
+  for(const item of root.querySelectorAll('[placeholder],[aria-label],[title]')){
+   for(const key of ['placeholder','aria-label','title'])if(item.hasAttribute(key))item.setAttribute(key,tr(item.getAttribute(key)))
+  }
+ }
+ function picker(){
+  const labels=Intl.DisplayNames?new Intl.DisplayNames(['ko'],{type:'language'}):{of:k=>k}
+  return '<label class="localePicker" translate="no"><span>🌐 '+words.language+'</span><select id="language" aria-label="Language · '+words.language+'">'+Array.from(packs,([key,p])=>'<option lang="'+key+'" value="'+key+'"'+(id===key?' selected':'')+'>'+p.name+(id.startsWith('ko')&&!key.startsWith('ko')?' · '+labels.of(key):'')+'</option>').join('')+'</select></label>'
+ }
+ activate(id,false)
+ return {tr,translate,picker,activate,get id(){return id},get words(){return words},get intl(){return !id.startsWith('ko')}}
+})()
+
+</script><script>
 // World.luau coordinates: one web unit is two studs.
 const farmShift=(19.8-Math.sqrt((19.8**2+5.9**2)*36-5.9**2))/2
 const harvestX=farmShift-11.5,edge=farmShift-14.54,beltX=farmShift-11.6,beltEnd=-5.475
@@ -1340,7 +1618,7 @@ function walker(canvas,held){
    const angle=Math.atan2(goal.navX-x,z-goal.navZ)-pos.yaw
    let direction=Math.atan2(Math.sin(angle),Math.cos(angle))
    const value=goal.ready?(world.which===4?'판매 가능':'작업 가능'):distance.toFixed(1)+'m'
-   const text=['무밭','무더미','도마','양념 대야','판매대'][world.which]+'  ·  '+value
+   const text=Locale.tr(['무밭','무더미','도마','양념 대야','판매대'][world.which])+'  ·  '+Locale.tr(value)
    if(pin.textContent!==text)pin.textContent=text
    nav.classList.toggle('near',goal.ready)
    $('#bearing').style.transform='rotate('+direction+'rad)'
@@ -2314,6 +2592,7 @@ function paintPanel(b,w,h,top,bottom){
  b.restore()
 }
 function raisedType(b,words,x,y,size,width,face,outline){
+ words=Locale.tr(words)
  b.font=size+'px Jua, sans-serif'
  size*=Math.min(1,width/b.measureText(words).width)
  lettering(b,words,x,y+size*.062,size,'#8d340f',outline)
@@ -2628,6 +2907,7 @@ bake(stall)
 const displayFood=foodBatch(stall,1)
 displayFood.place(-.13,2.189,.47,.206)
 // Local +Z faces the queue after the stall rotates.
+const localSigns=[redrawField]
 function shopFront(){
  const panel=group(stall,0,5.24,1.39)
  plank(panel,5.87,1.57,.235)
@@ -2656,7 +2936,7 @@ function shopFront(){
   }
  }
  bake(trim);trim.children[0].material=porcelain
- board(panel,0,0,.185,5.59,1.315,(b,w,h)=>{
+ localSigns.push(board(panel,0,0,.185,5.59,1.315,(b,w,h)=>{
   paintPanel(b,w,h,'#dc3a23','#a11218')
   for(const j of [-1,1])for(const u of [-1,1]){
    b.fillStyle='#ffd45c';b.beginPath()
@@ -2666,16 +2946,17 @@ function shopFront(){
   }
   raisedType(b,'깍두기',w*.344,h*.494,h*.69,w*.293,'#fff7da','#5a190e')
   raisedType(b,'팝니다',w*.658,h*.494,h*.69,w*.293,'#ffdc63','#5a190e')
- })
+ }))
  const tag=group(stall,0,.879,1.222)
  plank(tag,4.29,.98,.101)
- board(tag,0,0,.061,4.16,.852,(b,w,h)=>{
+ localSigns.push(board(tag,0,0,.061,4.16,.852,(b,w,h)=>{
   paintPanel(b,w,h,'#1e705b','#0f4537')
   raisedType(b,'오늘 담근 깍두기',w*.5,h*.494,h*.60,w*.77,'#fff8d6','#092e25')
   for(const x of [.074,.926]){b.fillStyle='#ffcb54';b.beginPath();b.arc(w*x,h*.5,h*.067,0,Math.PI*2);b.fill()}
- })
+ }))
 }
 shopFront()
+window.addEventListener('farm-language',()=>{for(const draw of localSigns)draw();friendKey='';moving=1})
 // Draw once in object space so wear stays fixed as the player moves.
 function workSurface(kind){
  const tub=kind==='rubber',board=kind==='board'
@@ -3741,7 +4022,7 @@ function friends(list,id){
  for(let k of [-1,1])box(q,k*.15,1.56,.352,.06,.11,.038,0x3f2020)
  box(q,0,1.38,.36,.12,.035,.02,0x642620)
  cyl(q,0,1.9,0,.63,.64,.1,0xffbb2b);cyl(q,0,2.04,0,.32,.41,.23,0xffda60)
- bake(q);board(q,0,2.57,0,2.9,.79,(b,w,h)=>{lettering(b,p.name,w/2,h*.33,Math.min(145,928/p.name.length),'#fff');lettering(b,['수확','운반','썰기','무치기','판매'][p.job],w/2,h*.79,98,'#ffeb42')})
+ bake(q);board(q,0,2.57,0,2.9,.79,(b,w,h)=>{lettering(b,p.name,w/2,h*.33,Math.min(145,928/p.name.length),'#fff');lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][p.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')})
  });moving=1
 }
 // Reuse the same field capacity, paths and processing stations across regions.
@@ -4517,7 +4798,8 @@ function friendRoom(){
  function list(){
   if(!$('#members'))return
   $('#memberCount').textContent=people.length+'/4'
-  $('#members').innerHTML=people.map(p=>row('<span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name)+(p.id===0?' · 방장':''),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job],p.id===mine?'나':btn('돕기','peerHelp:'+p.id,'gold'))).join('')
+  $('#members').innerHTML=people.map(p=>row('<span translate="no"><span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name)+'</span>'+(p.id===0?' · 방장':''),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job],p.id===mine?'나':btn('돕기','peerHelp:'+p.id,'gold'))).join('')
+  Locale.translate($('#members'))
  }
  function screen(){
   let html
@@ -4673,7 +4955,7 @@ function friendRoom(){
 }
 
 const pages=location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
-const R=Rules,{num}=R,online=!pages&&location.protocol!=='file:',hud=$('#hud')
+const R=Rules,num=n=>Locale.intl&&n>=10000?Number(n.toPrecision(3)).toExponential().replace('e+','e'):R.num(n),online=!pages&&location.protocol!=='file:',hud=$('#hud')
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const savePrefix=pages?'kkakdugi-farm:mu2:':'mu2:'
 const get=k=>{try{return localStorage.getItem(savePrefix+k)}catch{}}
@@ -4692,8 +4974,8 @@ function fx(kind=0){
  let src=audio.createBufferSource(),f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=[580,330,1600,850,3400][kind]||500;src.buffer=b;src.connect(f);f.connect(audio.destination);src.start()
  }catch{}
 }
-function toast(t){if(!t)return;clearTimeout(toastId);$('#toast').textContent=t;toastId=setTimeout(()=>$('#toast').textContent='',2400)}
-function msg(t){if($('#msg')&&menu){$('#msg').classList.remove('rewardOK');$('#msg').textContent=t}else toast(t)}
+function toast(t){if(!t)return;clearTimeout(toastId);$('#toast').textContent=tr(t);toastId=setTimeout(()=>$('#toast').textContent='',2400)}
+function msg(t){if($('#msg')&&menu){$('#msg').classList.remove('rewardOK');$('#msg').textContent=tr(t)}else toast(t)}
 Object.assign(art,{
  cup:'<path fill="#ffb51d" d="M19 13H3Q3 33 24 35L22 28Q11 26 10 19H19ZM45 13H61Q61 33 40 35L42 28Q53 26 54 19H45Z"/><path fill="#ffae15" d="M28 36H36L38 49H26Z"/><path fill="#ffdb32" d="M13 7H51Q50 41 32 42Q14 41 13 7Z"/><path stroke="#fffbb3" fill="none" d="M18 12Q19 24 22 28M26 12H41"/><path fill="#fffbea" stroke="#d57411" stroke-width="2" d="M33 13L36 20L43 21L38 26L39 33L33 30L26 33L27 26L22 21L30 20Z"/><path fill="#975037" d="M18 48H46L50 59H14Z"/><path stroke="#ffdf54" d="M26 53H38"/>',
  pals:'<g transform="translate(26 11) scale(.59) rotate(15 30 30)">'+art.mu+'</g><g transform="translate(1 9) scale(.78) rotate(-12 30 30)">'+art.mu+'</g><path fill="#ff5277" stroke-width="2.4" d="M48 44C38 34 31 50 48 59C65 50 58 34 48 44Z"/>',
@@ -4706,6 +4988,27 @@ $('#right').insertAdjacentHTML('beforeend','<button data-menu="regions" style="-
 const touchGain=()=>[.75,1,1.25,1.5][Number(get('lookGain')??1)]||1
 farm.sensitivity?.(touchGain())
 hud.insertAdjacentHTML('beforeend','<button id="quick" data-menu="quick"><svg viewBox="0 0 40 40" aria-hidden="true" fill="#fff" stroke="#25203c" stroke-width="2.5">'+[3,21].flatMap(x=>[3,21].map(y=>'<rect x="'+x+'" y="'+y+'" width="15" height="15" rx="4"/>')).join('')+'</svg>메뉴</button><div id="status"></div><div id="notice" hidden></div>')
+const tr=Locale.tr
+const initialTips=Array.from($$('#tutorial span'),span=>[span,span.textContent])
+const initialTitles=Array.from($$('#hud [aria-label],#lookAt'),el=>[el,el.hasAttribute('aria-label')?'aria-label':'title',el.getAttribute('aria-label')||el.title])
+function localHud(){
+ for(const [el,original] of initialTips)el.textContent=tr(original)
+ for(const [el,attr,text] of initialTitles)el.setAttribute(attr,tr(text))
+ for(const [,label,,,name] of side)$('#hud [data-menu="'+name+'"] label').textContent=tr(label)
+ $('#quick').lastChild.nodeValue=tr('메뉴')
+ $('#festLabel').textContent=tr('탐험')
+}
+localHud()
+document.addEventListener('change',e=>{
+ if(e.target.id!=='language')return
+ const nick=$('#nick')?.value
+ if(!Locale.activate(e.target.value))return
+ localHud()
+ window.dispatchEvent(new Event('farm-language'))
+ paint()
+ if(menu==='name'||menu==='settings')show(menu)
+ if(nick!==undefined&&$('#nick'))$('#nick').value=nick
+})
 const actions=['무 뽑기','무 내려놓기','무 썰기','양념 무치기','깍두기 판매하기']
 const labels=['무밭','운반 중','쌓인 무','썬 무','깍두기']
 let pinned=false
@@ -4725,10 +5028,10 @@ function checkField(){
 function paint(){
  R.tick(s,gameTime())
  updateWorld()
- const codeLabel=$('[data-menu=code] label');if(codeLabel)codeLabel.textContent=net.admin?'관리자':'코드'
- $('#rank').textContent=s.name||'새싹 농부';$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  농부'
+ const codeLabel=$('[data-menu=code] label');if(codeLabel)codeLabel.textContent=tr(net.admin?'관리자':'코드')
+ $('#rank').textContent=s.name||tr('새싹 농부');$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  '+tr('농부')
  $('#xp').style.width=(s.total%60/60*100)+'%'
- $('#coins').textContent=num(s.coins)+'원';$('#tickets').textContent=num(s.tickets);$('#sound').innerHTML=icon(sound?'sound':'mute')
+ $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets);$('#sound').innerHTML=icon(sound?'sound':'mute')
  const amounts=[s.stock,s.hand.n,s.raw.n,s.cut.n,s.mix.n]
  $('#stock').innerHTML=amounts.map((n,i)=>'<button data-station="'+i+'" class="'+(desired===i?'active':'')+'" aria-pressed="'+(desired===i)+'" title="'+(i+1)+' · '+actions[i]+'"><i>'+icon(['mu','bag','mu','cut','mix'][i])+'</i><span>'+labels[i]+'</span><b class="'+(String(num(n)).length>=6?'longCount':'')+'">'+num(n)+'</b></button>').join('')
  $('#go span').textContent=fp!==1?'농장으로 돌아가기':job?job.k===3?'박자 맞추기':'연타!':desired===0&&s.hand.n&&R.units(s,0)?'무 더 뽑기':actions[desired]
@@ -4747,6 +5050,7 @@ function paint(){
  $('#hud').dataset.mode=job?['pull','','cut','mix'][job.k]:'idle'
  farm.aim(job?.k??desired,!!job);farm.sync(s,R.cap(s));farm.friends?.(net.party||[],coop?.active()?coop.mine:net.id);farm.effects?.(s)
  $('#status').innerHTML=[s.region||s.hybrid>=0?(R.hybrids[s.hybrid]?.name||R.regions[s.region].crop)+' ×'+R.regions[s.region].value*(R.hybrids[s.hybrid]?.value||1):'',['','VIP','VVIP'][R.benefits(s).tier||0],s.adminLuck?'행운 ∞':R.drawLuck(s)>s.luck?'행운 ×'+R.drawLuck(s):s.luck>1?'행운 ×'+s.luck+' · '+Math.ceil((s.until-Date.now())/1000)+'초':'',s.sky?R.weather[s.sky]:'',s.assist>Date.now()?'도움 ×1.5':'',net.party?.length>1?'함께 '+net.party.length+'/4':'',net.admin?'관리자':''].filter(Boolean).map(x=>'<span>'+x+'</span>').join('')
+ for(const el of [$('#stock'),$('#go span'),$('#hint'),alternate,$('#target'),$('#status')])Locale.translate(el)
  $('#notice').hidden=!(net.notice?.until>Date.now());$('#notice').textContent=net.notice?.text||''
 }
 const soloProof=null
@@ -4885,7 +5189,7 @@ function workReward(k){
  const token=document.createElement('div')
  token.className='workReward'
  token.innerHTML=icon(['mu','bag','cut','mix','coin'][k])+'<span>'+(['수확 완료','운반 완료','썰기 완료','무치기 완료','판매 완료'][k])+'</span>'
- hud.append(token)
+ Locale.translate(token);hud.append(token)
  token.animate([{transform:'translate(-50%,18px) scale(.75)',opacity:0},{transform:'translate(-50%,0) scale(1.05)',opacity:1,offset:.2},{transform:'translate(-50%,-10px)',opacity:1,offset:.78},{transform:'translate(-50%,-36px)',opacity:0}],{duration:920,fill:'both'}).onfinish=()=>token.remove()
 }
 function endJob(){cancelAnimationFrame(raf);job=null;paint()}
@@ -4905,7 +5209,7 @@ function taskLoop(){
  }
  $('#progress').style.width=(rhythm?0:Math.min(1,j.amount)*100)+'%'
  const taskLabel=(rhythm?(j.onBeat?'지금!':j.feedback||'초록 칸에서 눌러!')+'  '+j.got+'/'+j.beats:k===0?'멈추면 줄어들어!  '+Math.floor(100*j.amount)+'%':'남은 횟수  '+Math.max(0,j.hits-j.got))+'  ·  '+num(j.n)+'개'
- const textEl=$('#tasktext');if(textEl.textContent!==taskLabel)textEl.textContent=taskLabel
+ const textEl=$('#tasktext'),translated=tr(taskLabel);if(textEl.textContent!==translated)textEl.textContent=translated
  raf=requestAnimationFrame(taskLoop)
 }
 async function doWork(event){
@@ -4943,7 +5247,7 @@ async function doWork(event){
  if(job){
   job.finishing=true;cancelAnimationFrame(raf);farm.finish?.()
   $('#progress').style.width='100%'
-  $('#tasktext').textContent=['쏙!','','썰기 완료','양념이 골고루 묻었어!'][k]
+  $('#tasktext').textContent=tr(['쏙!','','썰기 완료','양념이 골고루 묻었어!'][k])
   await Promise.all([send({type:'work',k}),new Promise(r=>setTimeout(r,k===2?340:605))])
  }else await send({type:'work',k})
  fx(k);farm.flash(k);endJob()
@@ -4997,6 +5301,7 @@ function openPanel(id,title,html){
  const emblem=({up:'up',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
  if(emblem){const badge=document.createElement('i');badge.innerHTML=icon(emblem);$('#mtitle').prepend(badge)}
  $('#main').innerHTML=html+'<div id="msg" role="status"></div>';$('#main').scrollTop=0
+ if(id!=='admin')Locale.translate($('#panel'))
 }
 function closePanel(){if(menu==='blocked')return;menu='';$('#cover').hidden=true;waiting='';clearInterval(timer);paint()}
 $('#close').onclick=closePanel;$('#cover').onclick=e=>{if(e.target===$('#cover'))closePanel()}
@@ -5067,11 +5372,11 @@ function featurePage(id){
 function refreshFestival(){
  const e=currentEvent(),v=R.festivals[e.kind],sec=Math.max(0,Math.ceil((e.end-gameTime())/1000)),clock=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
  const badge=$('#festLabel')
- if(badge.textContent!=='탐험')badge.textContent='탐험'
+ if(badge.textContent!==tr('탐험'))badge.textContent=tr('탐험')
  badge.parentNode.dataset.live=v?.name||''
  badge.parentNode.title='농장 탐험 · '+(v?v.name:'지역 이동')
  badge.parentNode.classList.toggle('festivalLive',!!v)
- if($('#festivalTime'))$('#festivalTime').textContent=(v?v.name+' 종료까지':R.festivals[e.next].name+' 시작까지')+' '+clock
+ if($('#festivalTime'))$('#festivalTime').textContent=tr((v?v.name+' 종료까지':R.festivals[e.next].name+' 시작까지')+' '+clock)
 }
 function updateWorld(){
  const e=currentEvent(),stamp=[e.key,e.kind,s.lastFest,s.lastSpecial,s.region,s.hybrid,s.luck,s.adminLuck].join('/')
@@ -5092,8 +5397,8 @@ function show(id){
   const grid=[...side.filter(item=>item[4]!=='party'),['book','탐험','#edc3ff','#a16aff','regions'],[sound?'sound':'mute',sound?'소리 켜짐':'소리 꺼짐','#aaf7ff','#62c6f9','audio'],['settings','설정','#f6f2ff','#c3b6e6','settings']]
   openPanel(id,'농장 메뉴','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
   break}
- case 'name':openPanel(id,'농부 이름 정하기',big('mu')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p><input id="nick" placeholder="닉네임" autocomplete="off" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+(online?btn('기존 계정 복구','restore','full'):''))
- $('#nick').focus();break
+ case 'name':openPanel(id,'농부 이름 정하기',Locale.picker()+big('mu')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p><input id="nick" placeholder="닉네임" autocomplete="off" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+(online?btn('기존 계정 복구','restore','full'):''))
+ if(!touchDevice)$('#nick').focus();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div><p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
 max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('bag')+'</i>컨베이어 벨트','수확한 무를 도마로 자동 운반',s.belt?'설치 완료':btn('420원','belt','ok')));break
@@ -5116,8 +5421,8 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
   return '<div class="'+(seen?'found':'')+'" style="--swatch:linear-gradient(130deg,#fff,'+colors.join(',')+')"><i>'+icon('mu')+'</i>'+(seen?name:'미발견 '+(i+1))+'</div>'
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
- case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+btn('닉네임 변경','name','full'));break}
- case 'settings':openPanel(id,'설정과 저장',(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 현황에서 작업을 고른 뒤 해당 장소에서 작업 버튼이나 E를 눌러. 시작한 뒤에는 클릭이나 스페이스바로 연타하거나 박자를 맞춰. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
+ case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+btn('닉네임 변경','name','full'));break}
+ case 'settings':openPanel(id,'설정과 저장',Locale.picker()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 현황에서 작업을 고른 뒤 해당 장소에서 작업 버튼이나 E를 눌러. 시작한 뒤에는 클릭이나 스페이스바로 연타하거나 박자를 맞춰. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 현황에서 무밭, 운반 중, 쌓인 무, 썬 무를 눌러 다시 작업할 수 있어. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
  case 'rank':rankScreen();if(online)send({type:'sync',rank:true}).then(()=>{if(menu==='rank')rankScreen()}).catch(e=>msg(e.message));break
  case 'boss':bossScreen();timer=setInterval(updateRaid,70);break
@@ -5180,7 +5485,7 @@ function gearPic(i,j,variant=''){
  try{src=GearArt.portrait(i,j,dark,s.equip[2],variant==='raidItem'&&i>=3)}catch(err){console.warn('장비 미리보기',err);return frame+icon(['mu','knife','hand','boss','up'][i])+'</span>'}
  return frame+'<img draggable="false" src="'+src+'" alt="'+gearName(i,j)+'"></span>'
 }
-function rankScreen(){let arr=online?ranks?.[rankKind]:[{name:s.name,score:s.best[rankKind]}];openPanel('rank',online?'서버 최고 기록':'내 최고 기록','<div class="tabs">'+R.records.map((x,i)=>btn(x,'rank:'+i,i===rankKind?'sel':'')).join('')+'</div><p>한 번에 달성한 최고 기록 기준'+(online?' · 전체 방 상위 20명 · 관리자 제외':' · 싱글 플레이')+'</p>'+(arr?.length?arr.map((x,i)=>row((i+1)+'위  '+esc(x.name),'',num(x.score)+(rankKind?'개':'원'))).join(''):'기록이 아직 없어.'))}
+function rankScreen(){let arr=online?ranks?.[rankKind]:[{name:s.name,score:s.best[rankKind]}];openPanel('rank',online?'서버 최고 기록':'내 최고 기록','<div class="tabs">'+R.records.map((x,i)=>btn(x,'rank:'+i,i===rankKind?'sel':'')).join('')+'</div><p>한 번에 달성한 최고 기록 기준'+(online?' · 전체 방 상위 20명 · 관리자 제외':' · 싱글 플레이')+'</p>'+(arr?.length?arr.map((x,i)=>row((i+1)+'위  <span translate="no">'+esc(x.name)+'</span>','',num(x.score)+(rankKind?'개':'원'))).join(''):'기록이 아직 없어.'))}
 function partyScreen(){
  if(coop)return coop.screen()
  if(!online){openPanel('party','친구와 플레이','<p>이 파일은 혼자 하는 버전이야. 친구와 하려면 웹게임 폴더의 서버를 실행하고 같은 서버 주소로 접속해 줘.</p><p>멀티 서버에서는 방마다 4명이 함께하고, 도움을 주거나 거대 무 보스에 도전할 수 있어.</p>');return}
@@ -5203,15 +5508,18 @@ function updateRaid(){
  const r=net.raid,t=Date.now(),live=r&&r.end>t,kind=live?r.kind:s.wins%3,b=R.bosses[kind],id=23+kind
  const face=$('#bigBoss')
  if(face.dataset.kind!==String(kind)){
-  face.dataset.kind=kind;face.innerHTML=bossFace(kind)
+  face.dataset.kind=kind;face.dataset.lootLang='';face.innerHTML=bossFace(kind)
   $('#mtitle').innerHTML='<i>'+icon('boss')+'</i>'+b.name+' 토벌전'
-  $('#pattern').textContent=b.hint
+  $('#pattern').textContent=tr(b.hint)
+  Locale.translate($('#mtitle'))
   $('#loot').innerHTML='<div class="bossLoot">'+gearPic(3,id,'mini')+'<span>승리 보상 · 무료권 3장<br>'+R.series[id]+' 검과 방패 ×'+numP(id)+'<br><small>장비는 첫 승리 때 지급</small></span>'+gearPic(4,id,'mini')+'</div>'
  }
+ if(face.dataset.lootLang!==Locale.id){Locale.translate($('#loot'));face.dataset.lootLang=Locale.id}
  const alert=live&&!r.dead&&r.pulse-t<=b.guard
  $('#raid b').style.width=(live?r.hp/r.max*100:100)+'%'
  $('#bossHp').textContent=live?r.n+'명 · '+r.hp+'/'+r.max+' · '+Math.ceil((r.end-t)/1000)+'초':'60초 협동전 · 참가할수록 강해져!'
  $('#cue').textContent=!live?'공격으로 도전 시작':r.dead?'격파! 가방에서 장비 확인':r.guard===r.pulse?(t>=r.pulse?'반격! 공격을 이어 가자':'방어 준비 완료'):alert?b.move+' · 지금 방어!':r.stun>t?'잠시 기절!':b.move+'까지 '+((r.pulse-t)/1000).toFixed(1)+'초'
+ Locale.translate($('#bossHp'));Locale.translate($('#cue'))
  face.style.background=alert?'#ff6e56':['#ffdd68','#aeedff','#ffaf6c'][kind]
 }
 async function fight(block){if(busy||!s.name)return;if(coop?.active()){coop.fight(block);fx(block?1:2);return}busy=true;try{await send({type:'boss',block});fx(block?1:2);updateRaid()}catch(e){msg(e.message)}finally{busy=false}}
@@ -5578,6 +5886,7 @@ function prizeStage(el,k,id,isNew,pass){
  '<div class="newTag">'+(isNew?'신규 발견!':'이미 보유')+'</div><h2>'+gearName(k,id)+'</h2>'+
  '<div class="lootStats">'+['수확','썰기','무치기','공격','방어'][k]+' 효과 ×'+R.strength(s,k,id)+(s.equip[k]===id?'　·　장착 중':'')+'</div>'+
  btn('확인',pass?'admin':'draw','full ok')+'</div>'
+ Locale.translate(el)
  try{GearArt.showcase(el.querySelector('canvas'),k,id)}
  catch{el.querySelector('canvas').outerHTML=gearPic(k,id)}
  unsealSound(rank)
@@ -5597,6 +5906,7 @@ async function roll(alien,pass){
   const picks=Array.from({length:6},(_,i)=>pool[(start+i*7)%pool.length])
   const slots=Array.from({length:21},(_,i)=>i===18?id:picks[i%6])
   el.innerHTML='<div class="lootSpin"><h2>'+R.tools[k]+' 뽑기</h2><div class="wheel"><div class="belt">'+slots.map(x=>'<div>'+gearPic(k,x,'mini')+'</div>').join('')+'</div><div class="selector"></div></div><div class="speedLine"><b></b></div><button class="skipRoll">바로 보기</button></div>'
+  Locale.translate(el)
   const belt=el.querySelector('.belt'),bar=el.querySelector('.speedLine b'),step=belt.firstChild.offsetWidth
   let skip=false,index=-1
   el.querySelector('.skipRoll').onclick=()=>{skip=true}
@@ -5682,7 +5992,7 @@ async function action(id){
  const r=await send({type:'code',code})
  if(r.accessGranted&&menu==='code')show('admin')
  else if(menu==='code'&&input.isConnected){
-  $('#rewardMeter').innerHTML=codeProgress()
+  $('#rewardMeter').innerHTML=codeProgress();Locale.translate($('#rewardMeter'))
   $('#msg').classList.add('rewardOK')
  }
  break}
