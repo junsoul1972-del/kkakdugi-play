@@ -1284,7 +1284,7 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
   const map=new Map(Object.entries(extraEn))
   for(const [k,names] of Object.entries(aliases))for(const name of names.split('|'))map.set(name,words[k])
   map.set('소리 켜짐',words.sound+' ✓');map.set('소리 꺼짐',words.sound+' ×')
-  map.set('방 코드 10자리',words.room+' · A–F / 0–9')
+  map.set('방 코드 5자리',words.room+' · A7K3M')
   map.set('최대 4명 · 일손 돕기 · 협동 보스','1–4 · '+words.assist+' · '+words.boss)
   map.set('초대받았다면 친구의 방 코드를 확인해 줘.',words.join+' · '+words.room+' ↓')
   map.set('친구의 방에 연결하는 중…',words.join+'…');map.set('방을 만드는 중…',words.host+'…')
@@ -1431,6 +1431,17 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
 
 </script><script>
 const Rules=(()=>{
+const roomAlphabet='abcdefghjkmnpqrstuvwxyz23456789'
+const validRoom=v=>typeof v==='string'&&(/^[a-f0-9]{10}$/i.test(v)||/^(?=.*[a-z])(?=.*[2-9])[a-hj-km-np-z2-9]{5}$/i.test(v))
+function newRoom(){
+ const bytes=new Uint8Array(5)
+ for(;;){
+  globalThis.crypto.getRandomValues(bytes)
+  if(bytes.some(n=>n>=248))continue
+  const code=Array.from(bytes,n=>roomAlphabet[n%roomAlphabet.length]).join('')
+  if(validRoom(code))return code
+ }
+}
 const tools=['농기구','부엌칼','김장장갑','보스 검','보스 방패'],series=['새싹','유자','대숲','청해','들녘','HUSS','67','새벽','해오름','청자','홍매화','설산','황금벌','달토끼','오로라','노을','혜성','성운','초신성','은하핵','π 차원 수호','칠성','???','뿌리왕','서리꽃','불꽃고추','첫 수확 해바라기']
 const powers=[1,1.24,1.6,2.1,4.5,4,5.5,6.25,4.3,4.6,5,5.3,5.6,5.9,6.2,6.5,8.5,12,17,24,40,67,1e30,3,7,14,2.75]
 // Keep reward IDs stable so existing saves retain their redemption history.
@@ -1820,7 +1831,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -4903,7 +4914,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
 function friendRoom(){
  let peer,host,code='',mine=-1,leader=false,people=[],raid=null,session=null,loop,timeout,lastList='',lastHost=0,awaitingPrize=false
  const guests=new Map(),players=new Map(),cooldowns=new Map()
- const prefix='kkak-play-v1-',valid=v=>/^[a-f0-9]{10}$/.test(v)
+ const prefix='kkak-play-v1-',valid=R.validRoom
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
@@ -4946,7 +4957,7 @@ function friendRoom(){
   let html
   if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>각자 농장을 키우면서 일손을 60초간 돕거나 함께 보스를 잡아 봐. 방장이 나가면 방이 닫혀.</p>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
   else if(peer)html='<p class="center">'+(leader?'방을 만드는 중…':'친구의 방에 연결하는 중…')+'</p>'+btn('취소','peerExit','full')
-  else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 4명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" placeholder="방 코드 10자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
+  else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 4명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="방 코드 5자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
   openPanel('party','친구와 플레이',html)
   if(active())list()
  }
@@ -5029,11 +5040,11 @@ function friendRoom(){
    })
   })
  }
- function connect(input){
+ function connect(input,retries=4){
   if(peer)return
   if(!window.Peer||!window.RTCPeerConnection)throw Error('최신 브라우저에서 다시 열어 줘.')
-  leader=input===undefined;code=leader?random():input
-  if(!valid(code))throw Error('방 코드 10자리를 확인해 줘.')
+  leader=input===undefined;code=leader?R.newRoom():input
+  if(!valid(code))throw Error('방 코드를 확인해 줘.')
   const client=peer=new Peer(prefix+(leader?code:'player-'+random()+random()),{secure:true,debug:0})
   screen()
   const stop=t=>{if(client===peer)finish(t)}
@@ -5046,6 +5057,10 @@ function friendRoom(){
   }
   client.on('error',e=>{
    if(client!==peer||active()&&leader)return
+   if(leader&&e.type==='unavailable-id'&&retries>0){
+    clearTimeout(timeout);peer=null;client.destroy()
+    return connect(undefined,retries-1)
+   }
    stop(e.type==='peer-unavailable'?'방을 찾지 못했어. 코드와 방장이 접속 중인지 확인해 줘.':'친구 연결에 실패했어. 다시 시도해 줘.')
   })
   client.on('disconnected',()=>{setTimeout(()=>{if(client===peer&&!client.destroyed&&client.disconnected)client.reconnect()},1800)})
@@ -5632,7 +5647,7 @@ function rankScreen(){let arr=online?ranks?.[rankKind]:[{name:s.name,score:s.bes
 function partyScreen(){
  if(coop)return coop.screen()
  if(!online){openPanel('party','친구와 플레이','<p>이 파일은 혼자 하는 버전이야. 친구와 하려면 웹게임 폴더의 서버를 실행하고 같은 서버 주소로 접속해 줘.</p><p>멀티 서버에서는 방마다 4명이 함께하고, 도움을 주거나 거대 무 보스에 도전할 수 있어.</p>');return}
- openPanel('party','함께하기  '+net.party.length+'/4','<p>방 코드 <b>'+esc(room)+'</b> · 개인 농장과 진행도는 따로 저장돼.</p>'+btn('초대 링크 복사','invite','full ok')+'<div id="members"></div><p>일손 돕기 · 60초 동안 친구의 농사 난이도가 낮아져.</p><input id="room" maxlength="10" placeholder="친구의 방 코드">'+btn('참가','join','full blue')+btn('내 방으로 돌아가기','home','full'))
+ openPanel('party','함께하기  '+net.party.length+'/4','<p>방 코드 <b>'+esc(room.toUpperCase())+'</b> · 개인 농장과 진행도는 따로 저장돼.</p>'+btn('초대 링크 복사','invite','full ok')+'<div id="members"></div><p>일손 돕기 · 60초 동안 친구의 농사 난이도가 낮아져.</p><input id="room" maxlength="10" placeholder="친구의 방 코드">'+btn('참가','join','full blue')+btn('내 방으로 돌아가기','home','full'))
  partyList()
 }
 function partyList(){if(!$('#members'))return;$('#members').innerHTML=net.party.map(p=>row('<span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job],p.id===net.id?'나':btn('돕기','helpUser:'+p.id,'gold'))).join('')}
@@ -6110,7 +6125,7 @@ async function action(id){
   break
  case 'login':await send({type:'auth',key:$('#key').value});show('admin');break
 
- case 'join':case 'home':{let r=op==='home'?net.id.slice(0,10):$('#room').value.trim();if(!/^[0-9a-f]{10}$/i.test(r))throw Error('방 코드를 확인해 줘.');await send({type:'sync',room:r});partyScreen();break}
+ case 'join':case 'home':{let r=op==='home'?net.home:$('#room').value.trim();if(!R.validRoom(r))throw Error('방 코드를 확인해 줘.');await send({type:'sync',room:r});partyScreen();break}
  case 'invite':{let url=location.origin+'/?room='+room;if(['localhost','127.0.0.1'].includes(location.hostname)){prompt('같은 서버로 들어온 친구에게 이 방 코드를 알려 줘.',room);return}try{await navigator.clipboard.writeText(url);msg('초대 링크를 복사했어.')}catch{prompt('초대 링크',url)}break}
  case 'helpUser':await send({type:'help',id:value});msg('친구 농장에 일손을 보냈어!');break
  case 'up':case 'route':{let r=await send({type:op,k});show('up');msg(r.msg);break}
