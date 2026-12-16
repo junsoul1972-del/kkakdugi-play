@@ -3805,22 +3805,23 @@ function gloveMesh(){
   const p=u=>[d.x+d.dx*d.span*u,d.y+d.dy*d.span*u,d.z+d.dz*d.span*u]
   const r=[.029,.030,.0285,.026,.0385][d.i]
   if(d.i===4){
-   stroke([-.041,-.009,.078],p(.38),.049,.041,.038,.89)
-   stroke(p(.38),p(.69),.041,.035,.014)
-   stroke(p(.69),p(1),.035,.033,.008)
+   stroke([-.041,-.009,.078],p(.38),.051,.046,.038,.89)
+   stroke(p(.38),p(.69),.046,.041,.014)
+   stroke(p(.69),p(1),.041,.039,.008)
    continue
   }
   stroke(p(0),p(.4),r*1.23,r,.029)
   stroke(p(.4),p(1),r,r*.84,.009)
  }
- // Round the web of the glove inward without opening a seam at the thumb.
+ // Taper the web to a narrow notch that follows the index side of the thumb.
  for(let k=0;k<L;k++)for(let j=0;j<M;j++)for(let i=0;i<27;i++){
   const index=i+j*N+k*row
   if(field[index]>.03)continue
   const [x,y,z]=xyz(i,j,k)
-  const cut=.008-Math.hypot(x+.132+.16*(z+.081),z+.081)
-  const h=Math.max(0,.026-Math.abs(cut-field[index]))
-  field[index]=Math.max(cut,field[index])+h*h/.104
+  const depth=-z-.034
+  const cut=Math.min(depth,.003+.28*depth-Math.abs(x+.118+.35*depth),z+.153)
+  const h=Math.max(0,.009-Math.abs(cut-field[index]))
+  field[index]=Math.max(cut,field[index])+h*h/.036
  }
  const ids=new Int32Array(field.length).fill(-1),verts=[],faces=[],axes=[1,N,row]
  const corners=[0,1,N,N+1,row,row+1,row+N,row+N+1]
@@ -3926,7 +3927,7 @@ function playerHand(parent,side,id=0){
 // The metacarpal fans out from the wrist. The two shorter segments
 // turn back towards the index finger and oppose the fingers during grip.
 function thumbYaw(u,grip){
- return -.79+.10*grip+(.43+.20*grip)*smooth((u-.24)/.36)+(.15+.29*grip)*smooth((u-.66)/.23)
+ return -.83+.10*grip+(.39+.20*grip)*smooth((u-.24)/.36)+(.15+.29*grip)*smooth((u-.66)/.23)
 }
 function rigDigits(hand,side,id=0,pose=null){
  const geo=gloveMesh().clone(),pos=geo.attributes.position,idx=geo.index.array
@@ -4000,7 +4001,7 @@ function rigDigits(hand,side,id=0,pose=null){
    const grip=Math.min(1,Math.max(.01,close+(pose?.fingers[i]||0)+action*(.84+.055*i)+.036*delay))
    let x=d.x,y=d.y,z=d.z
    for(let j=0;j<=32;j++){
-    const u=j/26,k=j*6,du=j?(thumb&&id===0&&j<=26?.202:d.span)/26:0
+    const u=j/26,k=j*6,du=j?(thumb&&id===0&&j<=26?.169:d.span)/26:0
     const a=thumb?(id===0?thumbYaw(u,grip):-.94+.49*grip+.37*u):(i-1.5)*(.045+spread*.065+.009*delay)
     const b=thumb?(id===0?.14+.52*grip+(.07+.16*grip)*smooth((u-.32)/.32)-.23*smooth((u-.7)/.22):.21+grip*(.56-.98*smooth((u-.28)/.55))):
      -.13+.044*i+(grip+(id===0&&!pose ? .018*i*(1-grip):0))*(.62+1.22*smooth((u-.19)/.48)+.79*smooth((u-.55)/.43))
