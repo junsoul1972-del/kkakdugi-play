@@ -3927,7 +3927,8 @@ function playerHand(parent,side,id=0){
 // The metacarpal fans out from the wrist. The two shorter segments
 // turn back towards the index finger and oppose the fingers during grip.
 function thumbYaw(u,grip){
- return -.83+.10*grip+(.39+.20*grip)*smooth((u-.24)/.36)+(.15+.29*grip)*smooth((u-.66)/.23)
+ const curl=smooth((grip-.36)/.55)
+ return -.735+.10*grip+(.085+.39*curl)*smooth((u-.18)/.32)+.37*curl*smooth((u-.66)/.23)
 }
 function rigDigits(hand,side,id=0,pose=null){
  const geo=gloveMesh().clone(),pos=geo.attributes.position,idx=geo.index.array
@@ -4003,7 +4004,7 @@ function rigDigits(hand,side,id=0,pose=null){
    for(let j=0;j<=32;j++){
     const u=j/26,k=j*6,du=j?(thumb&&id===0&&j<=26?.169:d.span)/26:0
     const a=thumb?(id===0?thumbYaw(u,grip):-.94+.49*grip+.37*u):(i-1.5)*(.045+spread*.065+.009*delay)
-    const b=thumb?(id===0?.14+.52*grip+(.07+.16*grip)*smooth((u-.32)/.32)-.23*smooth((u-.7)/.22):.21+grip*(.56-.98*smooth((u-.28)/.55))):
+    const b=thumb?(id===0?.14+.52*grip+smooth((grip-.36)/.55)*(.17*smooth((u-.32)/.32)-.23*smooth((u-.7)/.22)):.21+grip*(.56-.98*smooth((u-.28)/.55))):
      -.13+.044*i+(grip+(id===0&&!pose ? .018*i*(1-grip):0))*(.62+1.22*smooth((u-.19)/.48)+.79*smooth((u-.55)/.43))
     const sx=Math.sin(a),cx=Math.cos(a),sy=Math.sin(b),cy=Math.cos(b)
     x+=sx*cy*du;y-=sy*du;z-=cx*cy*du
