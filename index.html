@@ -3939,7 +3939,12 @@ function rigDigits(hand,side,id=0,pose=null){
  const surfaceMix=[],metal=metalIds.has(id),smoothCoat=rubberIds.has(id)
  const bones=digits.map(d=>({...d,points:[],curve:new Float32Array(33*6)}))
  for(let j=0;j<pos.count;j++){
-  const x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j)
+  let x=pos.getX(j);const y=pos.getY(j),z=pos.getZ(j)
+  if(id===0&&x<-.06){
+   // Keep the index edge straight from the first knuckle into the V.
+   const index=smooth((-x-.06)/.045)*smooth((x+.15)/.038)
+   x-=.023*index*Math.exp(-(((z+.139)/.078)**2))*smooth((-z-.046)/.076)
+  }
   let best=Infinity,u=0,bone
   for(const d of bones){
    const dist=(x-d.x)*d.dx+(y-d.y)*d.dy+(z-d.z)*d.dz
