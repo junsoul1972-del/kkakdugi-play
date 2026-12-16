@@ -484,6 +484,76 @@ body{--line:#292039;--ink:#292039}
 .roomCard small{color:white}
 .roomCard .full{margin-bottom:0}
 #friendCode{text-transform:uppercase;text-align:center;letter-spacing:2px}
+
+/* Touch HUD: keep the lower left clear and give secondary actions a drawer. */
+#quick{display:none}
+.quickGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+#main .quickGrid button{display:grid;justify-items:center;align-content:center;gap:3px;min-height:75px;font-size:15px;margin:0;padding:5px 0;background:linear-gradient(155deg,var(--top) 30%,var(--end));color:#231934}
+.quickGrid svg{height:39px;width:39px}
+@media(max-height:530px){#main .quickGrid button{min-height:49px;padding:2px;font-size:13px} .quickGrid svg{height:25px}.quickGrid{gap:8px}}
+@media(pointer:coarse),(max-width:700px){
+ #hud{--edge:max(10px,env(safe-area-inset-left),env(safe-area-inset-right));--topGap:max(7px,env(safe-area-inset-top));--foot:max(16px,env(safe-area-inset-bottom));--rail:min(368px,calc(100vw - 2 * var(--edge)));padding:0}
+ #hud #left,#hud #opts,#hud #right button:not([data-menu=party]),#hud kbd,#hud #money strong,#hud #profile em,#hud #money b:before{display:none}
+ #hud button:hover{filter:none}
+ #hud #profile,#hud #money,#hud #view{top:var(--topGap);bottom:auto}
+ #hud #profile{height:40px;width:min(112px,28vw);left:var(--edge);border:2px solid var(--line);border-radius:20px}
+ #hud #profile i{left:-2px;width:39px;height:39px;border:2px solid var(--line)}
+ #hud #profile span{padding-left:38px;line-height:1.05}
+ #hud #profile b{font-size:13px}
+ #hud #profile small{font-size:11px;overflow:hidden;display:block;white-space:nowrap}
+ #hud #money{left:calc(var(--edge) + min(112px,28vw) + 9px);right:calc(var(--edge) + 49px);max-width:232px;transform:none;gap:7px}
+ #hud #money button{flex:1.35;min-width:0;height:40px;font-size:14px;border-width:2px;padding:0 4px;gap:1px}
+ #hud #money button:last-child{flex:1}
+ #hud #money i{width:25px;height:25px;margin-left:-6px;flex:none}
+ #hud #money b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
+ #hud #view{width:42px;height:42px;right:var(--edge);border-width:2px;padding:6px}
+ #hud #stock{top:calc(var(--topGap) + 49px);left:var(--edge);bottom:auto;transform:none;width:var(--rail);padding:0;border:2px solid var(--line);border-radius:14px;overflow:hidden;display:flex;gap:0}
+ #hud #stock button{display:flex;align-items:center;justify-content:center;flex-direction:column;height:40px;gap:0;min-width:0;flex:1;padding:0}
+ #hud #stock button i{display:none}
+ #hud #stock button span{display:block;font-size:12px;line-height:15px}
+ #hud #stock b{font-size:14px;line-height:16px}
+ #hud #quick,#hud #right,#hud #lookAt{top:calc(var(--topGap) + 103px)}
+ #hud #quick,#hud #right button{height:48px;width:48px;border:2px solid #231b32;border-radius:15px;padding:3px;display:grid;justify-items:center;align-content:center;gap:0;color:white;font-size:12px;line-height:13px;text-shadow:0 1px 2px #160b2a}
+ #hud #quick{left:var(--edge);background:linear-gradient(#68d7ff,#2366de);box-shadow:0 3px var(--line),inset 0 2px #fff8}
+ #hud #right{right:var(--edge);transform:none}
+ #hud #right button{background:linear-gradient(#8cffce,#088974);box-shadow:0 3px var(--line),inset 0 2px #fff8}
+ #hud #quick svg,#hud #right button svg{width:28px;height:28px;translate:none;scale:1;filter:none}
+ #hud #right button label{position:static;padding:0;background:none;box-shadow:none;transform:none;font-size:12px}
+ #hud #lookAt{font-size:14px;height:40px;padding:0 10px;transform:translateX(-50%)}
+ #hud #status{top:calc(var(--topGap) + 149px);max-width:66vw;gap:3px;font-size:11px}
+ #hud #status span{padding:2px 6px}
+ #hud #tutorial{top:52%;bottom:auto;font-size:12px}
+ #hud #toast{max-width:88vw;white-space:normal;top:35%;font-size:16px}
+ #hud #focus{left:auto;transform:none;right:var(--edge);bottom:calc(var(--foot) + 8px);width:min(53vw,198px);display:flex;align-items:center;flex-direction:column}
+ #hud #go{width:100%;min-width:0;font-size:clamp(17px,5vw,22px);gap:4px;padding:0 3px;height:56px;border-width:3px;border-radius:19px}
+ #hud #go i{width:33px;height:33px}
+ #hud #hint:not(:empty){white-space:normal;max-width:100%;font-size:13px;line-height:16px;margin-bottom:6px;padding:4px 9px}
+ #hud #alternate{font-size:15px;min-height:43px;padding:3px 12px;border-width:2px}
+ .walking #hud #stick{display:grid;left:calc(var(--edge) + 10px);bottom:calc(var(--foot) + 16px);width:clamp(96px,26vw,118px);height:auto;aspect-ratio:1;border:2px solid #fff9;background:radial-gradient(circle,#19243b33 50%,#13223970 52%);box-shadow:0 2px 5px #16243940,inset 0 0 0 3px #13223938;touch-action:none}
+ #hud #stick b{pointer-events:none;background:linear-gradient(#fffef9,#dbeaffca);box-shadow:0 3px 4px #13223977}
+ #hud #stick.running{border-color:#caff79;box-shadow:0 0 0 3px #26391655,inset 0 0 17px #c8ff6980}
+ #hud #stick.running:before{content:"달리기";position:absolute;top:-26px;font-size:13px;border-radius:14px;padding:2px 8px;color:white;background:#183120cc}
+ body.working #hud :is(#stick,#lookAt,#quick,#right,#status,#view,#tutorial),#hud:not([data-mode=idle]) :is(#stick,#lookAt,#quick,#right,#status,#view,#tutorial){display:none}
+ #hud #task{width:min(66vw,380px);bottom:calc(var(--foot) + 84px);transform:translateX(-50%)}
+ #hud #taskbar{height:40px}
+ #hud #tasktext{font-size:15px;margin-top:4px}
+ #hud #abort{top:0;right:-48px;width:41px;height:41px}
+ #cover{padding:10px var(--edge,10px);backdrop-filter:none}
+ #panel:not(.adminPanel){width:min(500px,98%)}
+ #panel:not(.adminPanel) #main button{min-height:40px}
+}
+@media(pointer:coarse) and (min-width:550px),(min-width:550px) and (max-width:700px) and (max-height:590px){
+ #hud #stock{width:min(310px,46vw)}
+ #hud #lookAt{top:calc(var(--topGap) + 51px);left:calc(var(--edge) + min(310px,46vw) + 12px);transform:none}
+ #hud #quick{top:var(--topGap);left:auto;right:calc(var(--edge) + 109px)}
+ #hud #right{top:var(--topGap);right:calc(var(--edge) + 54px)}
+ #hud #status{top:calc(var(--topGap) + 100px);font-size:12px}
+ #hud #focus{right:calc(var(--edge) + 12px);width:170px}
+ #hud #task{bottom:calc(var(--foot) + 8px);width:min(37vw,320px);left:calc(50% - 95px);max-width:calc(100vw - 335px)}
+ #hud #tutorial{top:41%}
+ .walking #hud #stick{width:clamp(90px,25vh,116px)}
+ #hud #tutorial{top:35%}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1034,6 +1104,9 @@ function queuePoint(i){
  let t=i-42
  return [43.82-16*(1-Math.cos(t*.071))-.16*t,((t<30?.009*t*t:8.1+(t-30)*.41+2.1*Math.sin((t-30)*.16))+5.184+Math.min(t,12)*.54)/2,-20.1-t*1.21]
 }
+const touchDevice=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0
+let lookGain=1
+function touchLookSpeed(){return lookGain*Math.max(.0058,Math.min(.0088,3/Math.min(innerWidth,innerHeight)))}
 function walker(canvas,held){
  const body=document.body,stick=$('#stick'),knob=$('#stick b'),nav=$('#waypoint'),pin=$('#pin')
  const pos={x:harvestX,z:1.65,y:2.42,yaw:-1.57,pitch:-.285}
@@ -1050,7 +1123,7 @@ function walker(canvas,held){
   if(document.pointerLockElement===canvas)document.exitPointerLock?.()
   held.clear();reset()
  }
- function reset(){joystick=null;drag=null;h=v=0;sprint=false;knob.style.transform=''}
+ function reset(){stopStick();drag=null}
  function capture(){
  if(!open()||locked||requesting)return
  requesting=true
@@ -1081,6 +1154,7 @@ function walker(canvas,held){
  canvas.addEventListener('pointerdown',e=>{
   if(!open())return
   if(locked){if(e.button===0)window.farmUse?.(e);return}
+  if(e.pointerType==='touch'&&!focus&&e.clientX<Math.min(innerWidth*.37,215)&&e.clientY>innerHeight*.58&&stick.offsetWidth){startStick(e,true);return}
   if(drag)return
   canvas.setPointerCapture(e.pointerId)
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0,used:focus&&e.button===0}
@@ -1090,7 +1164,8 @@ function walker(canvas,held){
   if(!drag||e.pointerId!==drag.id||locked)return
   let dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.total+=Math.abs(dx)+Math.abs(dy)
   drag.x=e.clientX;drag.y=e.clientY
-  turn(dx,dy,e.pointerType==='touch'?.0055:.004)
+  if(e.pointerType==='touch'&&drag.total>8)$('#tutorial').hidden=true
+  turn(dx,dy,e.pointerType==='touch'?touchLookSpeed():.004)
  })
  canvas.addEventListener('pointerup',e=>{
   if(drag?.id!==e.pointerId)return
@@ -1100,16 +1175,43 @@ function walker(canvas,held){
   drag=null
  })
  canvas.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)drag=null})
- const joystickMove=e=>{
-  if(joystick!==e.pointerId)return
-  const r=stick.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2
-  let distance=Math.hypot(dx,dy),max=r.width*.34
-  h=dx/Math.max(max,distance);v=-dy/Math.max(max,distance);sprint=distance>max*1.55
-  knob.style.transform='translate('+h*max+'px,'+(-v*max)+'px)'
+ // One pointer owns movement. A second can aim or start a task independently.
+ function stopStick(e){
+  if(e&&e.pointerId!==joystick?.id)return
+  joystick=null;h=v=0;sprint=false
+  knob.style.transform='';stick.style.translate=''
+  stick.classList.remove('running','held')
  }
- stick.onpointerdown=e=>{joystick=e.pointerId;stick.setPointerCapture(joystick);joystickMove(e)}
- stick.onpointermove=joystickMove
- stick.onlostpointercapture=()=>{joystick=null;h=v=0;sprint=false;knob.style.transform=''}
+ function joystickMove(e){
+  if(e.pointerId!==joystick?.id)return
+  const {x,y,r}=joystick,dx=e.clientX-x,dy=e.clientY-y,d=Math.hypot(dx,dy)
+  const amount=clamp((d-2)/(r*.73-2),0,1)
+  h=amount*dx/(d||1);v=-amount*dy/(d||1)
+  sprint=d>r*(sprint?.76:.95)
+  const scale=Math.min(1,r/(d||1))
+  knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
+  stick.classList.toggle('running',sprint)
+ }
+ function startStick(e,float){
+  if(!open()||focus||joystick||e.button!==0)return
+  const b=stick.getBoundingClientRect()
+  if(!b.width)return
+  const cx=b.left+b.width/2,cy=b.top+b.height/2
+  const x=float?clamp(e.clientX,b.width/2+6,Math.max(cx,Math.min(innerWidth*.47-b.width/2-22,176))):cx
+  const y=float?clamp(e.clientY,Math.max(innerHeight*.56,170),innerHeight-b.width/2-8):cy
+  joystick={id:e.pointerId,x,y,r:b.width*.32}
+  if(float)stick.style.translate=(x-cx)+'px '+(y-cy)+'px'
+  $('#tutorial').hidden=true;stick.classList.add('held')
+  e.currentTarget.setPointerCapture(e.pointerId)
+  joystickMove(e)
+ }
+ stick.onpointerdown=e=>startStick(e,false)
+ for(const el of [stick,canvas]){
+  el.addEventListener('pointermove',joystickMove)
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,stopStick)
+ }
+ canvas.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId)drag=null})
+ addEventListener('orientationchange',reset)
  let altOnly=false
  addEventListener('blur',()=>{altOnly=false;unlock()})
  addEventListener('keyup',e=>{
@@ -1224,6 +1326,7 @@ function walker(canvas,held){
   if(ready&&world.which===4){const [cx,,cz]=queuePoint(1);goal.navX=cx;goal.navZ=cz;goal.y=1.85}
   if(guiding){face(true);if(ready)guiding=false}
   if(hot&&!focus){
+   stopStick()
    offset.x=offset.y=0;returnView={yaw:pos.yaw,pitch:pos.pitch};face(true);$('#tutorial').hidden=true
   }else if(!hot&&focus&&returnView){aim=returnView;returnView=null}
   focus=hot
@@ -1255,15 +1358,15 @@ function walker(canvas,held){
 const farm=(()=>{
 const T=THREE,canvas=$('#world'),scene=new T.Scene(),cam=new T.PerspectiveCamera(43,1,.05,125)
 let renderer
-try{renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:"high-performance"})}catch(e){document.body.classList.add('noGL');return {sync(){},view(){},flash(){},aim(){},sound(){},quality(){},ready(){return false}}}
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
+try{renderer=new T.WebGLRenderer({canvas,antialias:!touchDevice,alpha:true,powerPreference:"high-performance"})}catch(e){document.body.classList.add('noGL');return {sync(){},view(){},flash(){},aim(){},sound(){},quality(){},ready(){return false}}}
+renderer.setPixelRatio(Math.min(devicePixelRatio,touchDevice?1.2:1.6))
 scene.background=new T.Color(0x72d7ff);scene.fog=new T.FogExp2(0xace8ff,.024)
 scene.add(new T.HemisphereLight(0xfff7f2,0xffebe5,1.48))
 const light=new T.DirectionalLight(0xfff4dc,2.24);light.position.set(8,16,-9);scene.add(light,light.target)
 const fill=new T.DirectionalLight(0xa7e3ff,.63);fill.position.set(-4,3,6);scene.add(fill)
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
-light.castShadow=true;light.shadow.mapSize.set(1536,1536)
+light.castShadow=true;light.shadow.mapSize.set(touchDevice?768:1536,touchDevice?768:1536)
 Object.assign(light.shadow.camera,{left:-16,right:16,top:13,bottom:-13,near:1,far:50})
 light.shadow.normalBias=.021;light.shadow.bias=-.00022;light.shadow.camera.updateProjectionMatrix()
 const grass=0x91d548,bark=0x874320,wood=0xcb7633,cream=0xfff2c9,green=0x5db923,red=0xec3623
@@ -1926,8 +2029,8 @@ function updateFlowers(){
   for(const site of sites){
    if(site.hill&&!showHillFlowers)continue
    const d=(site.x-cx)**2+(site.z-cz)**2
-   if(fp&&d>(low?34:61)**2)continue
-   const layer=fp&&d<(low?4:7)**2?close:far
+   if(fp&&d>(low?34:touchDevice?45:61)**2)continue
+   const layer=fp&&d<(low?4:touchDevice?5:7)**2?close:far
    layer.setMatrixAt(layer.count++,site.matrix)
   }
   close.instanceMatrix.needsUpdate=far.instanceMatrix.needsUpdate=true
@@ -2121,9 +2224,12 @@ function cropPos(index){
 }
 function patch(pos,overview){
  let cx=Math.floor((edge-pos.x)/1.175),cz=Math.floor((4.6-pos.z)/1.23)
+ // Past the last crop, movement no longer changes any visible rows.
+ if(fp){cx=Math.max(-24,Math.min(cols+24,cx));cz=cx===-24?0:Math.max(-24,Math.min(rows+24,cz))}
  let key=cx+'_'+cz+'_'+overview+'_'+fp
  if(lastPatch===key)return
- lastPatch=key;renderer.shadowMap.needsUpdate=true
+ lastPatch=key
+ renderer.shadowMap.needsUpdate=true
  let n=0,m=0,mat=new T.Matrix4()
  if(!overview||capacityNow<1800){
  if(!fp){cx=0;cz=0}
@@ -2137,9 +2243,21 @@ function patch(pos,overview){
  }}
  closeCrop.count=n;midCrop.count=m;closeCrop.instanceMatrix.needsUpdate=true;midCrop.instanceMatrix.needsUpdate=true;moving=1
 }
+function updateSoil(total,capacity){
+ let empty=Math.floor((capacity-total)/cols),split=deep*empty/rows
+ plots.forEach((p,i)=>{
+ let n=i?deep-split:split
+ p.receiveShadow=true;p.visible=n>0;p.position.set(field.position.x,.301,4.6-(i?split:0)-n/2)
+ p.scale.set(wide,n,1);textures[i].repeat.set(cols,Math.max(1,n))
+ })
+}
 function plant(total,capacity,level){
  let key=[level,total].join()
  if(key===fieldKey)return
+ // Crop count changes only affect instances and the exposed soil.
+ if(fieldKey&&level===fieldLevel&&capacity===capacityNow){
+  fieldKey=key;fieldStock=total;lastPatch='';updateSoil(total,capacity);return
+ }
  fieldKey=key;fieldLevel=level;fieldStock=total;capacityNow=capacity;lastPatch=''
  cols=capacity<=72?Math.ceil(capacity/12)*2:Math.max(12,Math.ceil(Math.sqrt(capacity)/2)*2);rows=Math.ceil(capacity/cols)
  wide=(cols/2-1)*2.35+1.8;deep=Math.ceil(rows/6)*7.4-1.2
@@ -2162,12 +2280,7 @@ function plant(total,capacity,level){
    for(const y of [.11,.298])cyl(field,x+side*.117,y,z,.032,.032,.024,0xffcf68,8).rotation.z=Math.PI/2
   }
  }
- let empty=Math.floor((capacity-total)/cols),split=deep*empty/rows
- plots.forEach((p,i)=>{
- let n=i?deep-split:split
- p.receiveShadow=true;p.visible=n>0;p.position.set(field.position.x,.301,4.6-(i?split:0)-n/2)
- p.scale.set(wide,n,1);textures[i].repeat.set(cols,Math.max(1,n))
- })
+ updateSoil(total,capacity)
  for(let i=0;i<Math.min(144,capacity);i++){
   const [x,z]=cropPos(i)
   const dx=x-field.position.x,dz=z-field.position.z
@@ -3123,7 +3236,10 @@ function rigDigits(hand,side,id=0,pose=null){
  const rest=pos.array.slice(),tmp=new Float32Array(web.length*3)
  geo.setAttribute('finishPair',new T.Float32BufferAttribute(surfaceMix,2))
  const mesh=new T.Mesh(geo,gloveSurface);mesh.frustumCulled=false;hand.add(mesh)
+ let lastFlex=-Infinity,lastCurl=-1
  function flex(close,spread,clock,action){
+  if(touchDevice&&!action&&Math.abs(close-lastCurl)<.004&&clock-lastFlex<65&&clock>lastFlex)return
+  lastFlex=clock;lastCurl=close
   pos.array.set(rest)
   for(const d of bones){
    const {i,curve:c}=d,thumb=i===4,delay=Math.sin(clock*.003+i*.83+side*.22)
@@ -3805,7 +3921,7 @@ function region(i,crop,event,first){
  if(i)regions3D[i].userData.vista.position.x=Math.min(harvestX-16,edge-wide-8)
  climate();lastPatch='';fieldSign()
 }
-function motion(dt,t){
+function motion(dt,t,walkDt){
  fireflies.material.uniforms.clock.value=t*.001
  skyDome.material.uniforms.phase.value=calmSky.matches?0:t*.0004
  if(rainbowGear){
@@ -3826,7 +3942,7 @@ function motion(dt,t){
   if(a.position.distanceToSquared(temp)>.001){a.position.lerp(temp,dt*5);a.rotation.z=.04*Math.sin(t*.015);moving=1}else a.rotation.z=0
  }
  if(fp){
- let player=walk.step(dt,{wide,deep,hot,speed,fly:flight,belt:belt.visible,spots,which})
+ let player=walk.step(walkDt,{wide,deep,hot,speed,fly:flight,belt:belt.visible,spots,which})
  dest.set(player.x,player.y,player.z)
  point.set(player.x+Math.sin(player.yaw)*Math.cos(player.pitch),player.y+Math.sin(player.pitch),player.z-Math.cos(player.yaw)*Math.cos(player.pitch))
  }
@@ -3858,11 +3974,28 @@ function resize(){
 }
 addEventListener('resize',resize);resize()
 let bits=[],last=0,walkPhase=0,stepWeight=0
+let budgetStart=0,frameCount=0
+function tuneResolution(t){
+ if(!touchDevice||low)return
+ if(!budgetStart){budgetStart=t;frameCount=0;return}
+ frameCount++
+ if(t-budgetStart<2400)return
+ const fps=1000*frameCount/(t-budgetStart)
+ budgetStart=t;frameCount=0
+ const ratio=renderer.getPixelRatio(),next=Math.min(devicePixelRatio,1.2,Math.max(.75,ratio+(fps<27?-.15:fps>50?.05:0)))
+ if(Math.abs(ratio-next)>.02)renderer.setPixelRatio(next)
+}
+document.addEventListener('visibilitychange',()=>{budgetStart=last=0})
 function animate(t){
  requestAnimationFrame(animate)
- if(document.hidden||t-last<(low?40:15))return;let dt=Math.min(.05,(t-last)/1000);last=t
+ if(document.hidden)return
+ const menuOpen=touchDevice&&!$('#cover').hidden
+ if(t-last<(menuOpen?80:low?31:15))return
+ const walkDt=last?Math.min(.15,(t-last)/1000):0,dt=Math.min(.05,walkDt);last=t
+ if(menuOpen)budgetStart=0
+ else tuneResolution(t)
  const px=dest.x,pz=dest.z
- motion(dt,t);current.copy(dest);look.copy(point)
+ motion(dt,t,walkDt);current.copy(dest);look.copy(point)
  const distance=fp&&!work?Math.min(.6,Math.hypot(px-dest.x,pz-dest.z)):0
  stepWeight+=((distance>.001?1:0)-stepWeight)*(1-Math.exp(-dt*12))
  walkPhase+=Math.min(dt*11,distance*1.13)
@@ -3908,7 +4041,7 @@ const belt=group(scene,(beltX+beltEnd)/2,0,0),length=beltEnd-beltX,slats=Math.ce
 for(let i=0;i<slats;i++)box(belt,(i+.5)*length/slats-length/2,.395,0,length/slats-.036,.11,.825,0x39495a)
 for(let k of [-1,1])box(belt,0,.34,k*.48,length,.135,.1,0x207c84)
 bake(belt);belt.visible=false
-return {sale,region,glovePreview,warp(n){
+return {sale,region,glovePreview,sensitivity(g){lookGain=g},warp(n){
  const [x,z,yaw]=[[harvestX,1.65,-1.57],[-5.3,1.55,0],[-1.8,1.32,0],[3,1.75,0],[8.13,-3.1,1.57],[harvestX,1.65,-1.57]][n]
  walk.manual();Object.assign(walk.pos,{x,z,alt:0,yaw,pitch:n===0?-.285:-.4});walk.unlock()
 },nearby(k){
@@ -3941,7 +4074,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
  if(i===0&&belt.visible){trolley.visible=true;trolley.userData.t=performance.now()}
  if([0,2,3].includes(i))return
  for(let j=0;j<14;j++){let b=box(scene,...(i===0&&walk.goal?[walk.goal.x,.93,walk.goal.z]:spots[i]),.104,.104,.104,pick([0xffcc00,0xfffb96,0xff7031,0xffffff]));b.userData.v=new T.Vector3((rnd()-.5)*4,rnd()*4,(rnd()-.5)*4);bits.push(b)}moving=1
-},quality(v){low=v;renderer.shadowMap.enabled=!low;renderer.shadowMap.needsUpdate=true;renderer.setPixelRatio(low?.8:Math.min(devicePixelRatio,1.6));resize()}}
+},quality(v){low=v;renderer.shadowMap.enabled=!low;renderer.shadowMap.needsUpdate=true;budgetStart=0;renderer.setPixelRatio(low?.8:Math.min(devicePixelRatio,touchDevice?1.2:1.6));resize()}}
 })()
 
 </script><script>
@@ -4570,7 +4703,9 @@ Object.assign(art,{
 const side=[['up','업그레이드','#d4ff65','#55bc13','up'],['chest','장비 뽑기','#ffe860','#ff8111','draw'],['bag','가방','#8af0ff','#2888ff','bag'],['gift','코드','#ffb494','#fe4768','code'],['boss','보스','#ff9863','#ec385d','boss'],['cup','랭킹','#ffe0ff','#ac63f7','rank'],['pals','친구','#affeec','#2cb8ab','party']]
 for(let [i,[a,b,c,d,e]] of side.entries())$(i<4?'#left':'#right').insertAdjacentHTML('beforeend','<button style="--a:'+c+';--b:'+d+'" data-menu="'+e+'">'+icon(a)+'<label>'+b+'</label></button>')
 $('#right').insertAdjacentHTML('beforeend','<button data-menu="regions" style="--a:#e1acff;--b:#8752ed"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="#fff5cc" stroke="#342442" stroke-width="5"/><path d="M48 13L40 39L15 51L24 25Z" fill="#ff7351" stroke="#342442" stroke-width="4"/><circle cx="32" cy="32" r="5" fill="white"/></svg><label id="festLabel">탐험</label></button>')
-hud.insertAdjacentHTML('beforeend','<div id="status"></div><div id="notice" hidden></div>')
+const touchGain=()=>[.75,1,1.25,1.5][Number(get('lookGain')??1)]||1
+farm.sensitivity?.(touchGain())
+hud.insertAdjacentHTML('beforeend','<button id="quick" data-menu="quick"><svg viewBox="0 0 40 40" aria-hidden="true" fill="#fff" stroke="#25203c" stroke-width="2.5">'+[3,21].flatMap(x=>[3,21].map(y=>'<rect x="'+x+'" y="'+y+'" width="15" height="15" rx="4"/>')).join('')+'</svg>메뉴</button><div id="status"></div><div id="notice" hidden></div>')
 const actions=['무 뽑기','무 내려놓기','무 썰기','양념 무치기','깍두기 판매하기']
 const labels=['무밭','운반 중','쌓인 무','썬 무','깍두기']
 let pinned=false
@@ -4769,7 +4904,8 @@ function taskLoop(){
   $('#zone').style.width=j.width*100+'%';$('#zone').style.left=(.5-j.width/2)*100+'%';$('#needle').style.left=j.pos*100+'%'
  }
  $('#progress').style.width=(rhythm?0:Math.min(1,j.amount)*100)+'%'
- $('#tasktext').textContent=(rhythm?(j.onBeat?'지금!':j.feedback||'초록 칸에서 눌러!')+'  '+j.got+'/'+j.beats:k===0?'멈추면 줄어들어!  '+Math.floor(100*j.amount)+'%':'남은 횟수  '+Math.max(0,j.hits-j.got))+'  ·  '+num(j.n)+'개'
+ const taskLabel=(rhythm?(j.onBeat?'지금!':j.feedback||'초록 칸에서 눌러!')+'  '+j.got+'/'+j.beats:k===0?'멈추면 줄어들어!  '+Math.floor(100*j.amount)+'%':'남은 횟수  '+Math.max(0,j.hits-j.got))+'  ·  '+num(j.n)+'개'
+ const textEl=$('#tasktext');if(textEl.textContent!==taskLabel)textEl.textContent=taskLabel
  raf=requestAnimationFrame(taskLoop)
 }
 async function doWork(event){
@@ -4780,7 +4916,7 @@ async function doWork(event){
   if(!online)R.tick(s)
   checkField()
   if(!farm.nearby?.(desired)){
-   toast(actions[desired]+' 위치로 이동해 줘!  ·  R 목표 보기');return
+   toast(actions[desired]+' 위치로 이동해 줘!'+(touchDevice?'':'  ·  R 목표 보기'));return
   }
  }
  let k=job?.k??desired
@@ -4830,12 +4966,12 @@ window.pickStation=k=>{
  desired=k;paint()
 }
 for(const button of [$('#go'),$('#taskbar')]){
- button.onpointerdown=e=>{if(e.button===0&&e.isPrimary&&(button.id==='go'||job))doWork(e)}
+ button.onpointerdown=e=>{if(e.button===0&&(e.isPrimary||e.pointerType==='touch')&&(button.id==='go'||job))doWork(e)}
  button.onclick=e=>{if(e.detail===0&&(button.id==='go'||job))doWork(e)}
 }
 $('#abort').onclick=()=>{if(!busy)endJob()}
 window.toggleMap=()=>{if(job||busy||menu)return;fp=1;farm.view(fp);paint()}
-$('#view').onclick=()=>{if(job||busy||menu)return;fp=fp===1?0:fp===0?2:1;farm.view(fp);paint();toast(['농장 지도','1인칭 · WASD 이동','전체 무밭 · '+num(R.cap(s))+'개'][fp])}
+$('#view').onclick=()=>{if(job||busy||menu)return;fp=fp===1?0:fp===0?2:1;farm.view(fp);paint();toast(['농장 지도',touchDevice?'1인칭 · 조이스틱 이동':'1인칭 · WASD 이동','전체 무밭 · '+num(R.cap(s))+'개'][fp])}
 $('#sound').onclick=()=>{sound=!sound;put('sound',sound?'on':'off');paint();fx(2)}
 addEventListener('keydown',e=>{
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return
@@ -4931,7 +5067,7 @@ function featurePage(id){
 function refreshFestival(){
  const e=currentEvent(),v=R.festivals[e.kind],sec=Math.max(0,Math.ceil((e.end-gameTime())/1000)),clock=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
  const badge=$('#festLabel')
- badge.textContent='탐험'
+ if(badge.textContent!=='탐험')badge.textContent='탐험'
  badge.parentNode.dataset.live=v?.name||''
  badge.parentNode.title='농장 탐험 · '+(v?v.name:'지역 이동')
  badge.parentNode.classList.toggle('festivalLive',!!v)
@@ -4948,10 +5084,14 @@ function updateWorld(){
 }
 function show(id){
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
- if(!s.name&&!['name','restore','settings'].includes(id)){waiting=id;id='name'}
+ if(!s.name&&!['name','restore','settings','quick'].includes(id)){waiting=id;id='name'}
  clearInterval(timer)
  if(featureTabs.includes(id))return featurePage(id)
  switch(id){
+ case 'quick':{
+  const grid=[...side.filter(item=>item[4]!=='party'),['book','탐험','#edc3ff','#a16aff','regions'],[sound?'sound':'mute',sound?'소리 켜짐':'소리 꺼짐','#aaf7ff','#62c6f9','audio'],['settings','설정','#f6f2ff','#c3b6e6','settings']]
+  openPanel(id,'농장 메뉴','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
+  break}
  case 'name':openPanel(id,'농부 이름 정하기',big('mu')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p><input id="nick" placeholder="닉네임" autocomplete="off" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+(online?btn('기존 계정 복구','restore','full'):''))
  $('#nick').focus();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div><p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
@@ -4977,7 +5117,7 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
  case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+btn('닉네임 변경','name','full'));break}
- case 'settings':openPanel(id,'설정과 저장',(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 조이스틱과 화면 드래그로 조작해. 현황에서 작업을 고른 뒤 해당 장소에서 작업 버튼이나 E를 눌러. 시작한 뒤에는 클릭이나 스페이스바로 연타하거나 박자를 맞춰. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
+ case 'settings':openPanel(id,'설정과 저장',(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 현황에서 작업을 고른 뒤 해당 장소에서 작업 버튼이나 E를 눌러. 시작한 뒤에는 클릭이나 스페이스바로 연타하거나 박자를 맞춰. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 현황에서 무밭, 운반 중, 쌓인 무, 썬 무를 눌러 다시 작업할 수 있어. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
  case 'rank':rankScreen();if(online)send({type:'sync',rank:true}).then(()=>{if(menu==='rank')rankScreen()}).catch(e=>msg(e.message));break
  case 'boss':bossScreen();timer=setInterval(updateRaid,70);break
@@ -5502,6 +5642,8 @@ async function action(id){
  case 'collect':{const r=await send({type:'collect',k});show('book');msg(r.msg);break}
  case 'close':closePanel();break
  case 'name':{let after=waiting;await send({type:'name',name:$('#nick').value});closePanel();if(after&&after!=='play')show(after);else toast(s.name+' 농부님, 반가워!');break}
+ case 'audio':$('#sound').click();show('quick');break
+ case 'gain':{const i=([.75,1,1.25,1.5].indexOf(touchGain())+1)%4;put('lookGain',String(i));farm.sensitivity?.(touchGain());show('settings');break}
  case 'quality':{let v=get('low')!=='1';put('low',v?'1':'0');farm.quality(v);show('settings');break}
  case 'backup':if(online)download('농장 복구 키.txt',token);else download('깍두기 저장.json',JSON.stringify(s));break
  case 'recover':{let key=$('#key').value.trim();await send({type:'sync',token:key,room:''});token=key;put('token',key);history.replaceState(null,'',location.pathname);location.reload();break}
