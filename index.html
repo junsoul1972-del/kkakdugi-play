@@ -647,6 +647,21 @@ body{--line:#292039;--ink:#292039}
 @media(pointer:coarse) and (max-height:520px){
  #hud #task{width:min(37vw,320px);left:calc(50% - 50px);bottom:96px}
 }
+
+/* The first sale follows the live waypoint without blocking other tasks. */
+#hud #lookAt.learning{height:auto;max-width:min(92vw,420px);border-radius:17px;padding:5px 12px 7px;border-color:#ffdf70}
+#lookAt.learning #waypoint{justify-content:center;font-size:.94em}
+#firstStep:not(:empty){display:block;color:#ffe580;font-size:1.05em;margin-top:3px;line-height:1.22;white-space:normal}
+#hud #stock .counter.learning{box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 5px #df780e}
+#hud #lookAt.learning~#status{translate:0 25px}
+#panel[data-screen=name] #nick{font-size:18px;text-align:center}
+#panel[data-screen=name] #nick:focus{outline:3px solid #29ac81;outline-offset:1px}
+@media(max-height:500px) and (max-width:700px){
+ #hud #lookAt.learning{max-width:calc(100vw - 335px);font-size:11px}
+}
+@media(max-width:599px) and (max-height:500px){
+ #hud #lookAt.learning{top:calc(var(--topGap) + 158px);max-width:85vw}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1306,6 +1321,12 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
   map.set('농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.',words.nickname+' · 1–15 (A–Z, a–z, 0–9, 한글) · No offensive names.')
   map.set('WASD 이동　Shift 달리기　드래그로 둘러보기　Alt 마우스 고정　R 목표 보기','WASD '+words.move+' · Shift '+words.run+' · Alt 🖱 · R ➤')
   map.set('왼쪽 이동 · 화면 드래그로 둘러보기','◉ '+words.move+' · ↔ '+words.gain)
+  map.set('무밭 앞 원에 들어가서 연타해!',words.move+' → ◯ · '+words.tap+' × N')
+  map.set('무더미 앞 원에 들어가면 무를 내려놔.',words.move+' → ◯ · '+words.unload)
+  map.set('도마 앞 원에 들어가서 연타해!',words.chop+' · ◯ → '+words.tap+' × N')
+  map.set('대야 앞 원에서 초록 칸에 맞춰 눌러!',words.season+' · 🟩 → '+words.tap)
+  map.set('판매대 앞 원에 들어가면 자동 판매돼!',words.move+' → ◯ · '+words.sell)
+  map.set('첫 판매 성공!',words.sell+' ✓')
   map.set('박자 성공!',words.beat+' ✓')
   map.set('초록 칸에서 눌러!',words.tap+' 🟩')
   map.set('미발견','?')
@@ -1646,7 +1667,15 @@ function tick(s,now=Date.now()){
  if(s.until<=now)s.luck=1
  if(s.skyEnd<=now)s.sky=0
 }
-function next(s){return s.mix.n?4:s.cut.n?3:s.raw.n?2:s.hand.n?1:0}
+// Stored batches are independent of what is currently in the player's hands.
+function carried(s){
+ if(s.carryStage===3&&s.cut.n>0)return 3
+ if(s.carryStage===4&&s.mix.n>0)return 4
+ if(s.hand.n>0)return 1
+ if(s.carryStage==null&&s.mix.n>0)return 4
+ return 0
+}
+function next(s){return carried(s)||(s.mix.n?4:s.cut.n?3:s.raw.n?2:0)}
 function units(s,k){
  let [f,h,c,t,m]=s.level
  let a=[Math.min(s.stock,Math.floor(Math.min(h+1,5)*4*1.2**Math.min(380,Math.max(0,h-4))*power(s,0)),benefits(s).basket?s.stock:Math.max(0,Math.floor(12*2.35**c)-s.hand.n)),s.hand.n,Math.min(s.raw.n,Math.floor(4*2.35**t)),Math.min(s.cut.n,Math.floor(4*2.35**m)),s.mix.n]
@@ -1768,6 +1797,7 @@ function run(s,o){
     if(s.coins>=2e15||s.alien)s.alien=Math.min(20,s.alien+4)
     if(s.coins>=1e18&&!s.space){s.space=true;reward='우주 최고 부자'}
   }
+  s.carryStage=[1,0,3,4,0][k]
   if(k===0||k===2||k===3){let i=k||1;s.best[i]=Math.max(n,s.best[i])}
   break}
  case 'start':check([0,2,3].includes(k));s.job=challenge(s,k);break
@@ -1831,7 +1861,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -4884,8 +4914,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
  relocate(s.route);plant(s.stock,cap,s.level[0]+1);fieldSign();marker.position.set(edge-Math.min(2.18,wide),0,4.69-deep);marker.rotation.y=1.11;marker.scale.setScalar(.76);marker.visible=!survey
  pile.visible=s.raw.n>0
  boardRadish.visible=s.raw.n>0&&work?.k!==2
- const loads=[0,s.hand.n,0,s.cut.n,s.mix.n]
- const carry=which===0&&s.hand.n?1:loads[which]?which:[4,3,1].find(i=>loads[i])
+ const carry=Rules.carried(s)
  carriedRadish.visible=carry===1
  chopped.visible=carry===3
  seasoned.visible=carry===4
@@ -4895,7 +4924,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
  moving=1
 },view(on){fp=on===1;walk.mode(fp);survey=on===2;arm.visible=fp;compose();current.copy(dest);look.copy(point)},aim(i,active){if(!active||work?.k!==i)clearWork();which=i;hot=active;if(active&&!work)beginWork(i);compose()},flash(i){
 
- if([0,2,3].includes(i))return
+ if(i!==1)return
  for(let j=0;j<14;j++){let b=box(scene,...(i===0&&walk.goal?[walk.goal.x,.93,walk.goal.z]:spots[i]),.104,.104,.104,pick([0xffcc00,0xfffb96,0xff7031,0xffffff]));b.userData.v=new T.Vector3((rnd()-.5)*4,rnd()*4,(rnd()-.5)*4);bits.push(b)}moving=1
 },quality(v){low=v;renderer.shadowMap.enabled=!low;renderer.shadowMap.needsUpdate=true;budgetStart=0;renderer.setPixelRatio(low?.8:Math.min(devicePixelRatio,touchDevice?1.2:1.6));resize()}}
 })()
@@ -5182,7 +5211,7 @@ window.farmEnter=k=>{
  if(fp!==1||menu||busy||!s.name)return
  if(k!==occupied){
   occupied=k;entered=again=false
-  if(k>=0&&!R.units(s,k))toast(missing(k))
+  if(k>=0&&!R.units(s,k)&&!job)toast(missing(k))
   if(job&&!job.finishing)endJob()
   else if(!$('#focus').hidden)paint()
  }
@@ -5195,6 +5224,24 @@ window.farmEnter=k=>{
   if(ready!==again){again=ready;paint()}
  }
 }
+const firstSteps=[
+ '무밭 앞 원에 들어가서 연타해!',
+ '무더미 앞 원에 들어가면 무를 내려놔.',
+ '도마 앞 원에 들어가서 연타해!',
+ '대야 앞 원에서 초록 칸에 맞춰 눌러!',
+ '판매대 앞 원에 들어가면 자동 판매돼!'
+]
+const guide=document.createElement('span')
+guide.id='firstStep'
+guide.setAttribute('aria-live','polite')
+$('#lookAt').append(guide)
+function guideFirstSale(){
+ const active=s.total===0&&!!s.name&&fp===1&&!job
+ const line=active?(desired+1)+'/5  '+tr(firstSteps[desired]):''
+ if(guide.textContent!==line)guide.textContent=line
+ $('#lookAt').classList.toggle('learning',active)
+ if(active)$('#stock').children[desired]?.classList.add('learning')
+}
 function paint(){
  R.tick(s,gameTime())
  updateWorld()
@@ -5204,6 +5251,7 @@ function paint(){
  $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets);$('#sound').innerHTML=icon(sound?'sound':'mute')
  const amounts=[s.stock,s.hand.n,s.raw.n,s.cut.n,s.mix.n]
  $('#stock').innerHTML=amounts.map((n,i)=>'<div class="counter"><i>'+icon(['mu','bag','mu','cut','mix'][i])+'</i><span>'+labels[i]+'</span><b class="'+(String(num(n)).length>=6?'longCount':'')+'">'+num(n)+'</b></div>').join('')
+ guideFirstSale()
  $('#focus').hidden=!(job||again&&fp===1)
  $('#go span').textContent=job?job.k===3?'박자 맞추기':'연타!':again?(Locale.intl?'↻ '+tr(actions[occupied]):'다시 하기'):''
  $('#go kbd').hidden=!job
@@ -5323,6 +5371,7 @@ function local(o){
 let requestQueue=Promise.resolve()
 function send(o){
  const run=async()=>{
+ const firstSale=o.type==='work'&&o.k===4&&s.total===0
  let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
  if(result.error){if(result.error.includes('이용 제한')){job=null;openPanel('blocked','이용 제한','<p>'+esc(result.error)+'</p>');$('#close').hidden=true}throw Error(result.error)}
  if(result.token){token=result.token;put('token',token)}
@@ -5335,13 +5384,14 @@ function send(o){
  if(!online&&o.type!=='sync')put('save',JSON.stringify(s))
  if(o.type==='work'){
   if(o.k===4)farm.sale?.(s)
-  workReward(o.k)
+  if(o.k!==4)workReward(o.k)
   const next=[1,2,3,4,0][o.k]
-  desired=R.units(s,next)?next:R.next(s)
+  desired=o.k===4?R.next(s):R.units(s,next)?next:R.next(s)
  }else if(o.type==='create'||!s.name)desired=R.next(s)
  if(o.type!=='sync'||JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])!==prev){paint();prev=JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])}
  if(typeof result.reward==='string'&&result.reward)ending(result.reward)
- if(result.msg)msg(result.msg)
+ if(firstSale&&s.total>0)toast('5/5  '+tr('첫 판매 성공!')+'  '+tr(result.msg||''))
+ else if(result.msg)msg(result.msg)
  if(result.s.name&&net.room&&location.search&&new URLSearchParams(location.search).get("room")!==net.room)history.replaceState(null,'',location.pathname)
  if(!s.name&&menu!=='name'&&o.type==='sync'&&menu!=='blocked'&&window.hasName)show('name')
  if(s.name)window.hasName=true
@@ -5357,7 +5407,7 @@ function workReward(k){
  Locale.translate(token);hud.append(token)
  token.animate([{transform:'translate(-50%,18px) scale(.75)',opacity:0},{transform:'translate(-50%,0) scale(1.05)',opacity:1,offset:.2},{transform:'translate(-50%,-10px)',opacity:1,offset:.78},{transform:'translate(-50%,-36px)',opacity:0}],{duration:920,fill:'both'}).onfinish=()=>token.remove()
 }
-function endJob(){cancelAnimationFrame(raf);job=null;paint()}
+function endJob(){cancelAnimationFrame(raf);if(job&&!job.finishing)desired=R.next(s);job=null;paint()}
 function taskLoop(){
  if(!job||job.finishing)return
  const j=job,k=j.k,t=performance.now()-j.begin,rhythm=k===3
@@ -5374,7 +5424,7 @@ function taskLoop(){
  }
  $('#progress').style.width=(rhythm?0:Math.min(1,j.amount)*100)+'%'
  const taskLabel=(rhythm?(j.onBeat?'지금!':j.feedback||'초록 칸에서 눌러!')+'  '+j.got+'/'+j.beats:k===0?'멈추면 줄어들어!  '+Math.floor(100*j.amount)+'%':'남은 횟수  '+Math.max(0,j.hits-j.got))+'  ·  '+num(j.n)+'개'
- const textEl=$('#tasktext'),translated=tr(taskLabel);if(textEl.textContent!==translated)textEl.textContent=translated
+ const textEl=$('#tasktext'),translated=(s.total===0?(k+1)+'/5 · ':'')+tr(taskLabel);if(textEl.textContent!==translated)textEl.textContent=translated
  raf=requestAnimationFrame(taskLoop)
 }
 async function doWork(event){
@@ -5454,6 +5504,7 @@ function row(title,desc,action=''){return '<div class="row"><div>'+title+'<small
 const big=n=>'<i class="bigicon">'+icon(n)+'</i>'
 function openPanel(id,title,html){
  farm.unlock?.()
+ $('#close').hidden=id==='blocked'||(id==='name'&&!s.name)
  $('#panel').dataset.screen=id;$('#panel').classList.toggle('adminPanel',id==='admin');$('#main').oninput=null
  menu=id;$('#cover').hidden=false;$('#mtitle').textContent=title
  const emblem=({up:'up',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
@@ -5461,7 +5512,12 @@ function openPanel(id,title,html){
  $('#main').innerHTML=html+'<div id="msg" role="status"></div>';$('#main').scrollTop=0
  if(id!=='admin')Locale.translate($('#panel'))
 }
-function closePanel(){if(menu==='blocked')return;menu='';$('#cover').hidden=true;waiting='';clearInterval(timer);paint()}
+function closePanel(){
+ if(menu==='blocked'||(menu==='name'&&!s.name))return
+ const invite=menu==='name'&&waiting==='party'
+ menu='';$('#cover').hidden=true;waiting='';clearInterval(timer);paint()
+ if(invite)show('party')
+}
 $('#close').onclick=closePanel;$('#cover').onclick=e=>{if(e.target===$('#cover'))closePanel()}
 function ending(t){openPanel('ending',t,big('coin')+'<div class="center"><h2>'+esc(s.name)+'의 깍두기 이야기</h2><p>'+(t.includes('π')?'마지막 무를 가르자 그 안에 또 하나의 우주가 열렸다.':num(s.total)+'개를 팔아 '+t+'가 됐어!')+'</p></div>'+btn('엔딩 보기','finish','full gold')+btn('이어하기','close','full ok'))}
 function codeProgress(){
@@ -5555,8 +5611,19 @@ function show(id){
   const grid=[...side.slice(3).map(v=>v[4]==='code'?[...v.slice(0,4),'rewardCode']:v),...(net.admin?[['settings','관리자','#ffb6ec','#be73ff','admin']]:[]),['book','탐험','#edc3ff','#a16aff','regions'],[sound?'sound':'mute',sound?'소리 켜짐':'소리 꺼짐','#aaf7ff','#62c6f9','audio'],['settings','설정','#f6f2ff','#c3b6e6','settings']]
   openPanel(id,'더보기','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
   break}
- case 'name':openPanel(id,'농부 이름 정하기',Locale.picker()+big('mu')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p><input id="nick" placeholder="닉네임" autocomplete="off" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+(online?btn('기존 계정 복구','restore','full'):''))
- if(!touchDevice)$('#nick').focus();break
+ case 'name':{
+  openPanel(id,'농부 이름 정하기','<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p>'+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
+  const nick=$('#nick')
+  nick.onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.repeat){
+    e.preventDefault();$('#main [data-do="name"]').click()
+   }
+  }
+  nick.focus({preventScroll:true})
+  if(nick.value)nick.select()
+  break
+ }
+
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div><p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
 max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold')));break
@@ -6111,7 +6178,7 @@ async function action(id){
  }
  case 'collect':{const r=await send({type:'collect',k});show('book');msg(r.msg);break}
  case 'close':closePanel();break
- case 'name':{let after=waiting;await send({type:'name',name:$('#nick').value});closePanel();if(after&&after!=='play')show(after);else toast(s.name+' 농부님, 반가워!');break}
+ case 'name':{let after=waiting;await send({type:'name',name:$('#nick').value});window.hasName=true;waiting='';closePanel();if(after&&after!=='play')show(after);else toast(s.name+' 농부님, 반가워!');break}
  case 'audio':$('#sound').click();show('quick');break
  case 'gain':{const i=([.75,1,1.25,1.5].indexOf(touchGain())+1)%4;put('lookGain',String(i));farm.sensitivity?.(touchGain());show('settings');break}
  case 'quality':{let v=get('low')!=='1';put('low',v?'1':'0');farm.quality(v);show('settings');break}
@@ -6201,8 +6268,10 @@ async function boot(){
  openPanel('err','서버 연결 확인','<p>'+esc(e.message)+'</p>'+btn('복구 키로 이어하기','restore','full'));return}
  }else put('save',JSON.stringify(s))
  desired=R.next(s);paint();window.hasName=!!s.name
- if(coop?.invite)show("party")
- if(!s.name&&!menu&&!coop?.invite)show('name')
+ if(!menu){
+  if(coop?.invite)waiting='party'
+  show('name')
+ }
  setInterval(updateWorld,500)
  let poll=false
  setInterval(async()=>{
