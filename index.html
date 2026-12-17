@@ -1561,6 +1561,14 @@ function migrate(s){
  if(!Number.isFinite(E.earned)||E.earned<0)E.earned=0
  E.open=!!(E.open||s.won||s.space||s.pi)
  if(!Number.isInteger(s.rebirth)||s.rebirth<0||s.rebirth>240)s.rebirth=0
+ // Rebalance historical rebirth grants once per save, never touch other inventory.
+ if(s.rebirthRewardPatch!==1){
+  if(s.rebirth>0&&s.perks&&typeof s.perks==='object'){
+   const excess=99*s.rebirth
+   for(const key of ['ultra','hyper'])if(Number.isFinite(s.perks[key])&&s.perks[key]>0)s.perks[key]=Math.max(0,s.perks[key]-excess)
+  }
+  s.rebirthRewardPatch=1
+ }
  return s
 }
 const empireOpen=s=>!!(s.empire?.open||s.won||s.coins>=1e15)
