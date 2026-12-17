@@ -669,6 +669,7 @@ body{--line:#292039;--ink:#292039}
 @media(max-width:599px) and (max-height:500px){
  #hud #lookAt.learning{top:calc(var(--topGap) + 158px);max-width:85vw}
 }
+#hud #rank{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #main .row>div{min-width:0;overflow-wrap:anywhere} #main .center{overflow-wrap:anywhere} #nick{min-width:0;max-width:100%}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1291,7 +1292,7 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
  '초록 들판':'Green fields','노을 사막':'Sunset desert','유리 설산':'Crystal peaks','별고리 우주':'Starlight','사금무':'Gold radish','서리무':'Frost radish','성운무':'Nebula radish','현재 농장':'Current','연구소':'Lab','이벤트':'Events','유성우':'Meteor shower','황금비':'Golden rain','거대 무':'Giant radish','거대 무 출현':'Giant radish','진행 중':'Active','다음':'Next','황금':'Gold','다이아':'Diamond','무지개':'Rainbow','우주':'Space','심기':'Plant','개발':'Develop','표본 부족':'Need samples','지역 기본 품종':'Local variety','재배 중':'Growing','판매한 깍두기':'Kimchi sold','보스 승리':'Boss wins','육론 마스크를 넘어 세계 1위로!':'Become the richest farmer on Earth!','우주 최고 부자':'Richest in the universe','이어하기':'Continue','엔딩 보기':'Ending',
  '방장':'Host','나':'Me','초대 링크를 복사했어!':'Invite copied!','이미 4명이 있는 방이야.':'Room full.','방을 찾지 못했어. 코드와 방장이 접속 중인지 확인해 줘.':'Room not found. Check the code and ask the host to stay online.','친구 방 연결이 종료됐어.':'Disconnected.','진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.':'Progress stays in your browser. Direct connections may reveal your IP address. Share codes only with friends you trust.',
  '각자 농장을 키우면서 일손을 60초간 돕거나 함께 보스를 잡아 봐. 방장이 나가면 방이 닫혀.':'Help for 60 seconds or fight together. The room closes when the host leaves.',
- '한글 완성형, 영문, 숫자로 1~15자까지 입력해 줘.':'Use 1–15 Korean or English letters or digits.','사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.':'Choose a different nickname.','농장으로 돌아가기':'Return','농장 지도':'Map','운반 중인 무가 없어.':'Nothing to unload.','먼저 무를 내려놔 줘':'Unload first','먼저 무를 썰어 줘':'Chop first','먼저 양념을 무쳐 줘':'Mix first','박자 성공!':'Perfect!','조금 늦었어요':'Late','조금 일찍 눌렀어요':'Early','판매금이 부족해! 깍두기를 더 팔아 보자.':'Sell more kimchi first.','새싹':'Sprout','유자':'Yuzu','대숲':'Bamboo','청해':'Ocean','들녘':'Meadow','새벽':'Dawn','해오름':'Sunrise','청자':'Celadon','홍매화':'Plum','설산':'Snow','황금벌':'Golden bee','달토끼':'Moon rabbit','오로라':'Aurora','노을':'Sunset','혜성':'Comet','성운':'Nebula','초신성':'Supernova','은하핵':'Galaxy','고무래':'Rake','손갈퀴':'Claw','발판삽':'Spade','수확 집게':'Tongs','거대 무왕':'Radish King','화산 고추':'Volcano pepper','보상 받기':'Redeem','그래픽':'Graphics'
+ '한글 완성형, 영문, 숫자로 한 글자 이상 입력해 줘.':'Use one or more Korean or English letters or digits.','사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.':'Choose a different nickname.','농장으로 돌아가기':'Return','농장 지도':'Map','운반 중인 무가 없어.':'Nothing to unload.','먼저 무를 내려놔 줘':'Unload first','먼저 무를 썰어 줘':'Chop first','먼저 양념을 무쳐 줘':'Mix first','박자 성공!':'Perfect!','조금 늦었어요':'Late','조금 일찍 눌렀어요':'Early','판매금이 부족해! 깍두기를 더 팔아 보자.':'Sell more kimchi first.','새싹':'Sprout','유자':'Yuzu','대숲':'Bamboo','청해':'Ocean','들녘':'Meadow','새벽':'Dawn','해오름':'Sunrise','청자':'Celadon','홍매화':'Plum','설산':'Snow','황금벌':'Golden bee','달토끼':'Moon rabbit','오로라':'Aurora','노을':'Sunset','혜성':'Comet','성운':'Nebula','초신성':'Supernova','은하핵':'Galaxy','고무래':'Rake','손갈퀴':'Claw','발판삽':'Spade','수확 집게':'Tongs','거대 무왕':'Radish King','화산 고추':'Volcano pepper','보상 받기':'Redeem','그래픽':'Graphics'
  }
  const north={'닉네임':'별명','친구':'동무','메뉴':'차림표','업그레이드':'능력높이기','장비 뽑기':'장비추첨','뽑기권':'추첨권','코드':'암호','박자 맞추기':'장단 맞추기','연타':'련속 누르기','무밭':'무우밭','무 뽑기':'무우 뽑기','무 썰기':'무우 썰기','무 더 뽑기':'무우 더 뽑기','무를':'무우를','무가':'무우가','휴대폰':'손전화','버튼':'단추','클릭':'누르기','가방':'가방','이벤트':'행사','레벨':'단계','효과음':'효과소리','보스':'우두머리','화면 드래그로 둘러보기':'화면을 밀어 둘러보기','저장':'보관','팝니다':'팝니다','그래픽 품질':'화면 질','초대 링크':'초대주소','서버':'봉사기','모바일':'손전화','데이터':'자료','파일':'파일'}
  function activate(key,save=true){
@@ -1325,7 +1326,7 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
   map.set('외계 장비 뽑기  ·  1장','🛸 '+words.draw+' · 1 🎟')
   map.set('친구 방 연결 완료!',words.party+' ✓')
   map.set('혼자 플레이로 돌아왔어.',words.leave+' ✓')
-  map.set('농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.',words.nickname+' · 1–15 (A–Z, a–z, 0–9, 한글) · No offensive names.')
+  map.set('농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자를 길이 제한 없이 쓸 수 있어. 욕설과 선정적인 표현은 사용할 수 없어.',words.nickname+' · Unlimited length (A–Z, a–z, 0–9, 한글) · No offensive names.')
   map.set('WASD 이동　Shift 달리기　드래그로 둘러보기　Alt 마우스 고정　R 목표 보기','WASD '+words.move+' · Shift '+words.run+' · Alt 🖱 · R ➤')
   map.set('왼쪽 이동 · 화면 드래그로 둘러보기','◉ '+words.move+' · ↔ '+words.gain)
   map.set('무밭 앞 원에 들어가서 연타해!',words.move+' → ◯ · '+words.tap+' × N')
@@ -1665,7 +1666,7 @@ function personalInput(value){
 }
 function nickname(v){
  let n=clean(v),a=n.toLowerCase().replace(/[0134578]/g,x=>({0:'o',1:'i',3:'e',4:'a',5:'s',7:'t',8:'b'})[x]),b=n.toLowerCase().replace(/[0-9]/g,'')
- if(!/^[가-힣a-zA-Z0-9]{1,15}$/.test(n))throw Error('한글 완성형, 영문, 숫자로 1~15자까지 입력해 줘.')
+ if(!/^[가-힣a-zA-Z0-9]+$/.test(n))throw Error('한글 완성형, 영문, 숫자로 한 글자 이상 입력해 줘.')
  if([a,b].some(t=>/관리자|운영자|어드민|엠빌드|admin|moderator|official|[시씨쉬씹쒸][바발빨벌팔벨부]|씨팔|시팔|병신|븅신|등신|새끼|개색|개년|미친놈|미친년|지랄|존나|좆|닥쳐|느금|니엄|창녀|보지|자지|섹[스수쓰]|야동|포르노|딸딸이|강간|음란|성관계|fuck|bitch|shit|porn|sex|pussy|dick|nigg|asshole|slut|cunt|hentai|sibal|ssibal|shibal|tqkf|tlqkf/.test(t))||/^[시씨]8/.test(n))throw Error('사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.')
  return n
 }
@@ -4622,7 +4623,7 @@ function friends(list,id){
  for(let k of [-1,1])box(q,k*.15,1.56,.352,.06,.11,.038,0x3f2020)
  box(q,0,1.38,.36,.12,.035,.02,0x642620)
  cyl(q,0,1.9,0,.63,.64,.1,0xffbb2b);cyl(q,0,2.04,0,.32,.41,.23,0xffda60)
- bake(q);board(q,0,2.57,0,2.9,.79,(b,w,h)=>{lettering(b,p.name,w/2,h*.33,Math.min(145,928/p.name.length),'#fff');lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][p.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')})
+ bake(q);board(q,0,2.57,0,2.9,.79,(b,w,h)=>{const displayName=p.name.length>24?p.name.slice(0,23)+'…':p.name;lettering(b,displayName,w/2,h*.33,Math.min(145,928/displayName.length),'#fff');lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][p.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')})
  });moving=1
 }
 // Reuse the same field capacity, paths and processing stations across regions.
@@ -4995,7 +4996,7 @@ function friendRoom(){
  }
  function clean(p,id){
   try{
-   if(!Number.isInteger(id)||id<0||id>3||typeof p.name!=='string'||p.name.length>15||!Number.isInteger(p.job)||p.job<0||p.job>4||
+   if(!Number.isInteger(id)||id<0||id>3||typeof p.name!=='string'||!Number.isInteger(p.job)||p.job<0||p.job>4||
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
@@ -5540,7 +5541,7 @@ function adminDirectory(){
  }
  function clean(p){
   try{
-   if(typeof p?.name!=='string'||p.name.length>15||!Array.isArray(p.level)||p.level.length!==5)return null
+   if(typeof p?.name!=='string'||!Array.isArray(p.level)||p.level.length!==5)return null
    return {...coop.cleanAdminStats(p),name:R.nickname(p.name),roomSession:/^[a-f0-9]{20}$/.test(p.roomSession||'')?p.roomSession:''}
   }catch{return null}
  }
@@ -5968,7 +5969,7 @@ function show(id){
   openPanel(id,'더보기','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
   break}
  case 'name':{
-  openPanel(id,'농부 이름 정하기','<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" maxlength="15" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자 최대 15자까지 가능해. 욕설과 선정적인 표현은 사용할 수 없어.</p>'+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
+  openPanel(id,'농부 이름 정하기','<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자를 길이 제한 없이 쓸 수 있어. 욕설과 선정적인 표현은 사용할 수 없어.</p>'+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
   const nick=$('#nick')
   nick.onkeydown=e=>{
    if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.repeat){
