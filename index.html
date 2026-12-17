@@ -1825,7 +1825,7 @@ function run(s,o){
  s.claimed.push(key);break}
  case 'draw':{
  check(Number.isInteger(k)&&k>=0&&k<5);check(!o.alien||s.alien>=20,'외계 손님이 가득 차면 열려.');const special=o.pass
- const p=benefits(s),rates={vipDraw:5,ultra:67,hyper:100,pack:1}
+ const p=s.perks||{},rates={vipDraw:5,ultra:67,hyper:100,pack:1}
  if(special){check(!o.alien&&Object.hasOwn(rates,special)&&p[special]>0,'해당 뽑기권이 없어.');p[special]--}
  else {check(s.tickets>0,'무료권은 60개 판매할 때마다 한 장씩 받아.')
  s.tickets--}
@@ -5448,7 +5448,7 @@ function paint(){
 
  $('#rank').textContent=s.name||tr('새싹 농부');$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  '+tr(friendSaveActive?'친구 방':'농부')
  $('#xp').style.width=(s.total%60/60*100)+'%'
- $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets);$('#sound').innerHTML=icon(sound?'sound':'mute')
+ $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets+specialPasses.reduce((sum,[k])=>sum+passCount(k),0));refreshDrawTickets();$('#sound').innerHTML=icon(sound?'sound':'mute')
  const amounts=[s.stock,s.hand.n,s.raw.n,s.cut.n,s.mix.n]
  $('#stock').innerHTML=amounts.map((n,i)=>'<div class="counter"><i>'+icon(['mu','bag','mu','cut','mix'][i])+'</i><span>'+labels[i]+'</span><b class="'+(String(num(n)).length>=6?'longCount':'')+'">'+num(n)+'</b></div>').join('')
  guideFirstSale()
@@ -5475,7 +5475,7 @@ const bytes=hex=>Uint8Array.from(hex.match(/../g),v=>parseInt(v,16))
 const hexOf=v=>Array.from(new Uint8Array(v),x=>x.toString(16).padStart(2,'0')).join('')
 const b64url=v=>btoa(String.fromCharCode(...v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 let soloRoomSigner=null
-const roomAdminOps=new Set(['tickets','coins','raw','cut','mix','route','level','item','setForge','setRegion','lab','festival','weather','luck','speed','mutation','notice'])
+const roomAdminOps=new Set(['grantPass','tickets','coins','raw','cut','mix','route','level','item','setForge','setRegion','lab','festival','weather','luck','speed','mutation','notice'])
 const encode=text=>new TextEncoder().encode(text)
 function deviceStore(mode,value){
  return new Promise((resolve,reject)=>{
@@ -5688,6 +5688,7 @@ function applyAdminCommand(s,o){
   const end=()=>Date.now()+int(o.time,1,43200)*60000
   switch(o.op){
    case 'tickets':case 'coins':s[o.op]+=int(o.value,1,1e12);break
+   case 'grantPass':{if(!['ultra','hyper'].includes(o.key))throw Error('전용 뽑기권 종류를 확인해 줘.');const p=s.perks??={};p[o.key]=int((p[o.key]||0)+int(o.value,1,1e6),1,1e12);break}
    case 'route':s.route=int(o.value,0,10);break
    case 'level':{let k=int(o.slot,0,4);s.level[k]=int(o.value,1,k===1?100000:36)-1;s.stock=R.cap(s);s.regrow=0;break}
    case 'item':{let k=int(o.slot,0,4),id=int(o.value,0,22);if(id===21&&k<3)throw Error('보스 장비를 선택해 줘.');if(!s.bag[k].includes(id))s.bag[k].push(id);s.equip[k]=id;break}
@@ -5712,7 +5713,7 @@ async function soloRequest(o){
  if((pages||soloProof)&&o.type==='code'&&!Object.hasOwn(R.codes,R.clean(o.code).replace(/\s/g,'').toUpperCase())){
   if(await checkSoloCode(o.code)){if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.');soloAdmin=true;if(s.perks)s.perks.enabled=true;directory?.tick();result={s,accessGranted:true}}
  }
- if(o.type==='draw'&&o.pass&&!soloAdmin)throw Error('관리자 전용이야.')
+ // Owned draw passes can be redeemed without admin authentication.
  if(o.type==='admin'){
   if(!soloAdmin)throw Error('관리자 인증이 필요해.')
   const targets=soloAdminUsers()
@@ -5989,6 +5990,18 @@ function updateWorld(){
  }
  refreshFestival()
 }
+const specialPasses=[['vipDraw','VIP 5배'],['ultra','울트라 67배'],['hyper','하이퍼 100배'],['pack','스타터 1배']]
+const passCount=k=>Number.isSafeInteger(s.perks?.[k])?Math.max(0,s.perks[k]):0
+function drawTicketsHTML(){
+ const mode=friendSaveActive?'친구 방':'개인 농장'
+ return '<div class="drawOdds"><b>'+icon('ticket')+' 무료권 '+num(s.tickets)+'장</b><b>✦ '+(s.adminLuck?'행운 ∞':'행운 ×'+R.drawLuck(s))+'</b></div><p class="center">'+mode+' · 장비 종류를 위에서 선택해 줘.</p>'+btn('무료권으로 뽑기 · 1장','roll','full gold')+(s.alien>=20?btn('외계 장비 뽑기 · 1장','space','full blue'):'')+'<div class="fieldInfo">전용 뽑기권</div>'+specialPasses.map(([k,label])=>row(label,num(passCount(k))+'장 보유',passCount(k)?btn('1장 사용','specialRoll:'+k,k==='hyper'?'gold':'blue'):'보유권 없음')).join('')+'<p class="center">깍두기 60개 판매마다 무료권 1장! ('+s.total%60+'/60)</p>'
+}
+function refreshDrawTickets(){
+ const el=menu==='draw'&&$('#drawTickets');if(!el)return
+ const stamp=JSON.stringify([s.tickets,s.alien,s.total%60,R.drawLuck(s),s.adminLuck,...specialPasses.map(([k])=>passCount(k))])
+ if(el.dataset.stamp===stamp)return
+ el.dataset.stamp=stamp;el.innerHTML=drawTicketsHTML();Locale.translate(el)
+}
 function show(id){
  if(coop?.connecting()&&id!=='party')return
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
@@ -6022,9 +6035,9 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
  const rarity=rarityName(j)
  html+='<div class="center" id="gearShow" style="--dye:#'+GearArt.palette(j)[2].toString(16).padStart(6,'0')+'">'+gearPic(drawKind,j)+'<div class="gearCaption"><strong>'+rarity+'</strong><h3>'+gearName(drawKind,j)+'</h3><small>장착 중  ·  효과 ×'+(j===22?'∞':R.power(s,drawKind))+'</small></div></div>'
  if(id==='bag')html+='<div class="gearActions">'+btn('장비 강화','forge','full gold')+btn('농장 탐험','regions','full blue')+'</div>'
- if(id==='draw')html+='<div class="drawOdds"><b>'+icon('ticket')+' 무료권 '+num(s.tickets)+'장</b><b>✦ '+(s.adminLuck?'행운 ∞':'행운 ×'+R.drawLuck(s))+'</b></div><p class="center">깍두기 60개 판매마다 무료권 1장! ('+s.total%60+'/60)</p>'+btn('장비 뽑기  ·  1장','roll','full gold')+(s.alien===20?btn('외계 장비 뽑기  ·  1장','space','full blue'):'')+btn('가방 열기','bag','full')
+ if(id==='draw')html+='<div id="drawTickets">'+drawTicketsHTML()+'</div>'+btn('가방 열기','bag','full')
  else html+=s.bag[drawKind].map(x=>'<div class="gearRow">'+gearPic(drawKind,x,'mini')+row(gearName(drawKind,x),gearCompare(drawKind,j,x),j===x?'장착 중':btn('장착','equip:'+x,'ok'))+'</div>').join('')+btn('장비 뽑기','draw','full')+btn('돌연변이 무 도감','book','full blue')
- openPanel(id,id==='draw'?'무료 장비 뽑기':'내 장비 가방',html);break}
+ openPanel(id,id==='draw'?'장비 뽑기':'내 장비 가방',html);if(id==='draw')refreshDrawTickets();break}
  case 'code':if(net.admin){adminScreen();break}
  case 'rewardCode':rewardScreen();break
  case 'book':{
@@ -6247,6 +6260,7 @@ function adminScreen(reset=false){
  }else if(t===3){
   html+=note('무료 뽑기권 지급')
   html+=line(...[5,10,50].map(n=>ab(n+'장 지급','gift:'+n,'green')))
+  html+=note('선택한 대상에게 전용 뽑기권 지급 · 장비 뽑기에서 사용')+line(ab('울트라 10장 지급','grantPass:ultra','purple'),ab('하이퍼 10장 지급','grantPass:hyper','gold'))
   html+=ab('보상 코드 입력 · 내 계정','redeem','purple')+adminBenefits()
  }else if(t===4){
   const active=one&&p&&p.until>Date.now()
@@ -6437,6 +6451,7 @@ async function adminClick(key){
    req.value=cmd==='passLuck'?[1,1.5,2,4,10][n]:cmd==='benefit'?(arg==='starter'?1:10):n;break
   case 'ownSpeed':req.op='speed';req.id=net.id;req.value=n;break
   case 'gift':req.op='tickets';req.value=n;break
+  case 'grantPass':req.key=arg;req.value=10;break
   case 'item':req.slot=A.kind;req.value=n;break
   case 'notice':req.text=A.text.trim();if(!req.text)return msg('공지 내용을 입력해 줘.');break
   case 'ban':case 'forever':req.op='ban';req.time=A.mins;req.forever=cmd==='forever';break
@@ -6516,7 +6531,7 @@ function prizeStage(el,k,id,isNew,pass){
  '<canvas width="416" height="416"></canvas><div class="podium"></div></div>'+
  '<div class="newTag">'+(isNew?'신규 발견!':'이미 보유')+'</div><h2>'+gearName(k,id)+'</h2>'+
  '<div class="lootStats">'+['수확','썰기','무치기','공격','방어'][k]+' 효과 ×'+R.strength(s,k,id)+(s.equip[k]===id?'　·　장착 중':'')+'</div>'+
- btn('확인',pass?'admin':'draw','full ok')+'</div>'
+ btn('확인','draw','full ok')+'</div>'
  Locale.translate(el)
  try{GearArt.showcase(el.querySelector('canvas'),k,id)}
  catch{el.querySelector('canvas').outerHTML=gearPic(k,id)}
@@ -6632,6 +6647,7 @@ async function action(id){
  case 'kind':drawKind=k;show(tab);break
  case 'rank':rankKind=k;rankScreen();break
  case 'roll':case 'space':await roll(op==='space');break
+ case 'specialRoll':if(!specialPasses.some(([key])=>key===value))throw Error('뽑기권을 확인해 줘.');await roll(false,value);break
  case 'equip':await send({type:'equip',k:drawKind,id:k});show('bag');if(k>=4)equipBurst(k);break
  case 'hit':case 'block':await fight(op==='block');break
  case 'dark':await send({type:'dark'});bossScreen();break
