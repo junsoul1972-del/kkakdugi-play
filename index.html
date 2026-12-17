@@ -5417,6 +5417,7 @@ function makeRaidArena(kind,loadout,dark){
  const boss=group(world),head=group(boss,0,0,0),arms=[]
  const ink=0x211529
  const eyes=[]
+ if(kind===0){
  const band=group(head,0,1.21,0)
  for(let j=-4;j<=4;j++){
   const a=j*.296,x=Math.sin(a)*1.16,z=Math.cos(a)*1.065
@@ -5425,6 +5426,7 @@ function makeRaidArena(kind,loadout,dark){
    const tip=spire(band,rim,x,.32,z,.14,.53,.13);tip.rotation.z=-x*.31
    ball(band,fire,x,.29,z+.085,.08,.09,.08,false)
   }
+ }
  }
  for(const d of [-1,1]){
   if(kind===0){
@@ -5525,46 +5527,150 @@ function makeRaidArena(kind,loadout,dark){
   for(const d of [-1,1])tendril(head,[[d*.99,.97,0],[d*1.52,1.42,0],[d*1.6,2.01,.25],[d*1.36,2.36,.33]],.42,rim)
   tendril(head,[[0,1.25,0],[.08,1.9,0],[.37,2.13,.14],[.72,2.08,.13]],.23,0x4e8325)
  }
- disc(head,ink,0,1.15,0,1.19,.23,1.04)
- disc(head,rim,0,1.28,0,1.22,.11,1.08)
- box(head,rim,0,1.2,1.08,.53,.53,.13).rotation.z=.785
- box(head,fire,0,1.2,1.18,.29,.29,.1,false).rotation.z=.785
- for(const d of [-1,1]){
-  const eye=group(head,d*.56,.24,1.15);eye.rotation.y=d*.32;eye.rotation.z=d*.22
-  eyes.push(eye);glow(eye,fire,0,0,.25,.94,.31)
-  ball(eye,ink,0,0,0,.49,.38,.16)
-  ball(eye,fire,-d*.045,0,.123,.237,.216,.075,false)
-  ball(eye,ink,-d*.065,0,.19,.058,.168,.04)
-  ball(eye,0xffffff,-d*.123,.091,.211,.049,.049,.038,false)
-  box(eye,ink,0,.285,.13,1.11,.21,.22).rotation.z=.18*d
-  for(let i=0;i<2;i++)box(eye,kind===0?0xb96439:rim,d*(.19+.16*i),-.47,.01,.07,.24,.08).rotation.z=-.25
-  const fist=group(boss,d*2,-.3,.3);arms.push(fist)
-  box(fist,stone,0,0,0,1.14,1.1,1.1)
-  for(let i=0;i<3;i++)box(fist,rim,(i-1)*.36,.13,.52,.325,.63,.34)
-  box(fist,leaf,-d*.38,-.29,.48,.61,.39,.35)
-  box(fist,fire,0,.02,.7,.14,.44,.04,false)
-  for(const side of [-1,1])ball(fist,rim,side*.47,-.37,.52,.074,.074,.083)
-  disc(fist,rim,0,.56,0,.69,.16,.69)
-  const gauntlet=group(fist,0,.13,0)
-  gauntlet.rotation.z=d*.12;knuckles.push(gauntlet)
-  for(let j=-1;j<=1;j++){
-   if(!kind){
-    tendril(gauntlet,[[j*.31,.28,0],[j*.43,.63,0],[j*.51,.92,.08],[j*.47,1.13,.23]],.142,0x79442b)
-    ball(gauntlet,leaf,j*.51+.11,.86,.1,.124,.285,.083).rotation.z=-.67
-   }else if(kind===1){
-    mesh(gauntlet,shape('crystal',()=>new T.OctahedronGeometry(1)),j?0x66c8ff:fire,j*.38,.76,.13,.235,j?.62:.99,.24).rotation.z=-j*.31
-   }else{
-    spire(gauntlet,0x63213b,j*.4,.73,.04,.245,j?.7:1.02,.23).rotation.z=-j*.31
-    spire(gauntlet,fire,j*.43,.95,.07,.15,j?.59:1.08,.15,false).rotation.z=-j*.31
-   }
-  }
-  box(fist,ink,0,-.14,.712,.44,.44,.065).rotation.z=.785
-  box(fist,fire,0,-.14,.76,.31,.31,.046,false).rotation.z=.785
-  glow(fist,fire,0,-.12,.81,1.28,.5)
+ // Profile plates sit on the curved face, with a bevel to catch the key light.
+ function plate(parent,c,points,z,depth=.06,bevel=.018){
+  const outline=new T.Shape(points.map(([x,y])=>new T.Vector2(x,y)))
+  const geo=new T.ExtrudeGeometry(outline,{depth,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:2})
+  return mesh(parent,geo,c,0,0,z)
  }
- ball(head,ink,0,-.49,1.175,.49,.197,.109)
- for(const d of [-1,1])spire(head,0xfff8ef,d*.28,-.475,1.29,.09,.225,.08).rotation.z=Math.PI
-
+ function jewel(p,c,x,y,z,w,h,depth=.14){
+  return mesh(p,shape('prism',()=>new T.OctahedronGeometry(1)),c,x,y,z,w,h,depth)
+ }
+ const expression=group(head,0,0,0),pupils=[],details=[]
+ if(kind===0){
+  // The harvest king wears a lacquered headband and a red silk knot.
+  disc(head,0x38212a,0,1.12,0,1.29,.33,1.12)
+  for(const y of [1,1.31])disc(head,rim,0,y,0,1.32,.073,1.17)
+  for(let i=-2;i<=2;i++){
+   const x=i*.43
+   ball(head,rim,x,1.155,1.12-.32*x*x,.069,.067,.069)
+  }
+  const seal=group(head,0,1.15,1.18)
+  box(seal,rim,0,0,0,.57,.57,.14).rotation.z=.785
+  box(seal,0x54322b,0,0,.081,.45,.45,.069).rotation.z=.785
+  jewel(seal,0x75ec77,0,0,.16,.195,.237,.14)
+  for(const d of [-1,1]){
+   const eye=group(head,d*.55,.23,1.17);eye.rotation.y=d*.37;eyes.push(eye)
+   ball(eye,0x542f20,0,0,0,.395,.352,.17)
+   ball(eye,0xfff1cf,0,.016,.043,.37,.32,.166)
+   const iris=group(eye,-d*.062,0,.178);pupils.push(iris)
+   ball(iris,0x75b735,0,0,0,.226,.27,.094)
+   ball(iris,ink,0,0,.06,.17,.203,.077)
+   ball(iris,0xfffee2,-.054,.098,.133,.061,.065,.027,false)
+   const brow=group(eye,0,0,0);brow.scale.x=d
+   plate(brow,0x392128,[[-.49,.18],[-.48,.34],[-.08,.46],[.6,.49],[.48,.34],[.61,.34],[.34,.18],[-.25,.12]],.125,.095)
+   ball(head,0xeb7a54,d*.93,-.25,1.01,.215,.113,.066).rotation.y=d*.6
+   // Handlebar moustache, two sculpted locks on either side.
+   const whisker=group(expression,0,-.29,1.27)
+   tendril(whisker,[[d*.045,0,0],[d*.28,-.086,.105],[d*.64,-.2,.034],[d*.98,-.13,-.13],[d*1.14,.07,-.25]],.18,0x412329)
+   tendril(whisker,[[d*.16,-.16,0],[d*.49,-.3,.02],[d*.79,-.32,-.12]],.093,0x59302a)
+   tendril(whisker,[[d*.15,.052,.159],[d*.49,-.083,.195],[d*.82,-.126,.067]],.024,0xb96a33)
+   ball(head,0xa91e26,d*1.4,-.07,.48,.099,.265,.1)
+   disc(head,rim,d*1.4,.144,.48,.112,.104,.112)
+  }
+  ball(expression,0xe79854,0,-.15,1.42,.202,.136,.168)
+  ball(expression,ink,0,-.65,1.12,.32,.156,.12)
+  box(expression,0xfff7cb,0,-.59,1.25,.25,.116,.039)
+  for(let j=-2;j<=2;j++)tendril(expression,[[j*.092,-.96,.95],[j*.109,-1.17,.84],[j*.067,-1.5+.13*Math.abs(j),.59]],.112,0x663928)
+ }else if(kind===1){
+  // A snow owl's flared ice mask, feathered cheek plates and a six-point brooch.
+  const star=group(head,0,1.16,1.12);details.push(star)
+  for(let j=0;j<6;j++){
+   const ray=group(star);ray.rotation.z=j*Math.PI/3
+   jewel(ray,0xe2ffff,0,.22,0,.082,.31,.06)
+   for(const d of [-1,1])jewel(ray,0x6edbf8,d*.074,.23,.01,.035,.114,.036).rotation.z=-d*.73
+  }
+  jewel(star,0x2686c7,0,0,.04,.18,.22)
+  for(const d of [-1,1]){
+   const mask=group(head,0,.02,1.18);mask.scale.x=d
+   plate(mask,0x123450,[[.005,.32],[.37,.69],[.97,.69],[1.56,1.05],[1.27,.13],[.79,-.34],[.33,-.33],[0,-.06]],0,.08)
+   plate(mask,0xe6ffff,[[.02,.37],[.36,.8],[.91,.84],[1.67,1.33],[1.37,.65],[.77,.48],[.24,.17]],.095,.05)
+   for(let i=0;i<3;i++){
+    const fin=jewel(mask,i%2?0x78ddff:0xc5f9ff,1.02-i*.254,-.39-i*.14,.01,.22,.56-i*.04,.1)
+    fin.rotation.z=.69
+   }
+   const eye=group(head,d*.65,.15,1.31);eyes.push(eye)
+   const pupil=group(eye);pupils.push(pupil)
+   ball(pupil,0x65fbff,0,0,0,.343,.164,.055,false)
+   jewel(pupil,0x14285b,0,0,.056,.096,.178,.059)
+   ball(pupil,0xffffff,-.045,.045,.117,.042,.042,.026,false)
+   glow(eye,fire,0,0,.12,1.25,.47)
+   for(let j=0;j<3;j++)jewel(head,0x2f8db9,d*(.13+.14*j),-.81+.073*j,1.02,.07,.126,.12)
+  }
+  jewel(expression,0xffbe4b,0,-.27,1.39,.19,.337,.259)
+  jewel(expression,0xffeeac,0,-.23,1.57,.091,.171,.074)
+ }else{
+  // Basalt brow and a wide, crooked grin.
+  for(const d of [-1,1]){
+   const mask=group(head,0,.09,1.26);mask.scale.x=d
+   plate(mask,0x37192d,[[.06,.35],[.62,.51],[1.37,.91],[1.13,.31],[.86,.01],[.35,-.12],[.15,.09]],0,.07)
+   const eye=group(head,d*.62,.35,1.365);eyes.push(eye)
+   const inner=group(eye);inner.scale.x=d;pupils.push(inner)
+   plate(inner,0xffb336,[[-.38,-.08],[.42,.15],[.23,-.12],[-.1,-.18]],0,.04)
+   jewel(inner,0xfff7a7,-.034,-.042,.072,.067,.173,.057)
+   glow(eye,0xff8c29,0,0,.13,1,.45)
+   tendril(head,[[d*.13,.71,1.13],[d*.48,.83,1.18],[d*.98,1.18,.91],[d*1.04,1.65,.82]],.155,0x45192e)
+  }
+  jewel(head,0xff9e11,0,.89,1.09,.16,.33)
+  jewel(head,0xfff575,0,.89,1.21,.072,.17,.074)
+  plate(expression,ink,[[-.88,-.3],[-.34,-.446],[.19,-.42],[.91,-.18],[.54,-.67],[.07,-.892],[-.43,-.8]],1.206,.066)
+  for(let j=-3;j<=3;j++){
+   const x=j*.197,y=-.43+.22*x*x+.061*x
+   spire(expression,0xffe7bb,x,y-.068,1.314,.101,j%2?.18:.262,.071).rotation.z=Math.PI+.25*x
+  }
+  for(const d of [-1,1])tendril(expression,[[d*.56,-.73,1.19],[d*.72,-.58,1.36],[d*.82,-.229,1.42]],.112,0xffb547)
+ }
+ for(const d of [-1,1]){
+  const fist=group(boss,d*2,-.3,.3);arms.push(fist)
+  const gauntlet=group(fist,0,0,0);knuckles.push(gauntlet)
+  if(!kind){
+   // Barrels bound with brass hoops, lifted like pestles.
+   disc(gauntlet,0x733a25,0,0,0,.585,1.32,.585)
+   for(let j=0;j<10;j++){
+    const a=j*Math.PI/5
+    box(gauntlet,j%2?0xaa512d:0x904926,.544*Math.sin(a),0,.544*Math.cos(a),.34,1.15,.103).rotation.y=a
+   }
+   for(const y of [-.56,.56]){
+    disc(gauntlet,ink,0,y,0,.674,.27,.674)
+    disc(gauntlet,rim,0,y,0,.69,.17,.69)
+    for(const x of [-.32,0,.32])ball(gauntlet,0xffef9e,x,y,Math.sqrt(.69**2-x*x),.047,.047,.04)
+   }
+   disc(gauntlet,0x774231,0,.84,0,.141,.42,.141)
+   ball(gauntlet,rim,0,1.04,0,.188,.145,.188)
+   const front=group(gauntlet,0,0,.61)
+   front.rotation.x=Math.PI/2
+   disc(front,ink,0,0,0,.405,.086,.405)
+   ring(front,rim,.057,.333,.092)
+   jewel(gauntlet,0x74ea54,0,0,.723,.19,.263,.09)
+  }else if(kind===1){
+   const wing=group(gauntlet);wing.scale.x=d
+   for(let j=0;j<5;j++){
+    const feather=group(wing,j*.155,.08-j*.18,-j*.047)
+    feather.rotation.z=-(1.87-j*.36)
+    jewel(feather,j%2?0x2979b5:0x399ec6,0,.51,0,.281,1.03,.24)
+    jewel(feather,0xc2faff,0,.66,.13,.133,.83,.17)
+   }
+   ball(wing,0x144f86,0,0,.12,.514,.56,.43)
+   jewel(wing,rim,0,0,.48,.43,.565,.17)
+   jewel(wing,0x162e69,0,0,.582,.34,.42,.144)
+   jewel(wing,fire,0,0,.689,.187,.309,.087)
+   glow(wing,fire,0,0,.83,1,.41)
+  }else{
+   const claw=group(gauntlet);claw.scale.x=d
+   ball(claw,0x34172a,0,0,0,.6,.49,.525)
+   for(let j=0;j<3;j++){
+    const joint=group(claw,j*.334-.28,.12,.19)
+    joint.rotation.z=(1-j)*.285-.43
+    box(joint,0x592339,0,.16,0,.36,.58,.41)
+    box(joint,fire,0,.37,0,.335,.102,.39,false)
+    tendril(joint,[[0,.37,0],[-.032,.72,.071],[-.18,1.02,.22],[-.46,1.21,.306]],.172,0xff7d20)
+   }
+   tendril(claw,[[-.31,-.21,.07],[-.67,-.12,.22],[-.75,.18,.36],[-.72,.406,.43]],.213,0xff9531)
+   jewel(claw,0xe64516,0,-.09,.49,.36,.41,.167)
+   jewel(claw,fire,0,-.074,.585,.179,.288,.118)
+   glow(claw,0xff9017,0,0,.83,1.54,.64)
+  }
+ }
  const ripple=ring(world,fire,.045,1,.015)
  // Staggered waves of roots, alternating frost shards and inward flying embers.
  const hazards=Array.from({length:16},(_,i)=>{
@@ -5711,22 +5817,58 @@ function makeRaidArena(kind,loadout,dark){
   lineZone.color.setHex(wind>.5?0xffed98:0xff6848)
  }
  // Allied player positions are visual only. Each fighter has a separate telegraph.
- const allies=Array.from({length:3},()=>{
-  const p=group(world)
-  box(p,0x24659e,0,.9,0,.65,.8,.43)
-  box(p,0xffd7b1,0,1.56,0,.56,.54,.55)
-  disc(p,0xffc95e,0,1.87,0,.49,.1,.49)
-  disc(p,0xc88334,0,1.97,0,.32,.18,.32)
+ // Build companions only when someone actually joins the arena.
+ const allies=[]
+ function companion(i){
+  const p=group(world),coat=[0x129d86,0x5867d9,0xe65940][i],trim=[0x8bffe1,0xa5ccff,0xffba68][i]
+  const ink=0x222139,ivory=0xffefcf,gold=0xffb945
+  const orb=(p,c,...a)=>mesh(p,shape('seed',()=>new T.SphereGeometry(1,12,8)),c,...a)
+  const torso=group(p),legs=[],arms=[]
+  orb(torso,coat,0,.9,0,.4,.45,.32)
+  box(torso,0x304061,0,.85,.241,.51,.54,.16)
+  orb(torso,ivory,0,1.58,0,.48,.43,.43)
+  disc(torso,trim,0,1.23,0,.405,.14,.39)
+  const scarf=group(torso,.14,1.23,-.33)
+  box(scarf,trim,0,-.28,0,.2,.61,.065)
+  box(scarf,coat,0,-.51,0,.21,.06,.07)
   for(const d of [-1,1]){
-   box(p,0x2b3045,d*.17,.32,0,.3,.61,.3)
-   box(p,0xf6eee5,d*.42,1,.12,.2,.52,.23)
+   orb(torso,ink,d*.17,1.58,.397,.045,.083,.032)
+   orb(torso,0xff827a,d*.28,1.49,.337,.069,.037,.024)
+   orb(torso,0x76b92d,d*.051,1.01,.34,.035,.079,.02).rotation.z=-d*.74
+   const leg=group(p,d*.18,.62,0),arm=group(torso,d*.38,1.08,0)
+   legs.push(leg);arms.push(arm)
+   box(leg,ink,0,-.21,0,.26,.49,.27)
+   box(leg,coat,0,-.46,.05,.31,.25,.42)
+   box(leg,ink,0,-.55,.05,.32,.09,.43)
+   orb(arm,coat,0,-.16,0,.155,.26,.15)
+   disc(arm,trim,0,-.31,0,.15,.09,.15)
+   orb(arm,ivory,0,-.46,0,.145,.165,.15)
   }
-  ring(p,0x51ffff,.06,.6,.05)
+  orb(torso,ivory,0,.864,.337,.098,.114,.034)
+  orb(torso,ink,0,1.48,.42,.055,.022,.012)
+  const hat=group(torso,0,1.82,0)
+  hat.rotation.x=-.12
+  disc(hat,0xb4662b,0,0,0,.65,.055,.65)
+  spire(hat,gold,0,.16,0,.75,.31,.75)
+  disc(hat,coat,0,.18,0,.36,.09,.36)
+  for(const d of [-1,1])orb(hat,d<0?0x6ec32d:0x338f45,d*.094,.371,0,.085,.163,.05).rotation.z=-d*.83
+  const sword=group(arms[0],0,-.46,0)
+  sword.rotation.x=1.15
+  disc(sword,ink,0,0,0,.051,.45,.051)
+  box(sword,gold,0,.2,0,.41,.09,.14)
+  jewel(sword,trim,0,.64,0,.135,.51,.066)
+  const buckler=group(arms[1],.075,-.49,.06)
+  buckler.rotation.x=1.05
+  orb(buckler,gold,0,0,0,.35,.35,.094)
+  orb(buckler,coat,0,0,.049,.302,.302,.078)
+  jewel(buckler,trim,0,0,.14,.1,.19,.046)
+  ring(p,trim,.06,.6,.044)
+  p.userData={torso,scarf,legs,arms,stride:0}
   return p
- })
+ }
  const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
- let previous=0,hit=-5000,slash=-5000,slam=-5000,guard=-5000,sign=1,dead=0
+ let clearance=0,previous=0,hit=-5000,slash=-5000,slam=-5000,guard=-5000,sign=1,dead=0
  return {
   strike(block){if(block)guard=performance.now();else{slash=performance.now();sign*=-1}},
   hurt(){hit=performance.now()},
@@ -5758,11 +5900,25 @@ function makeRaidArena(kind,loadout,dark){
    let ally=0
    for(const p of net.party||[]){
     if(!p.place||p.id===coop?.mine||ally>=3)continue
-    const pawn=allies[ally++],v=Rules.arenaPoint(p.place)
-    pawn.visible=Math.hypot(v[0]-sx*radius,v[1]-cz*radius)>1.45
-    pawn.position.set(v[0],0,v[1]);pawn.rotation.y=Math.atan2(-v[0],-v[1])
+    const pawn=allies[ally]??=companion(ally),v=Rules.arenaPoint(p.place)
+    const a=pawn.userData,pos=pawn.position
+    ally++
+    const gap=Math.hypot(v[0]-pos.x,v[1]-pos.z)
+    const snap=a.id!==p.id||gap>3||reduce
+    const blend=snap?1:1-Math.exp(-Math.min(120,t-previous)/54)
+    pos.x+=(v[0]-pos.x)*blend;pos.z+=(v[1]-pos.z)*blend
+    pawn.rotation.y=Math.atan2(-pos.x,-pos.z)
+    pawn.visible=Math.hypot(pos.x-sx*radius,pos.z-cz*radius)>1.65
+    a.id=p.id
+    if(!snap)a.stride+=gap*blend*3.4
+    const pace=snap?0:Math.min(1,gap*4),swing=Math.sin(a.stride)*pace
+    a.torso.position.y=Math.abs(swing)*.079+(reduce?0:Math.sin(t*.004+ally)*.018)
+    a.scarf.rotation.x=.27+pace*.75
+    a.legs[0].rotation.x=swing*.65;a.legs[1].rotation.x=-swing*.65
+    a.arms[0].rotation.x=-1.18-swing*.36;a.arms[1].rotation.x=-1.05+swing*.36
    }
-   while(ally<3)allies[ally++].visible=false
+   const inParty=ally>0
+   while(ally<allies.length)allies[ally++].visible=false
    if(!reduce){
     gradient.uniforms.time.value=t*.001
     halo.rotation.z+=Math.min(.06,Math.max(0,t-previous)/1000)*(rage?.53:.16)
@@ -5772,7 +5928,15 @@ function makeRaidArena(kind,loadout,dark){
    rays.material.color.setHex(rage?0xff5336:rim)
    const zoom=reduce?0:.21*recoil+.35*wind-.33*blast+fall*.48
    const dist=radius+1.15-zoom*.42+wind*.24
-   eyes.forEach((eye,i)=>{eye.scale.y=1+wind*.21-.22*recoil;eye.rotation.z=(i?1:-1)*(.22+(rage?.18:0))})
+   const blink=reduce?0:Math.max(0,1-Math.abs(t%4100-1980)/82)
+   eyes.forEach((eye,i)=>{
+    eye.scale.y=1+wind*.18-.19*recoil
+    eye.rotation.z=(i?1:-1)*([.15,.27,.08][kind]+(rage?.16:0))
+    pupils[i].scale.y=Math.max(.07,1-.92*blink-.24*recoil)
+    pupils[i].position.x=(kind===0?(i?-.06:.06):0)+(reduce?0:sight.x*.084)
+   })
+   expression.scale.y=1+.065*wind+.06*blast
+   for(const star of details)star.rotation.z=reduce?0:t*.00033+wind*.26
    shock.visible=blast>.01&&!reduce;shock.scale.setScalar(1+(1-blast)*3)
    sparks.material.opacity=reduce?0:recoil*.75
    deflect.material.opacity=parried&&!reduce?blast*.82:0
@@ -5790,7 +5954,12 @@ function makeRaidArena(kind,loadout,dark){
    const kick=(reduce?0:1)*(-.34*recoil+thrust*(kind===2?.35:1.06))
    boss.position.set(sx*kick,2.37+.09*Math.sin(t*.003)+.31*wind-fall*1.3+ko*.31,cz*kick)
    foliage.forEach(({m,a},j)=>{m.rotation.z=a+Math.sin(t*.0038+j*.78)*.041+Math.sign(a)*(.12*charge-.19*recoil);m.rotation.x=.12*wind-.23*blast})
-   knuckles.forEach((m,i)=>{m.rotation.z=(i?1:-1)*(.12+.33*wind);m.scale.setScalar(1+.15*charge)})
+   knuckles.forEach((m,i)=>{
+    const d=i?1:-1
+    m.rotation.z=d*([.08,.06,-.18][kind]+[.22,.82,.47][kind]*wind-.25*blast)
+    m.rotation.x=kind===0?.15-.73*charge:kind===1?-.25*wind:.28*blast
+    m.scale.setScalar(1+.15*charge)
+   })
    barrier.visible=parried&&blast>0&&!reduce;barrier.material.opacity=blast*.53
    barrier.rotation.z=blast*.27
    head.rotation.x=.11*wind-.12*thrust-.1*recoil
@@ -5800,7 +5969,7 @@ function makeRaidArena(kind,loadout,dark){
    boss.scale.setScalar((1+.14*ko)*(1-fall));shadow.scale.x=2.1*(1-.9*fall)
    arms.forEach((o,i)=>{o.position.y=-.29+Math.sin(t*.004+i*3)*.16+wind*1.66-blast*.69;o.position.z=.42+blast*1.04+wind*.37;o.rotation.z=(i?1:-1)*(.1+.32*wind)})
    if(kind===1){
-    arms.forEach((arm,i)=>{arm.position.y-=wind*(1+(i?1:-1)*impact)*.78})
+    arms.forEach((arm,i)=>{arm.position.y-=wind*(1+(i?1:-1)*impact)*.78;arm.position.x=(i?1:-1)*(2.1+.22*wind)})
     boss.position.x+=cz*.45*impact*blast;boss.position.z-=sx*.45*impact*blast
     boss.rotation.z+=.18*impact*wind
    }
@@ -5808,7 +5977,7 @@ function makeRaidArena(kind,loadout,dark){
     boss.rotation.y+=wind*.19
     arms.forEach((arm,i)=>{arm.position.x=(i?1:-1)*(2-.88*wind);arm.position.z+=wind*1.16})
    }
-   if(kind===0)arms.forEach(o=>{o.rotation.x=wind*.65-thrust*.91;o.position.y-=thrust*.4})
+   if(kind===0)arms.forEach(o=>{o.rotation.x=wind*.38-thrust*.28;o.position.y-=thrust*.4})
    if(kind===1)arms.forEach((o,i)=>{o.position.z+=(impact===(i?1:-1)?1.68:.2)*thrust})
    if(kind===2)arms.forEach((o,i)=>{o.rotation.y=(i?1:-1)*(-.64*wind+.74*blast)})
    boss.rotation.y+=theta;head.rotation.y=drift*.21
@@ -5853,6 +6022,9 @@ function makeRaidArena(kind,loadout,dark){
    const sway=reduce?0:walk*Math.sin(step)*.028
    sword.position.x+=drift*.044+sway;shield.position.x+=drift*.044-sway
    sword.position.y+=sway*.42;shield.position.y=shield.position.y*expand-sway*.42
+   clearance+=((inParty?1:0)-clearance)*(reduce?1:1-Math.exp(-dt*12))
+   shield.position.y-=clearance*(1-brace)*.209*expand
+   sword.position.y-=clearance*Math.pow(u,4)*.226*expand
    if(arc.visible)arc.position.set(drift*.044+sway,sway*.42,0)
    if(fall>0){sword.position.y-=fall*.72;shield.position.y-=fall*.67}
    renderer.render(world,cam)
