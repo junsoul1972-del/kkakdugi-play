@@ -824,6 +824,9 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
 @keyframes raidArrival{from{opacity:0;transform:scale(.72)}75%{opacity:1;transform:scale(1.04)}to{opacity:1;transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){#battle[data-state=won] #victory{animation:none}#battle #raid i,#battle #raid b{transition:none}}
 @media(max-height:440px){#victory strong{font-size:32px}#victory .spoils:not(:empty){margin-top:13px}#battle[data-state=won] #victory{padding-top:24px}}
+
+#members .partyWeapons{display:flex;gap:6px;margin-top:5px}
+#members .partyWeapons .gearArt.mini{display:block;width:44px;margin:0 0 3px}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1391,7 +1394,7 @@ const GearArt=(()=>{
  function companion(parent,index){
   const root=local(parent),body=local(root),head=local(body,0,1.63,0),tail=local(body,.305,1.23,-.22)
   const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][index%4]
-  const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[]
+  const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[],hands=[]
   function part(p,geo,c,x,y,z,w,h,d,rz=0){
    const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}))
    m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.z=rz;p.add(m);return m
@@ -1452,22 +1455,61 @@ const GearArt=(()=>{
    band(arm,edge,-.24,.174,.166,.071)
    band(arm,navy,-.331,.137,.125,.127)
    band(arm,gold,-.39,.134,.135,.033)
-   oval(arm,cream,0,-.506,0,.137,.158,.147)
-   for(let k=-1;k<=1;k++)oval(arm,cream,k*.059,-.577,.06,.051,.094,.072)
-   oval(arm,cream,-d*.106,-.486,.079,.065,.096,.069,d*.47)
+   const hand=local(arm);hands.push(hand)
+   oval(hand,cream,0,-.506,0,.137,.158,.147)
+   for(let k=-1;k<=1;k++)oval(hand,cream,k*.059,-.577,.06,.051,.094,.072)
+   oval(hand,cream,-d*.106,-.486,.079,.065,.096,.069,d*.47)
   }
   // Pack only the rigid geometry of the torso. Keep each joint independent.
   for(const limb of [head,tail,...arms])body.remove(limb)
-  for(const part of [body,head,tail,...arms,...legs])packPart(part,true)
+  hands.forEach((hand,i)=>arms[i].remove(hand))
+  for(const part of [body,head,tail,...arms,...legs,...hands])packPart(part,true)
+  hands.forEach((hand,i)=>arms[i].add(hand))
   body.add(head,tail,...arms)
   const slots=arms.map(a=>local(a,0,-.526,0)),keys=[]
-  let stride=0
-  function equip(stats){
+  const workSlots=slots.map(a=>local(a)),combat=slots.map(a=>local(a))
+  let stride=0,task=-1
+  function equip(stats,job=-1){
+   task=job
+   const working=job===0||job===2||job===3
    for(let i=0;i<2;i++){
     const raw=stats?.equip?.[3+i],id=Number.isInteger(raw)&&palettes[raw]?raw:0
     const dark=id===21&&stats?.dark===true,key=id*2+Number(dark)
+    const socket=combat[i],grip=workSlots[i]
+    const mount=working?body:slots[i]
+    if(socket.parent!==mount){
+     mount.add(socket)
+     if(working){
+      socket.position.set(i?.08:-.29,i?.926:.694,i?-.59:-.51)
+      socket.rotation.set(0,Math.PI,i?0:-.65)
+      socket.scale.setScalar(.88)
+     }else{
+      socket.position.set(0,0,0);socket.rotation.set(0,0,0);socket.scale.setScalar(1)
+     }
+    }
+    const kind=job===3?2:i===0&&job===0?0:i===0&&job===2?1:-1
+    hands[i].visible=kind!==2
+    grip.visible=kind>=0
+    if(grip.visible){
+     const item=stats?.equip?.[kind],n=Number.isInteger(item)&&palettes[item]?item:0
+     const tag=kind*100+n
+     if(keys[2+i]!==tag){
+      const tool=model(kind,n)
+      packPart(tool);dispose(grip);grip.clear();grip.add(tool);keys[2+i]=tag
+      tool.name=['farmTool','knife','glove'][kind]+'-'+n
+      tool.scale.setScalar([.35,.324,.169][kind])
+      if(kind===2){
+       if(!i)tool.scale.x*=-1
+       tool.rotation.x=1.36
+       tool.position.z=.076
+      }else{
+       tool.rotation.set(.38,-.14,kind===1?.21:.57)
+       if(kind===0&&n===20)tool.position.set(-.096,.118,.197)
+      }
+     }
+    }
     if(keys[i]===key)continue
-    const socket=slots[i],gear=model(3+i,id,dark)
+    const gear=model(3+i,id,dark)
     packPart(gear)
     dispose(socket);socket.clear();socket.add(gear);keys[i]=key
     gear.name=(i?'shield':'sword')+'-'+id+(dark?'-dark':'')
@@ -1488,6 +1530,16 @@ const GearArt=(()=>{
    arms[0].rotation.x-=cut*.49
    arms[1].rotation.y=-block*.59
    arms[1].rotation.x-=block*.62
+   if(task>=0&&!still){
+    const cycle=Math.sin(t*(task===2?.017:.008))
+    if(task===3){
+     arms[0].rotation.y=.3+.24*cycle;arms[1].rotation.y=-.3+.24*cycle
+     arms[0].rotation.x+=cycle*.22;arms[1].rotation.x-=cycle*.22
+    }else if(task===0||task===2){
+     arms[0].rotation.x-=cycle*.46
+     cut=.47*(1-cycle)
+    }
+   }
    slots[0].rotation.z=-cut*1.56
    slots[1].rotation.y=block*.2
    slots.forEach((socket,i)=>socket.rotation.x=-arms[i].rotation.x+(i?.09:.15*swing+.85*cut))
@@ -5048,7 +5100,7 @@ function friends(list,id){
  others.forEach((p,i)=>{
   const a=partyGroup.children[i].userData
   if(a.job!==p.job){a.job=p.job;a.paint()}
-  a.hero.equip(p.stats)
+  a.hero.equip(p.stats,p.working?p.job:-1)
  })
  moving=1
 }
@@ -6144,7 +6196,10 @@ function makeRaidArena(kind,loadout,dark){
    sword.position.y+=sway*.42;shield.position.y=shield.position.y*expand-sway*.42
    clearance+=((inParty?1:0)-clearance)*(reduce?1:1-Math.exp(-dt*12))
    shield.position.y-=clearance*(1-brace)*.209*expand
-   sword.position.y-=clearance*Math.pow(u,4)*.226*expand
+   const rest=clearance*Math.pow(u,4)
+   sword.position.y-=rest*.305*expand
+   sword.position.x+=rest*.092*w
+   sword.scale.multiplyScalar(1-rest*.19)
    if(arc.visible)arc.position.set(drift*.044+sway,sway*.42,0)
    if(fall>0){sword.position.y-=fall*.72;shield.position.y-=fall*.67}
    renderer.render(world,cam)
@@ -6173,7 +6228,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6199,7 +6254,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -6226,7 +6281,7 @@ function friendRoom(){
   net.party=people;net.raid=raid
   if(soloAdmin)net.users=soloAdminUsers()
   farm.friends?.(people,mine)
-  const stamp=people.map(p=>[p.id,p.name,p.level[0],p.job].join('/')).join(',')
+  const stamp=people.map(p=>[p.id,p.name,p.level[0],p.job,p.stats?.equip?.[3],p.stats?.equip?.[4],p.stats?.dark].join('/')).join(',')
   if(lastList!==stamp){
    lastList=stamp
    if(menu==='party'&&active())list()
@@ -6249,7 +6304,7 @@ function friendRoom(){
  function list(){
   if(!$('#members'))return
   $('#memberCount').textContent=people.length+'/4'
-  $('#members').innerHTML=people.map(p=>row('<span translate="no"><span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name)+'</span>'+(p.id===0?' · 방장':''),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job],p.id===mine?'나':btn('돕기','peerHelp:'+p.id,'gold'))).join('')
+  $('#members').innerHTML=people.map(p=>row('<span translate="no"><span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name)+'</span>'+(p.id===0?' · 방장':''),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job]+partyWeapons(p),p.id===mine?'나':btn('돕기','peerHelp:'+p.id,'gold'))).join('')
   Locale.translate($('#members'))
  }
  function screen(){
@@ -7374,8 +7429,8 @@ function baseName(i,j){
  if(j===20&&i===0)return 'π 차원 수호 깍두기'
  return R.series[j]+' '+(i===0?GearArt.family(j):R.tools[i])
 }
-function gearPic(i,j,variant=''){
- const dark=j===21&&s.dark,hex=n=>'#'+n.toString(16).padStart(6,'0')
+function gearPic(i,j,variant='',owner=s){
+ const dark=j===21&&owner.dark,hex=n=>'#'+n.toString(16).padStart(6,'0')
  const [deep,trim,body]=GearArt.palette(j,dark).map(hex)
  const tier=j>=16&&j<=19?' cosmic':j>=4?' rare':''
  const equipped=s.equip[i]===j&&j>=4&&variant!=='mini'
@@ -7385,13 +7440,21 @@ function gearPic(i,j,variant=''){
  return frame+'<img draggable="false" src="'+src+'" alt="'+gearName(i,j)+'"></span>'
 }
 function rankScreen(){let arr=online?ranks?.[rankKind]:[{name:s.name,score:s.best[rankKind]}];openPanel('rank',online?'서버 최고 기록':'내 최고 기록','<div class="tabs">'+R.records.map((x,i)=>btn(x,'rank:'+i,i===rankKind?'sel':'')).join('')+'</div><p>한 번에 달성한 최고 기록 기준'+(online?' · 전체 방 상위 20명 · 관리자 제외':' · 싱글 플레이')+'</p>'+(arr?.length?arr.map((x,i)=>row((i+1)+'위  <span translate="no">'+esc(x.name)+'</span>','',num(x.score)+(rankKind?'개':'원'))).join(''):'기록이 아직 없어.'))}
+function partyWeapons(p){
+ const stats=p.stats
+ if(!stats?.equip)return ''
+ return '<span class="partyWeapons">'+[3,4].map(k=>{
+  const j=stats.equip[k]
+  return '<span title="'+esc(gearName(k,j))+'">'+gearPic(k,j,'mini',stats)+'</span>'
+ }).join('')+'</span>'
+}
 function partyScreen(){
  if(coop)return coop.screen()
  if(!online){openPanel('party','친구와 플레이','<p>이 파일은 혼자 하는 버전이야. 친구와 하려면 웹게임 폴더의 서버를 실행하고 같은 서버 주소로 접속해 줘.</p><p>멀티 서버에서는 방마다 4명이 함께하고, 도움을 주거나 거대 무 보스에 도전할 수 있어.</p>');return}
  openPanel('party','함께하기  '+net.party.length+'/4','<p>방 코드 <b>'+esc(room.toUpperCase())+'</b> · 개인 농장과 진행도는 따로 저장돼.</p>'+btn('초대 링크 복사','invite','full ok')+'<div id="members"></div><p>일손 돕기 · 60초 동안 친구의 농사 난이도가 낮아져.</p><input id="room" maxlength="10" placeholder="친구의 방 코드">'+btn('참가','join','full blue')+btn('내 방으로 돌아가기','home','full'))
  partyList()
 }
-function partyList(){if(!$('#members'))return;$('#members').innerHTML=net.party.map(p=>row('<span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job],p.id===net.id?'나':btn('돕기','helpUser:'+p.id,'gold'))).join('')}
+function partyList(){if(!$('#members'))return;$('#members').innerHTML=net.party.map(p=>row('<span class="avatar">'+esc(p.name[0])+'</span> '+esc(p.name),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job]+partyWeapons(p),p.id===net.id?'나':btn('돕기','helpUser:'+p.id,'gold'))).join('')}
 function bossFace(kind){
  if(!kind)return icon('boss')
  const frost=kind===1
@@ -7425,11 +7488,19 @@ function raidSound(type){
  }catch{}
 }
 let pilot=null
-function raidPosition(){return pilot?pilot.point():[0,R.arena.spawn]}
+function raidStartAngle(){
+ const seat=coop?.active()?coop.mine:Math.max(0,net.party?.findIndex(p=>p.id===net.id)??0)
+ return [0,2.03,-2.03,3.14][seat]||0
+}
+function raidPosition(){
+ if(pilot)return pilot.point()
+ const a=raidStartAngle()
+ return [Math.sin(a)*R.arena.spawn,Math.cos(a)*R.arena.spawn]
+}
 function startPilot(){
  const keys=new Set(),stick=$('#combatStick'),knob=stick.firstElementChild,boost=$('#dashBtn')
  const map=$('#raidMap'),ctx=map.getContext('2d'),readout=$('#raidDistance')
- let lastMove=0,theta=0,radius=R.arena.spawn,axisX=0,axisY=0,touch=null,until=0,cool=0,dx=0,dy=0,previous=0,step=0,walk=0
+ let lastMove=0,theta=raidStartAngle(),radius=R.arena.spawn,axisX=0,axisY=0,touch=null,until=0,cool=0,dx=0,dy=0,previous=0,step=0,walk=0
  const controller=new AbortController(),on=(target,name,fn)=>target.addEventListener(name,fn,{signal:controller.signal})
  const down=(k,alt)=>Number(keys.has(k)||keys.has(alt))
  function input(){
