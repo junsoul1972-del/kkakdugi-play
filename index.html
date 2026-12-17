@@ -1560,11 +1560,14 @@ function migrate(s){
  const E=s.empire;for(const k of ['rank','market','work','contract'])if(!Number.isInteger(E[k])||E[k]<0||E[k]>240)E[k]=0
  if(!Number.isFinite(E.earned)||E.earned<0)E.earned=0
  E.open=!!(E.open||s.won||s.space||s.pi)
+ if(!Number.isInteger(s.rebirth)||s.rebirth<0||s.rebirth>240)s.rebirth=0
  return s
 }
 const empireOpen=s=>!!(s.empire?.open||s.won||s.coins>=1e15)
 const empireCost=(s,k)=>({rank:1e18,market:1e15,work:2e15}[k])*3**(s.empire?.[k]||0)
-const empireProfit=s=>1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5
+const rebirthCost=s=>1e18*3**(s.rebirth||0)
+const rebirthProfit=s=>2**(s.rebirth||0)
+const empireProfit=s=>(1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5)*rebirthProfit(s)
 const empireWork=s=>1+(s.empire?.work||0)*.15
 const empireGoal=s=>1e18*4**(s.empire?.contract||0)
 const empirePacks={normal:[100,1e15],ultra:[100,1e17],hyper:[100,5e17]}
@@ -1871,6 +1874,14 @@ function run(s,o){
   break}
  case 'start':check([0,2,3].includes(k));s.job=challenge(s,k);break
  case 'up':check(Number.isInteger(k)&&k>=0&&k<5);check(s.level[k]<(k===1?99999:35),'최대 레벨이야.');pay(cost(s,k));s.level[k]++;if(!k){s.stock=cap(s);s.regrow=0}msg=ups[k]+' 레벨 상승!';break
+ case 'rebirth':{
+  check(o.confirm==='환생','환생 확인이 필요해.');check(s.rebirth<240,'최고 환생 단계야.');check(Number.isFinite(s.coins)&&s.coins>=rebirthCost(s),'환생에 필요한 판매금이 부족해.')
+  s.rebirth++;s.coins=0;s.level=[0,0,0,0,0];s.route=0;s.stock=cap(s);s.regrow=0
+  s.hand=batch();s.raw=batch();s.cut=batch();s.mix=batch();s.carryStage=0;delete s.job
+  s.empire.open=true;s.tickets+=100
+  const p=s.perks??={};p.ultra=(p.ultra||0)+100;p.hyper=(p.hyper||0)+100
+  msg='환생 '+s.rebirth+'회 달성! 영구 판매금 ×'+num(rebirthProfit(s))+' · 뽑기권 각 100장';break
+ }
  case 'empire':{
   check(empireOpen(s),'세계 최고 부자 달성 후 열려.');const E=s.empire,kind=o.kind
   if(['rank','market','work'].includes(kind)){
@@ -1946,7 +1957,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -5789,6 +5800,7 @@ function soloAdminUsers(){
 }
 async function soloRequest(o){
  const version=progressVersion;let result
+ if(o.type==='rebirth'&&friendSaveActive)throw Error('환생은 개인 농장에서만 할 수 있어. 친구 방에서 나간 후 진행해 줘.')
  if((pages||soloProof)&&o.type==='code'&&!Object.hasOwn(R.codes,R.clean(o.code).replace(/\s/g,'').toUpperCase())){
   if(await checkSoloCode(o.code)){if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.');soloAdmin=true;if(s.perks)s.perks.enabled=true;directory?.tick();result={s,accessGranted:true}}
  }
@@ -5975,7 +5987,7 @@ function openPanel(id,title,html){
  $('#close').hidden=id==='blocked'||(id==='name'&&!s.name)
  $('#panel').dataset.screen=id;$('#panel').classList.toggle('adminPanel',id==='admin');$('#main').oninput=null
  menu=id;$('#cover').hidden=false;$('#mtitle').textContent=title
- const emblem=({up:'up',empire:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
+ const emblem=({up:'up',empire:'cup',rebirth:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
  if(emblem){const badge=document.createElement('i');badge.innerHTML=icon(emblem);$('#mtitle').prepend(badge)}
  $('#main').innerHTML=html+'<div id="msg" role="status"></div>'
  if(id!=='admin')Locale.translate($('#panel'))
@@ -6089,6 +6101,10 @@ function refreshDrawTickets(){
  if(el.dataset.stamp===stamp)return
  el.dataset.stamp=stamp;el.innerHTML=drawTicketsHTML();Locale.translate(el)
 }
+function rebirthScreen(){
+ const n=s.rebirth,price=R.rebirthCost(s),available=n<240&&s.coins>=price&&!friendSaveActive
+ openPanel('rebirth','농부 환생','<div class="empireHero"><h2>환생 '+n+'회</h2><p>영구 판매금 ×'+num(R.rebirthProfit(s))+(n<240?' → ×'+num(R.rebirthProfit(s)*2):'')+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>다음 환생 조건</h3><p>'+(n>=240?'최종 환생 달성':num(price)+'원 이상 보유')+'</p><div class="empireBar"><i style="width:'+Math.min(100,s.coins/price*100)+'%"></i></div><h3>유지되는 것</h3><p>닉네임, 장비, 강화, 뽑기권, 누적 판매량, 엔딩, 도감, 해금한 맵 및 품종, 연구와 제국 투자 기록</p><h3>초기화되는 것</h3><p>보유 판매금 전부, 기본 업그레이드 5종, 동선, 현재 재료와 깍두기 재고</p><h3>환생 보상</h3><p>영구 판매금 배율 2배 · 일반/울트라/하이퍼 뽑기권 각각 100장</p>'+(friendSaveActive?'<p>친구 방 기록을 보호하기 위해 개인 농장에서만 환생할 수 있어.</p>':'')+(available?btn('환생하기','rebirthConfirm','full gold'):'<button class="full" disabled>'+(friendSaveActive?'개인 농장에서 환생 가능':n>=240?'최고 단계 달성':'판매금 부족')+'</button>')+btn('돌아가기','up','full'))
+}
 function empireScreen(){
  if(!R.empireOpen(s)){toast('세계 최고 부자 달성 후 열려.');return}
  const E=s.empire,goal=R.empireGoal(s),pct=Math.min(100,E.earned/goal*100)
@@ -6119,10 +6135,11 @@ function show(id){
   break
  }
 
+ case 'rebirth':rebirthScreen();break
  case 'empire':empireScreen();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div>'+(coop?.active()?'<p>멀티플레이 · 무밭 확장과 동선 단축만 공유 (비용은 구매한 사람만 부담)</p>':'')+'<p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
-max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold'))+(R.empireOpen(s)?btn('우주 농장 제국 · 엔딩 이후 투자','empire','full blue'):'<p>세계 최고 부자 달성 후 우주 농장 제국 해금</p>'));break
+max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold'))+(R.empireOpen(s)?btn('우주 농장 제국 · 엔딩 이후 투자','empire','full blue'):'<p>세계 최고 부자 달성 후 우주 농장 제국 해금</p>')+btn('환생 · '+s.rebirth+'회','rebirth','full gold'));break
  case 'draw':case 'bag':{
  tab=id;let j=s.equip[drawKind]
  let html='<div class="tabs">'+R.tools.map((v,i)=>btn(v,'kind:'+i,i===drawKind?'sel':'')).join('')+'</div>'
@@ -6142,7 +6159,7 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
   return '<div class="'+(seen?'found':'')+'" style="--swatch:linear-gradient(130deg,#fff,'+colors.join(',')+')"><i>'+icon('mu')+'</i>'+(seen?name:'미발견 '+(i+1))+'</div>'
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
- case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('닉네임 변경','name','full'));break}
+ case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('환생 · '+s.rebirth+'회','rebirth','full gold')+btn('닉네임 변경','name','full'));break}
  case 'language':openPanel(id,'언어',Locale.languageChoices()+btn('설정','settings','full'));break
  case 'settings':openPanel(id,'설정과 저장',Locale.languageEntry()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 색깔 원에 들어가면 작업이 시작돼. 무 뽑기와 썰기는 연타하고 무치기는 박자를 맞춰. 무 내려놓기와 판매는 자동이야. 원을 벗어나면 작업이 취소돼. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 원하는 작업 구역에 다시 들어갈 수 있어. 같은 자리에서는 다시 하기를 눌러. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
@@ -6725,6 +6742,11 @@ async function action(id){
  case 'join':case 'home':{let r=op==='home'?net.home:$('#room').value.trim();if(!R.validRoom(r))throw Error('방 코드를 확인해 줘.');await send({type:'sync',room:r});partyScreen();break}
  case 'invite':{let url=location.origin+'/?room='+room;if(['localhost','127.0.0.1'].includes(location.hostname)){prompt('같은 서버로 들어온 친구에게 이 방 코드를 알려 줘.',room);return}try{await navigator.clipboard.writeText(url);msg('초대 링크를 복사했어.')}catch{prompt('초대 링크',url)}break}
  case 'helpUser':await send({type:'help',id:value});msg('친구 농장에 일손을 보냈어!');break
+ case 'rebirthConfirm':{
+  if(friendSaveActive||s.coins<R.rebirthCost(s)||s.rebirth>=240)return msg('환생 조건을 확인해 줘.')
+  if(!confirm('판매금 전부와 기본 농장 업그레이드, 동선, 재료가 초기화돼. 정말 환생할까?'))break
+  const r=await send({type:'rebirth',confirm:'환생'});desired=R.next(s);occupied=-1;again=entered=false;offlineRaid=null;net.raid=null;soloUndo=null;net.canUndo=false;farm.warp?.(0);paint();if(menu==='rebirth'){rebirthScreen();msg(r.msg)}break
+ }
  case 'empireBuy':{const r=await send({type:'empire',kind:value});if(menu==='empire'){empireScreen();msg(r.msg)}break}
  case 'up':case 'route':{let r=await send({type:op,k});if(menu==='up'){show('up');msg(r.msg)}break}
  case 'cancelReset':rewardScreen();break
