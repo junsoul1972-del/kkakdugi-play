@@ -844,6 +844,17 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
  .walking:not(.working) #hud :is(#tutorial,#toast){max-width:calc(100vw - 40px);bottom:calc(var(--foot,12px) + 128px)}
  .walking:not(.working) #hud:has(#focus:not([hidden])) :is(#toast,#tutorial){bottom:calc(var(--foot,12px) + 155px)}
 }
+
+@media(min-width:360px) and (max-width:599px) and (min-height:540px){
+ #hud #lookAt,#hud #lookAt.learning{
+  left:auto;right:var(--edge);top:calc(var(--topGap) + 99px);
+  width:min(215px,calc(100vw - 216px - 2 * var(--edge)));max-width:none;
+  padding:5px 6px;transform:none;font-size:12px;height:auto;min-height:44px;
+  overflow-wrap:anywhere
+ }
+ #hud #firstStep:not(:empty){font-size:11px;line-height:1.16;text-wrap:balance;word-break:keep-all}
+ #hud #lookAt.learning~#status{translate:0 0}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
