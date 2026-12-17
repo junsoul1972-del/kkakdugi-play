@@ -557,6 +557,12 @@ body{--line:#292039;--ink:#292039}
 
 .localePicker{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:2px auto 12px;background:linear-gradient(124deg,#22325c,#53429a);border-radius:16px;color:#fff;box-shadow:0 3px #221c3f;line-height:1.25}
 .localePicker span{font-size:16px;overflow-wrap:anywhere;max-width:46%}
+#main .languageEntry{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;margin:2px 0 12px;min-height:54px;white-space:normal}
+#main .languageEntry span{min-width:0;overflow-wrap:anywhere}
+#main .languageEntry small{opacity:.92;font-size:14px}
+#main .languageChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:8px 0 14px}
+#main .languageChoices button{min-height:48px;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-size:15px}
+#main .languageChoices button[aria-current=true]{outline:2px solid #459c32;outline-offset:1px}
 #main #language{flex:1;color:#201a34;font:600 16px system-ui,sans-serif;background:white;margin:0;padding:7px;border:2px solid #1d1c45;min-height:43px}
 .intl body{font-family:system-ui,sans-serif;font-weight:650}
 .intl #panel:not(.adminPanel) :is(button,small,p,h2,h3,.row>div,.tabs>*){overflow-wrap:anywhere;white-space:normal;min-width:0}
@@ -1447,7 +1453,11 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
   return '<label class="localePicker" translate="no"><span>🌐 '+words.language+'</span><select id="language" aria-label="Language · '+words.language+'">'+Array.from(packs,([key,p])=>'<option lang="'+key+'" value="'+key+'"'+(id===key?' selected':'')+'>'+p.name+(id.startsWith('ko')&&!key.startsWith('ko')?' · '+labels.of(key):'')+'</option>').join('')+'</select></label>'
  }
  activate(id,false)
- return {tr,translate,picker,activate,get id(){return id},get words(){return words},get intl(){return !id.startsWith('ko')}}
+ function languageEntry(){return '<button class="full blue languageEntry" translate="no" data-do="language"><span>🌐 '+words.language+'</span><span><small>'+words.name+'</small> ›</span></button>'}
+ function languageChoices(){
+  return '<div class="languageChoices" translate="no">'+Array.from(packs,([key,p])=>'<button class="'+(key===id?'ok':'blue')+'" data-do="languagePick:'+key+'" aria-current="'+(key===id)+'">'+(key===id?'✓ ':'')+p.name+'</button>').join('')+'</div>'
+ }
+ return {tr,translate,picker,languageEntry,languageChoices,activate,get id(){return id},get words(){return words},get intl(){return !id.startsWith('ko')}}
 })()
 
 </script><script>
@@ -5293,15 +5303,17 @@ function localHud(){
  $('#festLabel').textContent=tr('탐험')
 }
 localHud()
-document.addEventListener('change',e=>{
- if(e.target.id!=='language')return
+function changeLanguage(key,next=menu){
  const nick=$('#nick')?.value
- if(!Locale.activate(e.target.value))return
+ if(!Locale.activate(key))return
  localHud()
  window.dispatchEvent(new Event('farm-language'))
  paint()
- if(menu==='name'||menu==='settings')show(menu)
+ if(['name','settings','language'].includes(next))show(next)
  if(nick!==undefined&&$('#nick'))$('#nick').value=nick
+}
+document.addEventListener('change',e=>{
+ if(e.target.id==='language')changeLanguage(e.target.value)
 })
 const actions=['무 뽑기','무 내려놓기','무 썰기','양념 무치기','깍두기 판매하기']
 const labels=['무밭','운반 중','쌓인 무','썬 무','깍두기']
@@ -5736,7 +5748,7 @@ function updateWorld(){
 }
 function show(id){
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
- if(!s.name&&!['name','restore','settings','quick'].includes(id)){waiting=id;id='name'}
+ if(!s.name&&!['name','restore','settings','quick','language'].includes(id)){waiting=id;id='name'}
  clearInterval(timer)
  if(featureTabs.includes(id))return featurePage(id)
  switch(id){
@@ -5780,7 +5792,8 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
  case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+btn('닉네임 변경','name','full'));break}
- case 'settings':openPanel(id,'설정과 저장',Locale.picker()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 색깔 원에 들어가면 작업이 시작돼. 무 뽑기와 썰기는 연타하고 무치기는 박자를 맞춰. 무 내려놓기와 판매는 자동이야. 원을 벗어나면 작업이 취소돼. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
+ case 'language':openPanel(id,'언어',Locale.languageChoices()+btn('설정','settings','full'));break
+ case 'settings':openPanel(id,'설정과 저장',Locale.languageEntry()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 색깔 원에 들어가면 작업이 시작돼. 무 뽑기와 썰기는 연타하고 무치기는 박자를 맞춰. 무 내려놓기와 판매는 자동이야. 원을 벗어나면 작업이 취소돼. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 원하는 작업 구역에 다시 들어갈 수 있어. 같은 자리에서는 다시 하기를 눌러. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
  case 'rank':rankScreen();if(online)send({type:'sync',rank:true}).then(()=>{if(menu==='rank')rankScreen()}).catch(e=>msg(e.message));break
  case 'boss':bossScreen();timer=setInterval(updateRaid,70);break
@@ -6320,6 +6333,7 @@ async function action(id){
  case 'collect':{const r=await send({type:'collect',k});show('book');msg(r.msg);break}
  case 'close':closePanel();break
  case 'name':{let after=waiting;await send({type:'name',name:$('#nick').value});window.hasName=true;waiting='';closePanel();if(after&&after!=='play')show(after);else toast(s.name+' 농부님, 반가워!');break}
+ case 'languagePick':changeLanguage(value,'settings');break
  case 'audio':$('#sound').click();show('quick');break
  case 'gain':{const i=([.75,1,1.25,1.5].indexOf(touchGain())+1)%4;put('lookGain',String(i));farm.sensitivity?.(touchGain());show('settings');break}
  case 'quality':{let v=get('low')!=='1';put('low',v?'1':'0');farm.quality(v);show('settings');break}
