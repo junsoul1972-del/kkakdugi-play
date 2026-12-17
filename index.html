@@ -4967,7 +4967,8 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
 function friendRoom(){
  let peer,host,code='',mine=-1,leader=false,people=[],raid=null,session=null,loop,timeout,lastList='',lastHost=0,awaitingPrize=false
  const guests=new Map(),players=new Map(),cooldowns=new Map(),pending=new Map(),received=new Set()
- let roomSession='',verifyKey
+ let roomSession='',verifyKey,sharedUp={field:0,route:0}
+ const upgradesPending=new Map()
  const prefix='kkak-play-v1-',valid=R.validRoom
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
@@ -5002,6 +5003,24 @@ function friendRoom(){
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
+ function validShared(v){return v&&Number.isInteger(v.field)&&v.field>=0&&v.field<=35&&Number.isInteger(v.route)&&v.route>=0&&v.route<=10}
+ function applyShared(v){
+  if(!validShared(v))return
+  const field=Math.max(s.level[0],v.field),route=Math.max(s.route,v.route)
+  if(field===s.level[0]&&route===s.route)return
+  s.level[0]=field;s.route=route
+  put('save',JSON.stringify(s));paint()
+  if(menu==='up'&&!job&&!busy&&!upgradesPending.size)show('up')
+ }
+ function collectShared(){
+  sharedUp.field=Math.max(sharedUp.field,whole(s.level[0],0,35))
+  sharedUp.route=Math.max(sharedUp.route,whole(s.route,0,10))
+  for(const v of guests.values())if(v.p){
+   sharedUp.field=Math.max(sharedUp.field,whole(v.p.level?.[0],0,35))
+   sharedUp.route=Math.max(sharedUp.route,whole(v.p.stats?.route,0,10))
+  }
+  applyShared(sharedUp)
+ }
  function refresh(){
   net.party=people;net.raid=raid
   if(soloAdmin)net.users=soloAdminUsers()
@@ -5018,6 +5037,7 @@ function friendRoom(){
   peer=null;mine=-1;host=null;code='';leader=false;people=[];session=raid=offlineRaid=null
   for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('친구 방 연결이 종료됐어.'))}
   pending.clear();received.clear();roomSession=''
+  for(const p of upgradesPending.values()){clearTimeout(p.timer);p.reject(Error('방 연결이 종료되어 업그레이드 구매를 취소했어.'))}upgradesPending.clear();sharedUp={field:0,route:0}
   clearInterval(loop);clearTimeout(timeout);guests.clear();players.clear();cooldowns.clear();lastList='';awaitingPrize=false
   old?.destroy()
   net.party=[];net.raid=null;if(soloAdmin)net.users=soloAdminUsers();paint()
@@ -5032,7 +5052,7 @@ function friendRoom(){
  }
  function screen(){
   let html
-  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>각자 농장을 키우면서 일손을 60초간 돕거나 함께 보스를 잡아 봐. 인증된 관리자는 같은 방 농장에 보상과 이벤트를 적용할 수 있어. 방장이 나가면 방이 닫혀.</p>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
+  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>무밭 확장과 동선 단축만 방 전체가 공유해요. 업그레이드 비용은 구매한 사람만 부담하고 판매금, 장비, 다른 업그레이드와 농작물은 각자 유지돼요. 방장이 나가면 방이 닫혀.</p>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
   else if(peer)html='<p class="center">'+(leader?'방을 만드는 중…':'친구의 방에 연결하는 중…')+'</p>'+btn('취소','peerExit','full')
   else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 4명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="방 코드 5자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
   openPanel('party','친구와 플레이',html)
@@ -5040,6 +5060,13 @@ function friendRoom(){
  }
  function receive(m){
   if(!m)return
+  if(m.t==='upgradeAck'){
+   const p=upgradesPending.get(m.nonce)
+   if(!p)return
+   upgradesPending.delete(m.nonce);clearTimeout(p.timer)
+   if(!validShared(m.shared)||m.ok!==true||m.shared[p.kind]!==p.base+1){if(validShared(m.shared))applyShared(m.shared);p.reject(Error('이미 다른 사람이 업그레이드했거나 연결이 끊겼어. 다시 확인해 줘.'));return}
+   p.resolve(m.shared);return
+  }
   if(m.t==='adminCommand'){void receiveAdmin(m);return}
   if(m.t==='adminAck'){
    const p=pending.get(m.nonce)
@@ -5065,12 +5092,21 @@ function friendRoom(){
  }
  function deliver(id,m){
   if(id===0)receive(m)
-  else if(m.t==='adminCommand'||m.t==='adminAck'){const c=guests.get(id)?.c;if(c?.open)try{c.send(m)}catch{}}
+  else if(m.t==='adminCommand'||m.t==='adminAck'||m.t==='upgradeAck'){const c=guests.get(id)?.c;if(c?.open)try{c.send(m)}catch{}}
   else transmit(guests.get(id)?.c,m)
  }
  function handle(id,m){
   if(!m)return
   const now=Date.now()
+  if(m.t==='upgradeBuy'){
+   if(!leader||!['field','route'].includes(m.kind)||!Number.isInteger(m.base)||!/^[a-f0-9]{20}$/.test(m.nonce||''))return
+   collectShared()
+   const max=m.kind==='field'?35:10,ok=m.base===sharedUp[m.kind]&&m.base>=0&&m.base<max
+   if(ok)sharedUp[m.kind]++
+   deliver(id,{t:'upgradeAck',nonce:m.nonce,ok,shared:{...sharedUp}})
+   if(ok)tick()
+   return
+  }
   if(m.t==='adminCommand'){
    if(m.from===id&&Number.isInteger(m.to)&&m.to!==id&&people.some(p=>p.id===m.to)&&typeof m.body==='string'&&m.body.length<2048&&typeof m.sig==='string'&&/^[a-f0-9]{128}$/.test(m.sig))deliver(m.to,m)
    return
@@ -5110,12 +5146,13 @@ function friendRoom(){
    if(Date.now()-lastHost>25000)return finish('방장과 연결이 끊겼어. 코드를 확인하고 다시 참가해 줘.')
    transmit(host,{t:'move',p:profile()});return
   }
+  collectShared()
   people=[{...profile(),id:0}]
   for(const [id,v] of guests){
    if(Date.now()-v.seen>25000){v.c.close();guests.delete(id);continue}
    if(v.p)people.push(v.p)
   }
-  for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people})
+  for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people,shared:{...sharedUp}})
   refresh()
  }
  function accept(c){
@@ -5140,7 +5177,7 @@ function friendRoom(){
   if(peer)return
   if(!window.Peer||!window.RTCPeerConnection)throw Error('최신 브라우저에서 다시 열어 줘.')
   leader=input===undefined;code=leader?R.newRoom():input
-   roomSession=random()+random();received.clear()
+   roomSession=random()+random();received.clear();sharedUp={field:0,route:0}
   if(!valid(code))throw Error('방 코드를 확인해 줘.')
   const client=peer=new Peer(prefix+(leader?code:'player-'+random()+random()),{secure:true,debug:0})
   screen()
@@ -5177,6 +5214,7 @@ function friendRoom(){
      const arr=m.people.map(p=>clean(p,p?.id))
      if(arr.some(p=>!p)||!arr.some(p=>p.id===m.id)||!arr.some(p=>p.id===0))return
      lastHost=Date.now();people=arr
+     if(validShared(m.shared))applyShared(m.shared)
      if(!active())ready(m.id)
      refresh()
     }else if(active())receive(m)
@@ -5207,6 +5245,25 @@ function friendRoom(){
    }catch{}
    control({t:'adminAck',from:mine,to:b.from,session:roomSession,nonce,ok})
   }catch{}
+ }
+ async function sharedUpgrade(o){
+  if(!active())throw Error('친구 방이 연결되지 않았어.')
+  const kind=o.type==='route'?'route':'field',base=kind==='field'?s.level[0]:s.route,max=kind==='field'?35:10
+  const price=kind==='field'?R.cost(s,0):R.routeCost(s)
+  if(base>=max)throw Error('최대 레벨이야.')
+  if(!Number.isFinite(price)||price<0||s.coins<price)throw Error('판매금이 부족해! 깍두기를 더 팔아 보자.')
+  const nonce=random()+random()
+  const shared=await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{upgradesPending.delete(nonce);reject(Error('업그레이드 응답 시간이 초과됐어. 돈은 차감되지 않았어.'))},8000)
+   upgradesPending.set(nonce,{resolve,reject,timer,kind,base})
+   try{control({t:'upgradeBuy',nonce,kind,base})}catch(e){clearTimeout(timer);upgradesPending.delete(nonce);reject(e)}
+  })
+  if(s.coins<price)throw Error('판매금이 부족해! 깍두기를 더 팔아 보자.')
+  s.coins-=price
+  applyShared(shared)
+  if(kind==='field'){s.stock=R.cap(s);s.regrow=0}
+  put('save',JSON.stringify(s));paint()
+  return {s,msg:kind==='field'?'무밭 공유 업그레이드 완료!':'동선 공유 업그레이드 완료!'}
  }
  function adminUsers(){
   if(!active())return []
@@ -5251,7 +5308,7 @@ function friendRoom(){
   tell({t:'fight',block,items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
- return {active,screen,action,fight,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
+ return {active,screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
 }
 
 const pages=location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
@@ -5647,7 +5704,7 @@ async function soloRequest(o){
   if(self&&o.op!=='undo')soloUndo=R.changes(before,s)
   result={s}
  }
- if(!result)result=o.type==='sync'?{s}:local(o)
+ if(!result)result=coop?.active()&&(o.type==='route'||o.type==='up'&&o.k===0)?await coop.sharedUpgrade(o):o.type==='sync'?{s}:local(o)
  return {...result,party:coop?.people,raid:coop?.active()?coop.raid:offlineRaid,admin:soloAdmin,canUndo:!!soloUndo,id:'solo',bans:[],users:soloAdmin?soloAdminUsers():[]}
 }
 function local(o){
@@ -5923,7 +5980,7 @@ function show(id){
   break
  }
 
- case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div><p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
+ case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div>'+(coop?.active()?'<p>멀티플레이 · 무밭 확장과 동선 단축만 공유 (비용은 구매한 사람만 부담)</p>':'')+'<p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
 max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold')));break
  case 'draw':case 'bag':{
