@@ -674,6 +674,7 @@ body{--line:#292039;--ink:#292039}
 .drawTicketTitle{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;font-size:16px;color:#432a43}.drawTicketTitle span{font-size:14px}
 .multiDrawButtons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.multiDrawButtons button{min-width:0;white-space:nowrap;font-size:clamp(12px,3.4vw,16px);padding:7px 4px;margin:0}.multiDrawButtons button:disabled{opacity:.4;filter:grayscale(.9);cursor:not-allowed}
 .batchResult{padding:6px;color:#fff;text-align:center}.batchResult h2{color:#fff2a0;margin:6px 0}.batchResult p{color:#e9dfff;margin:3px 0 12px}.batchStats{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:8px 0 12px}.batchStats span{background:#423269;border:1px solid #8770aa;border-radius:20px;padding:5px 9px;font-size:13px}.batchGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 14px}.batchItem{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0;border:1px solid #8269a6;border-radius:12px;background:#282047;padding:8px 4px;color:#fff;overflow-wrap:anywhere}.batchItem .gearArt{margin:4px auto}.batchItem small{color:#d8c6ff}.batchItem b{font-size:14px}.batchItem strong{color:#ffdf73;font-size:20px}.batchItem em{font-style:normal;font-size:12px;color:#88f3a3}.batchResult .full{margin-top:8px}
+.empireHero{padding:16px 10px;border-radius:16px;background:linear-gradient(135deg,#33225a,#6344a4);color:#fff;text-align:center;border:2px solid #201936;box-shadow:0 3px #201936}.empireHero h2{color:#ffe183;margin:2px 0}.empireHero p{margin:6px 0}.empireHero b{color:#fff3b3}.empireBar{height:16px;border-radius:14px;background:#ddd5eb;border:2px solid #4c315f;overflow:hidden}.empireBar i{display:block;height:100%;background:linear-gradient(90deg,#61dba3,#a3f178)}#panel[data-screen=empire] .row>div{min-width:0;overflow-wrap:anywhere}#panel[data-screen=empire] .row button{max-width:50%;overflow-wrap:anywhere;font-size:14px}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1555,8 +1556,18 @@ function migrate(s){
  s.region??=0;s.regionKeys??=[];s.hybrid??=-1;s.breeds??=[];s.forged??={}
  s.samples??=strains.map(v=>Number(s.mutations.some(name=>name.split('·').includes(v))))
  s.pollen??=0;s.lastFest??='';s.lastSpecial??='';s.eventOverride??=null
+ if(!s.empire||typeof s.empire!=='object'||Array.isArray(s.empire))s.empire={}
+ const E=s.empire;for(const k of ['rank','market','work','contract'])if(!Number.isInteger(E[k])||E[k]<0||E[k]>240)E[k]=0
+ if(!Number.isFinite(E.earned)||E.earned<0)E.earned=0
+ E.open=!!(E.open||s.won||s.space||s.pi)
  return s
 }
+const empireOpen=s=>!!(s.empire?.open||s.won||s.coins>=1e15)
+const empireCost=(s,k)=>({rank:1e18,market:1e15,work:2e15}[k])*3**(s.empire?.[k]||0)
+const empireProfit=s=>1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5
+const empireWork=s=>1+(s.empire?.work||0)*.15
+const empireGoal=s=>1e18*4**(s.empire?.contract||0)
+const empirePacks={normal:[100,1e15],ultra:[100,1e17],hyper:[100,5e17]}
 function festival(s,now=Date.now()){
  const custom=s.eventOverride
  if(custom&&custom.end>now)return custom
@@ -1709,7 +1720,7 @@ function challenge(s,k){
  const gear=p>1?.32+.46*Math.log2(p):0
  const easy=1/(1+Math.max(0,load)**2)
  const period=1000*Math.max(.32,Math.min(1.05,.72+.12*easy-.14*(1-Math.exp(-load/2.8))-.014*load+.11*gear))
- const relief=benefits(s).tier?4:1
+ const relief=(benefits(s).tier?4:1)*empireWork(s)
  const window=special?65000:Math.min(period*.48,relief*period*(.075+.042*easy+.072*Math.exp(-load/3.8)+.07*gear))
  const tapGain=special?1:relief*(.1-.026*(1-easy))*(1+.95*gear)/(1+.115*load)
  const drain=special?0:1/relief*(.19-.05*easy)*(1+.052*load)/(1+.78*gear)
@@ -1805,7 +1816,8 @@ function run(s,o){
   else if(k===2){move(s.raw,s.cut,n);msg='무 '+n+'개 썰기 완료'}
   else if(k===3){let r=Math.random(),g=r<.01?3:r<.05?2:r<.3?1:0;move(s.cut,s.mix,n,[4,8,20,80][g]);msg=['기본','감칠맛','명품','한정판'][g]+' 깍두기 '+n+'개 완성'}
   else{
-    let gain=Math.floor(s.mix.value*(benefits(s).tier===2?3:benefits(s).gold?2:1)*(s.vip?3:1)*(s.alien?5:1))
+    let gain=Math.floor(s.mix.value*(benefits(s).tier===2?3:benefits(s).gold?2:1)*(s.vip?3:1)*(s.alien?5:1)*empireProfit(s))
+    if(empireOpen(s))s.empire.earned=Math.min(Number.MAX_VALUE,s.empire.earned+gain)
     s.mix=batch();s.coins+=gain;s.best[0]=Math.max(gain,s.best[0]);let gifts=Math.floor((s.total+n)/60)-Math.floor(s.total/60)
     s.total+=n;s.tickets+=gifts;msg=(s.vip?'VIP 손님! ':'')+'+'+num(gain)+'원'+(gifts?'  ·  무료권 +'+gifts:'')
     s.vip=Math.random()<(benefits(s).regular?.4:.08)
@@ -1818,6 +1830,17 @@ function run(s,o){
   break}
  case 'start':check([0,2,3].includes(k));s.job=challenge(s,k);break
  case 'up':check(Number.isInteger(k)&&k>=0&&k<5);check(s.level[k]<(k===1?99999:35),'최대 레벨이야.');pay(cost(s,k));s.level[k]++;if(!k){s.stock=cap(s);s.regrow=0}msg=ups[k]+' 레벨 상승!';break
+ case 'empire':{
+  check(empireOpen(s),'세계 최고 부자 달성 후 열려.');const E=s.empire,kind=o.kind
+  if(['rank','market','work'].includes(kind)){
+   check(E[kind]<240,'최고 단계에 도달했어.');pay(empireCost(s,kind));E[kind]++;msg=({rank:'제국 등급',market:'은하 판매망',work:'자동화 연구'})[kind]+' Lv.'+E[kind]+' 달성!'
+  }else if(kind==='contract'){
+   check(E.contract<240&&E.earned>=empireGoal(s),'은하 계약 목표를 채워 줘.');E.earned-=empireGoal(s);E.contract++;s.tickets+=100;const p=s.perks??={};p.ultra=(p.ultra||0)+100;p.hyper=(p.hyper||0)+100;msg='은하 계약 '+E.contract+'단계 완료! 일반·울트라·하이퍼 각 100장 획득'
+  }else if(Object.hasOwn(empirePacks,kind)){
+   const [amount,price]=empirePacks[kind];pay(price);if(kind==='normal')s.tickets+=amount;else{const p=s.perks??={};p[kind]=(p[kind]||0)+amount}msg=amount+'장 구매 완료!'
+  }else throw Error('상품을 확인해 줘.')
+  E.open=true;break
+ }
  case 'route':check(s.route<10,'최대 레벨이야.');pay(routeCost(s));s.route++;msg='동선 단축 · '+travelSeconds[s.route]+'s';break
  case 'code':{
  const input=clean(o.code).toUpperCase().replace(/\s/g,'')
@@ -1846,7 +1869,7 @@ function run(s,o){
  }
  return {msg,reward}
 }
-function num(n){if(n<10000)return Math.floor(n).toLocaleString('ko-KR');let i=Math.min(7,Math.floor(Math.log10(n)/4));return +(n/10000**i).toFixed(2)+['','만','억','조','경','해','자','양'][i]}
+function num(n){if(n>=1e32&&Number.isFinite(n))return n.toExponential(2);if(n<10000)return Math.floor(n).toLocaleString('ko-KR');let i=Math.min(7,Math.floor(Math.log10(n)/4));return +(n/10000**i).toFixed(2)+['','만','억','조','경','해','자','양'][i]}
 function panelAction(s,o){
  const n=Number(o.value),now=Date.now()
  function valid(ok){if(!ok)throw Error('입력 범위를 확인해 줘.')}
@@ -1881,7 +1904,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -5080,7 +5103,7 @@ function friendRoom(){
   if(m.t==='adminCommand'){void receiveAdmin(m);return}
   if(m.t==='adminAck'){
    const p=pending.get(m.nonce)
-   if(p&&m.from===p.to&&m.session===p.session){pending.delete(m.nonce);clearTimeout(p.timer);m.ok===true?p.resolve():p.reject(Error('친구가 명령을 적용하지 못했어.'))}
+   if(p&&m.from===p.to&&m.session===p.session){pending.delete(m.nonce);clearTimeout(p.timer);m.ok===true?p.resolve(cleanReceipt(m.receipt)):p.reject(Error('친구가 보상을 저장하지 못했어.'))}
    return
   }
   if(m.t==='assist'){
@@ -5249,13 +5272,9 @@ function friendRoom(){
    if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},await verifyKey,bytes(m.sig),encode(m.body)))return
    if(!active()||code!==b.room||roomSession!==b.target||received.has(nonce))return
    received.add(nonce)
-   let ok=false
-   try{
-    if(b.cmd.op==='notice'){const t=String(b.cmd.text||'').trim();if(!t||t.length>120)throw Error();toast('관리자 공지 · '+t)}
-    else{const next=structuredClone(s);applyAdminCommand(next,b.cmd);s=next;put('save',JSON.stringify(s));paint();toast('관리자가 농장에 변경 사항을 적용했어.')}
-    ok=true
-   }catch{}
-   control({t:'adminAck',from:mine,to:b.from,session:roomSession,nonce,ok})
+   let ok=false,receipt=''
+   try{receipt=applyReceivedAdmin(b.cmd);ok=true}catch{}
+   control({t:'adminAck',from:mine,to:b.from,session:roomSession,nonce,ok,receipt})
   }catch{}
  }
  async function sharedUpgrade(o){
@@ -5299,7 +5318,7 @@ function friendRoom(){
    })
   }))
   const ok=results.filter(r=>r.status==='fulfilled').length
-  if(ok!==targets.length)throw Error('친구 '+ok+'/'+targets.length+'명 적용 완료 · 나머지는 적용을 확인하지 못했어.')
+  if(ok!==targets.length)throw Error('친구 '+ok+'/'+targets.length+'명 저장 확인 · 나머지는 연결 또는 저장 확인 실패.');return results.map(r=>r.value)
  }
  async function action(op,n){
   if(op==='peerNew')return connect()
@@ -5330,7 +5349,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const savePrefix=pages?'kkakdugi-farm:mu2:':'mu2:'
 const get=k=>{try{return localStorage.getItem(savePrefix+k)}catch{}}
 let friendSaveActive=false,personalProgress=null,progressVersion=0
-function put(k,v){try{localStorage.setItem(savePrefix+(k==='save'&&friendSaveActive?'friendSave':k),v)}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.')}}
+function put(k,v){try{localStorage.setItem(savePrefix+(k==='save'&&friendSaveActive?'friendSave':k),v);return true}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.');return false}}
 let s=R.fresh(),token=get('token'),room=new URLSearchParams(location.search).get('room')||get('room')||'',net={},menu='',desired=0,job=null,busy=false,fp=1,sound=get('sound')!=='off',audio,toastId,drawKind=0,rankKind=0,ranks,offlineRaid=null,raf=0,waiting='',myTarget='',timer,sel=0,prev='',rolling=false,tab='draw'
 if(!online)try{s=JSON.parse(get('save'))||s}catch{}
 R.migrate(s)
@@ -5595,14 +5614,9 @@ function adminDirectory(){
    const b=JSON.parse(m.body)
    if(c!==link||!verified||b.type!=='command'||b.hub!==hubSession||b.session!==clientSession||!/^[a-f0-9]{24}$/.test(b.nonce)||seen.has(b.nonce)||seen.size>=10000||!roomAdminOps.has(b.cmd?.op))return
    seen.add(b.nonce)
-   let ok=false
-   try{
-    const next=structuredClone(s)
-    applyAdminCommand(next,b.cmd)
-    if(b.cmd.op!=='notice'){s=next;put('save',JSON.stringify(s));paint();toast('관리자가 농장에 변경 사항을 적용했어.')}
-    ok=true
-   }catch{}
-   send(c,{t:'ack',nonce:b.nonce,ok});clientProfile()
+   let ok=false,receipt=''
+   try{receipt=applyReceivedAdmin(b.cmd);ok=true}catch{}
+   send(c,{t:'ack',nonce:b.nonce,ok,receipt});clientProfile()
   }catch{}
  }
  function accept(c){
@@ -5629,7 +5643,7 @@ function adminDirectory(){
       }else if(m.t==='ack'){
        const w=waiting.get(m.nonce)
        if(w?.entry!==entry)return
-       waiting.delete(m.nonce);clearTimeout(w.timer);m.ok===true?w.resolve():w.reject(Error('플레이어가 명령을 적용하지 못했어.'))
+       waiting.delete(m.nonce);clearTimeout(w.timer);m.ok===true?w.resolve(cleanReceipt(m.receipt)):w.reject(Error('플레이어가 보상을 저장하지 못했어.'))
       }
      }
     }catch{}
@@ -5685,7 +5699,7 @@ function adminDirectory(){
    })
   }))
   const ok=results.filter(v=>v.status==='fulfilled').length
-  if(ok!==ids.length)throw Error('접속자 '+ok+'/'+ids.length+'명 적용 완료 · 나머지는 응답을 확인하지 못했어.')
+  if(ok!==ids.length)throw Error('접속자 '+ok+'/'+ids.length+'명 저장 확인 · 나머지는 연결 또는 저장 확인 실패.');return results.map(r=>r.value)
  }
  setInterval(tick,3000);window.addEventListener('pagehide',stop)
  return {list,remote,tick,stop,get ready(){return role==='owner'&&!!peer?.open}}
@@ -5712,8 +5726,23 @@ function applyAdminCommand(s,o){
    default:throw Error('서버에서만 사용할 수 있어.')
   }
 }
+function cleanReceipt(v){return typeof v==='string'&&v.length<=160?v:'저장 응답 확인 (이전 버전이면 새로고침)'}
+function rewardDescription(o){
+ const title=({tickets:'일반 뽑기권',coins:'판매금',raw:'생무',cut:'썬 무',mix:'깍두기',grantPass:o.key==='hyper'?'하이퍼 뽑기권':'울트라 뽑기권'})[o.op]
+ if(!title)return ''
+ return title+' '+num(Number(o.value))+(o.op==='coins'?'원':o.op==='tickets'||o.op==='grantPass'?'장':'개')
+}
+function applyReceivedAdmin(o){
+ const next=structuredClone(s);applyAdminCommand(next,o)
+ if(o.op==='notice')return '공지 수신 완료'
+ if(!put('save',JSON.stringify(next)))throw Error('저장 실패')
+ s=next
+ const receipt=(friendSaveActive?'친구 방':'개인 농장')+' · '+(rewardDescription(o)||'변경 사항')+' 저장 완료'
+ try{paint();toast(receipt)}catch{}
+ return receipt
+}
 function soloAdminUsers(){
- const world=directory?.list()||[],sessions=new Set(world.map(v=>v.roomSession).filter(Boolean)),nearby=(coop?.adminUsers()||[]).filter(v=>!sessions.has(v.roomSession))
+ const nearby=coop?.adminUsers()||[],sessions=new Set(nearby.map(v=>v.roomSession).filter(Boolean)),world=(directory?.list()||[]).filter(v=>!sessions.has(v.roomSession))
  return [{...R.labProfile(s),id:'solo',name:s.name,level:s.level,route:s.route,speed:s.speed,until:s.until,luck:s.luck,sameRoom:true,admin:true},...nearby,...world]
 }
 async function soloRequest(o){
@@ -5728,18 +5757,20 @@ async function soloRequest(o){
   const self=o.id==='solo'||o.id==='room'||o.id==='all'
   const remote=targets.filter(p=>p.id!=='solo'&&(o.id==='all'||o.id==='room'&&p.sameRoom||p.id===o.id)).map(p=>p.id)
   if(!self&&!remote.length)throw Error('플레이어가 접속을 종료했어.')
+  let receipts=[]
   if(remote.length){
    if(!roomAdminOps.has(o.op))throw Error('다른 플레이어에게 사용할 수 없는 명령이야.')
    const nearby=remote.filter(id=>id.startsWith('peer-')),world=remote.filter(id=>id.startsWith('global-'))
    const tasks=[...(nearby.length?[coop.adminRemote(o,nearby)]:[]),...(world.length?[directory.remote(o,world)]:[])]
    const results=await Promise.allSettled(tasks),failed=results.find(v=>v.status==='rejected')
    if(failed)throw failed.reason
+   receipts=results.flatMap(r=>r.value||[])
   }
   if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
   const before=structuredClone(s)
   if(self){if(o.op==='undo'){if(!soloUndo)throw Error('취소할 명령이 없어.');R.revert(s,soloUndo);soloUndo=null}else applyAdminCommand(s,o)}
   if(self&&o.op!=='undo')soloUndo=R.changes(before,s)
-  result={s}
+  result={s,msg:remote.length?'친구 '+remote.length+'명 응답 확인 · '+[...new Set(receipts)].join(' / '):undefined}
  }
  if(!result)result=coop?.active()&&(o.type==='route'||o.type==='up'&&o.k===0)?await coop.sharedUpgrade(o):o.type==='sync'?{s}:local(o)
  return {...result,party:coop?.people,raid:coop?.active()?coop.raid:offlineRaid,admin:soloAdmin,canUndo:!!soloUndo,id:'solo',bans:[],users:soloAdmin?soloAdminUsers():[]}
@@ -5896,13 +5927,13 @@ function btn(label,id,style=''){return '<button class="'+style+'" data-do="'+id+
 function row(title,desc,action=''){return '<div class="row"><div>'+title+'<small>'+desc+'</small></div>'+action+'</div>'}
 const big=n=>'<i class="bigicon">'+icon(n)+'</i>'
 function openPanel(id,title,html){
- const keepScroll=menu===id&&(id==='up'||id==='forge')
+ const keepScroll=menu===id&&(id==='up'||id==='forge'||id==='empire')
  const panelScroll=keepScroll?$('#main').scrollTop:0
  farm.unlock?.()
  $('#close').hidden=id==='blocked'||(id==='name'&&!s.name)
  $('#panel').dataset.screen=id;$('#panel').classList.toggle('adminPanel',id==='admin');$('#main').oninput=null
  menu=id;$('#cover').hidden=false;$('#mtitle').textContent=title
- const emblem=({up:'up',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
+ const emblem=({up:'up',empire:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
  if(emblem){const badge=document.createElement('i');badge.innerHTML=icon(emblem);$('#mtitle').prepend(badge)}
  $('#main').innerHTML=html+'<div id="msg" role="status"></div>'
  if(id!=='admin')Locale.translate($('#panel'))
@@ -5916,7 +5947,7 @@ function closePanel(){
  if(invite)show('party')
 }
 $('#close').onclick=closePanel;$('#cover').onclick=e=>{if(e.target===$('#cover'))closePanel()}
-function ending(t){openPanel('ending',t,big('coin')+'<div class="center"><h2>'+esc(s.name)+'의 깍두기 이야기</h2><p>'+(t.includes('π')?'마지막 무를 가르자 그 안에 또 하나의 우주가 열렸다.':num(s.total)+'개를 팔아 '+t+'가 됐어!')+'</p></div>'+btn('엔딩 보기','finish','full gold')+btn('이어하기','close','full ok'))}
+function ending(t){openPanel('ending',t,big('coin')+'<div class="center"><h2>'+esc(s.name)+'의 깍두기 이야기</h2><p>'+(t.includes('π')?'마지막 무를 가르자 그 안에 또 하나의 우주가 열렸다.':num(s.total)+'개를 팔아 '+t+'가 됐어!')+'</p></div>' +btn('엔딩 보기','finish','full gold')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('이어하기','close','full ok'))}
 function codeProgress(){
  const ids=Object.values(R.codes),used=ids.filter(id=>s.claimed.includes(id)).length
  return '<div class="rewardTotal">사용한 코드 <b>'+used+' / '+ids.length+'</b></div><div class="rewardSteps" aria-hidden="true">'+ids.map(id=>'<i class="'+(s.claimed.includes(id)?'used':'')+'"></i>').join('')+'</div>'
@@ -6016,6 +6047,12 @@ function refreshDrawTickets(){
  if(el.dataset.stamp===stamp)return
  el.dataset.stamp=stamp;el.innerHTML=drawTicketsHTML();Locale.translate(el)
 }
+function empireScreen(){
+ if(!R.empireOpen(s)){toast('세계 최고 부자 달성 후 열려.');return}
+ const E=s.empire,goal=R.empireGoal(s),pct=Math.min(100,E.earned/goal*100)
+ const improve=(key,label,desc)=>row(label+' · Lv.'+E[key],desc,E[key]>=240?'최대':btn(num(R.empireCost(s,key))+'원','empireBuy:'+key,'gold'))
+ openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
+}
 function show(id){
  if(coop?.connecting()&&id!=='party')return
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
@@ -6040,9 +6077,10 @@ function show(id){
   break
  }
 
+ case 'empire':empireScreen();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div>'+(coop?.active()?'<p>멀티플레이 · 무밭 확장과 동선 단축만 공유 (비용은 구매한 사람만 부담)</p>':'')+'<p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
-max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold')));break
+max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i class="upgradeArt">'+icon('field')+'</i>'+tr('동선 단축')+' <b class="levelTag">'+s.route+'/10</b>',tr('무밭')+' → '+tr('무더미')+' · '+R.travelSeconds[s.route]+'s'+(s.route<10?'<strong class="nextLevel">→ '+R.travelSeconds[s.route+1]+'s</strong>':''),s.route===10?'최대':btn(num(R.routeCost(s))+'원','route','gold'))+(R.empireOpen(s)?btn('우주 농장 제국 · 엔딩 이후 투자','empire','full blue'):'<p>세계 최고 부자 달성 후 우주 농장 제국 해금</p>'));break
  case 'draw':case 'bag':{
  tab=id;let j=s.equip[drawKind]
  let html='<div class="tabs">'+R.tools.map((v,i)=>btn(v,'kind:'+i,i===drawKind?'sel':'')).join('')+'</div>'
@@ -6062,7 +6100,7 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
   return '<div class="'+(seen?'found':'')+'" style="--swatch:linear-gradient(130deg,#fff,'+colors.join(',')+')"><i>'+icon('mu')+'</i>'+(seen?name:'미발견 '+(i+1))+'</div>'
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
- case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+btn('닉네임 변경','name','full'));break}
+ case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('닉네임 변경','name','full'));break}
  case 'language':openPanel(id,'언어',Locale.languageChoices()+btn('설정','settings','full'));break
  case 'settings':openPanel(id,'설정과 저장',Locale.languageEntry()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 색깔 원에 들어가면 작업이 시작돼. 무 뽑기와 썰기는 연타하고 무치기는 박자를 맞춰. 무 내려놓기와 판매는 자동이야. 원을 벗어나면 작업이 취소돼. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 원하는 작업 구역에 다시 들어갈 수 있어. 같은 자리에서는 다시 하기를 눌러. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
@@ -6193,7 +6231,7 @@ function adminBenefits(){
  html+=note('농장 테마 · 지역과 재배 작물은 유지돼요.')
  for(const ids of [[0,1,2,3],[4,5,6]])html+=line(...ids.map(i=>ab(['기본','오로라','67','HUSS','GOLD','VIP','VVIP'][i],'theme:'+i,(p.theme||0)===i?'purple':'blue')))
  html+=note('전용 뽑기권 · 아래에서 종류를 고른 후 한 장씩 사용해요.')
- html+=line(ab('울트라 +10장','benefit:ultra','purple'),ab('하이퍼 +10장','benefit:hyper','gold'))
+ html+=note('울트라·하이퍼 지급은 위의 대상 지급 버튼을 사용해요.')
  if(!p.starter)html+=ab('스타터 · 해바라기 집게 + 5,000원 + 30장 (1회)','benefit:starter','green')
  html+=segments(R.tools,'passKind',drawKind)
  for(const [key,title] of [['vipDraw','VIP 5배'],['ultra','울트라 67배'],['hyper','하이퍼 100배'],['pack','스타터 1배']]){
@@ -6272,7 +6310,7 @@ function adminScreen(reset=false){
    else html+=note('이용 제한 목록')+(net.bans.map(v=>ab(esc(v.name||'농부')+'　·　'+(v.banned===Number.MAX_SAFE_INTEGER?'영구':Math.max(1,Math.ceil((v.banned-Date.now())/60000))+'분 남음')+'　·　해제','unban:'+v.id)).join('')||note('이용 제한 중인 플레이어가 없어요.'))
   }else html+=note('다른 플레이어에게 보내는 공지와 이용 제한은 멀티 서버에서 사용할 수 있어요.')
  }else if(t===3){
-  html+=note('무료 뽑기권 지급')
+  html+=note('지급 대상: '+(A.scope===2?'모든 접속자':A.scope===1?'현재 친구 방':esc(p?.name||'대상 없음'))+' · 현재 플레이 중인 농장에 저장돼요.')+note('무료 뽑기권 지급')
   html+=line(...[5,10,50].map(n=>ab(n+'장 지급','gift:'+n,'green')))
   html+=note('선택한 대상에게 전용 뽑기권 지급 · 장비 뽑기에서 사용')+line(ab('울트라 10장 지급','grantPass:ultra','purple'),ab('하이퍼 10장 지급','grantPass:hyper','gold'))
   html+=ab('보상 코드 입력 · 내 계정','redeem','purple')+adminBenefits()
@@ -6498,12 +6536,12 @@ async function adminClick(key){
  }
  A.pending=true
  try{
-  await send(req)
+  const result=await send(req)
   if(menu!=='admin')return
   if(cmd==='notice')A.text=''
   if(cmd==='setLevel'||cmd==='undo')A.levelDraft=null
   if(cmd==='flight'){closePanel();return}
-  draw();msg(cmd==='undo'?'마지막 명령을 취소했어.':cmd==='reload'?'목록을 새로고침했어.':'적용 완료')
+  draw();msg(result.msg|| (cmd==='undo'?'마지막 명령을 취소했어.':cmd==='reload'?'목록을 새로고침했어.':'적용 완료'))
  }finally{A.pending=false}
 }
 
@@ -6645,6 +6683,7 @@ async function action(id){
  case 'join':case 'home':{let r=op==='home'?net.home:$('#room').value.trim();if(!R.validRoom(r))throw Error('방 코드를 확인해 줘.');await send({type:'sync',room:r});partyScreen();break}
  case 'invite':{let url=location.origin+'/?room='+room;if(['localhost','127.0.0.1'].includes(location.hostname)){prompt('같은 서버로 들어온 친구에게 이 방 코드를 알려 줘.',room);return}try{await navigator.clipboard.writeText(url);msg('초대 링크를 복사했어.')}catch{prompt('초대 링크',url)}break}
  case 'helpUser':await send({type:'help',id:value});msg('친구 농장에 일손을 보냈어!');break
+ case 'empireBuy':{const r=await send({type:'empire',kind:value});if(menu==='empire'){empireScreen();msg(r.msg)}break}
  case 'up':case 'route':{let r=await send({type:op,k});if(menu==='up'){show('up');msg(r.msg)}break}
  case 'cancelReset':rewardScreen();break
  case 'confirmReset':{
