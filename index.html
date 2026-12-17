@@ -855,6 +855,55 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
  #hud #firstStep:not(:empty){font-size:11px;line-height:1.16;text-wrap:balance;word-break:keep-all}
  #hud #lookAt.learning~#status{translate:0 0}
 }
+
+/* Farmer fitting room */
+#panel[data-screen=name]:not(.adminPanel){width:min(680px,97vw)}
+#panel[data-screen=name] #main{padding:16px 20px}
+.fitGrid{display:grid;grid-template-columns:44% minmax(0,1fr);gap:18px;align-items:stretch}
+.fitStage{position:relative;overflow:hidden;border-radius:20px;border:3px solid #302338;background:radial-gradient(ellipse 31% 5% at 50% 92%,#1b634d70 8%,#396e4933 74%,transparent 100%),radial-gradient(ellipse 88% 36% at 50% 111%,#7bcb74 96%,transparent 97%),radial-gradient(ellipse at 55% 68%,#fffec0 0%,#ccf8db 45%,#75cded);box-shadow:inset 0 3px #ffffff87}
+.fitStage canvas{position:absolute;inset:0;margin:auto;width:100%;max-height:100%;object-fit:contain;touch-action:none;cursor:grab}
+.fitStage canvas:active{cursor:grabbing}
+#panel[data-screen=name] .fitStage button{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:44px;padding:0;border:2px solid #393148;border-radius:14px;box-shadow:0 2px #31243c;background:#fffcee;color:#322542;font: bold 33px/32px sans-serif}
+.fitStage button:first-of-type{left:5px}.fitStage button:last-child{right:5px}
+.fitOptions{min-width:0}
+#panel[data-screen=name] #nick{margin:0;width:100%;height:45px;border:2px solid #48324a;border-radius:13px;box-shadow:inset 0 3px #39242611}
+.fitLabel{color:#362641;font-size:17px;margin:12px 0 6px}
+.fitFaces,.fitDyes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#panel[data-screen=name] :is(.fitFaces,.fitDyes) button{position:relative;padding:0;margin:0;min-width:0;border:2px solid #392945;border-radius:14px;box-shadow:0 3px #392945;overflow:hidden;font-size:12px;color:#392945;background:linear-gradient(#fff,#eadfc9);transition:background .12s,transform .12s}
+.fitFaces button{aspect-ratio:1;min-height:46px}
+.fitFaces img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#panel[data-screen=name] .fitDyes button{background:linear-gradient(#ffffff35,#0001),var(--swatch);height:42px;box-shadow:inset 0 3px #fff5,0 3px #392945}
+#panel[data-screen=name] .fitFaces [aria-pressed=true]{background:linear-gradient(#fff498,#ffc747)}
+#panel[data-screen=name] .fitGrid [aria-pressed=true]{outline:3px solid #ffb72d;outline-offset:1px;transform:translateY(-1px)}
+.fitGrid [aria-pressed=true]::after{content:"✓";position:absolute;right:0;bottom:0;padding:2px 4px;border-radius:9px 0 0 0;background:#302338;color:white;font:bold 13px/15px sans-serif}
+#fitNote{text-align:center;font-size:14px;color:#65455b;margin:13px auto 5px;line-height:1.2}
+.fitGrid.noPreview{display:block}.noPreview .fitStage{display:none}
+#panel[data-screen=name] .localePicker{margin:10px 0 0}
+@media(max-width:555px) and (min-height:501px){
+ #panel[data-screen=name] #main{padding:10px 15px}
+ .fitGrid{grid-template-columns:1fr;gap:10px}
+ .fitStage{height:clamp(135px,27dvh,245px)}
+ .fitFaces button{aspect-ratio:1.18}
+ .fitLabel{font-size:15px;margin:8px 0 5px}
+}
+@media(max-height:500px){
+ #panel[data-screen=name] #main{padding:7px 12px}
+ .fitGrid{grid-template-columns:35% minmax(0,1fr);gap:12px}
+ .fitLabel{font-size:14px;margin:5px 0 3px}
+ .fitFaces button{aspect-ratio:auto;height:54px}
+ .fitFaces img{object-fit:contain}
+ #panel[data-screen=name] #nick{height:38px}
+ #fitNote{margin:8px 0 0;font-size:12px}
+}
+
+#hud #profile i img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+#panel[data-screen=name] #msg:empty{display:none}
+@media(max-height:420px){
+ #panel[data-screen=name] #main{padding-top:4px}
+ #panel[data-screen=name] .fitLabel{font-size:13px;margin:3px 0 2px}
+ #panel[data-screen=name] .fitFaces button{height:48px}
+ #panel[data-screen=name] [data-do=name]{min-height:40px;padding:6px;margin:5px 0 0}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1326,9 +1375,7 @@ const GearArt=(()=>{
  }
  let renderer,scene,cam
  const portraits=new Map()
- function portrait(k,id,dark,glove=0,held=false){
-  const key=[k,id,id===21&&dark,held?glove:-1].join('/')
-  if(portraits.has(key))return portraits.get(key)
+ function studio(){
   if(!renderer){
    renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
    renderer.setSize(416,416,false)
@@ -1338,6 +1385,11 @@ const GearArt=(()=>{
    const rim=new T.DirectionalLight(0x9beaff,2.25);rim.position.set(4,1,-2);scene.add(rim)
    const bounce=new T.DirectionalLight(0xffb57a,.55);bounce.position.set(2,-5,3);scene.add(bounce)
   }
+ }
+ function portrait(k,id,dark,glove=0,held=false){
+  const key=[k,id,id===21&&dark,held?glove:-1].join('/')
+  if(portraits.has(key))return portraits.get(key)
+  studio()
   const g=k===2&&typeof farm.glovePreview==='function'?farm.glovePreview(id,2):model(k,id,dark)
   if(held&&typeof farm.glovePreview==='function'){
    const hand=farm.glovePreview(glove,k,id)
@@ -1438,9 +1490,9 @@ const GearArt=(()=>{
   })
   tool.add(reverse)
  }
- function companion(parent,index){
+ function companion(parent,index,outfit=index){
   const root=local(parent),body=local(root),head=local(body,0,1.904,0),tail=local(body,.219,1.477,-.209)
-  const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][index%4]
+  const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][outfit%4]
   const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[],hands=[]
   function part(p,geo,c,x,y,z,w,h,d,rz=0){
    const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}))
@@ -1788,9 +1840,52 @@ const GearArt=(()=>{
     .068+.201*rest,-.26*block,-.06+.09*swing)
   }
   pose(0,0,0)
-  return {root,equip,pose,style:index}
+  return {root,equip,pose,style:index,outfit}
  }
- return {companion,showcase,model,palette,family,portrait,dispose,rounded,finish}
+ // Draw only on selection or drag. Share the gear renderer on mobile.
+ function fittingRoom(canvas){
+  studio()
+  const ctx=canvas.getContext('2d'),holder=new T.Group()
+  let hero=null,angle=-.23
+  function draw(){
+   hero.root.rotation.y=angle
+   holder.rotation.x=.065;holder.position.y=-1.29
+   scene.add(holder);cam.zoom=.719;cam.updateProjectionMatrix()
+   try{
+    renderer.render(scene,cam)
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.drawImage(renderer.domElement,0,0,canvas.width,canvas.height)
+   }finally{scene.remove(holder)}
+  }
+  function select(face,outfit){
+   if(hero){dispose(hero.root);holder.clear()}
+   hero=companion(holder,face,outfit)
+   hero.pose(612,0,0,false,0,0,null,{turn:.06,pitch:0})
+   draw()
+  }
+  function thumb(face,outfit=face){
+   const key='farmer/'+face+'/'+outfit
+   if(!portraits.has(key)){
+    const saveAngle=angle;angle=-.16
+    select(face,outfit);angle=saveAngle
+    const image=document.createElement('canvas')
+    image.width=image.height=156
+    image.getContext('2d').drawImage(canvas,94,6,228,228,0,0,156,156)
+    portraits.set(key,image.toDataURL())
+   }
+   return portraits.get(key)
+  }
+  return {select,thumb,rotate(x){angle+=x;draw()},dispose(){if(hero)dispose(hero.root);holder.clear();hero=null}}
+ }
+ function farmerIcon(code){
+  const face=code%4,outfit=code>>2,key='farmer/'+face+'/'+outfit
+  if(portraits.has(key))return portraits.get(key)
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=416
+  const room=fittingRoom(canvas)
+  try{return room.thumb(face,outfit)}finally{room.dispose()}
+ }
+ return {farmerIcon,fittingRoom,companion,showcase,model,palette,family,portrait,dispose,rounded,finish}
 })()
 
 
@@ -2165,7 +2260,10 @@ function validProgress(a){
   Number.isInteger(a.region)&&!!regions[a.region]&&(a.hybrid===-1||!!hybrids[a.hybrid])&&
   (a.perks==null||typeof a.perks==='object'&&!Array.isArray(a.perks))
 }
+// Packed appearance: face + 4 * outfit. -1 means no selection yet.
+function appearance(v){return Number.isInteger(v)&&v>=0&&v<16?v:-1}
 function migrate(s){
+ s.appearance=appearance(s.appearance)
  if(s.belt===true)s.coins+=420
  delete s.belt
  if(!Number.isInteger(s.route)||s.route<0||s.route>10)s.route=0
@@ -2435,7 +2533,14 @@ function run(s,o){
  const check=(a,m='잘못된 요청이야.')=>{if(!a)throw Error(m)}
  const give=(i,j)=>{if(!s.bag[i].includes(j))s.bag[i].push(j);if(strength(s,i,j)>power(s,i))s.equip[i]=j}
  const pay=c=>{check(s.coins>=c,'판매금이 부족해! 깍두기를 더 팔아 보자.');s.coins-=c}
- if(o.type==='name'){s.name=nickname(o.name);return {}}
+ if(o.type==='name'){
+  const name=nickname(o.name)
+  if(o.appearance!==undefined){
+   check(appearance(o.appearance)>=0,'캐릭터를 골라 줘.')
+   s.appearance=o.appearance
+  }
+  s.name=name;return {}
+ }
  check(s.name,'닉네임부터 정해 줘.')
  switch(o.type){
  case 'sync':break
@@ -2590,7 +2695,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {appearance,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -5512,7 +5617,7 @@ function peerFrame(a,time,dt){
 function friends(list,id){
  let others=list.filter(p=>p.id!==id)
  actors=others.map((p,i)=>p.pos||[[-2.6,3.2,5.3][i],0,[4.8,4.53,4.4][i]])
- const key=JSON.stringify(others.map(p=>[p.id,p.name,p.seat]))
+ const key=JSON.stringify(others.map(p=>[p.id,p.name,p.appearance]))
  if(key!==friendKey){
   friendKey=key
   for(const a of partyGroup.children){
@@ -5530,8 +5635,8 @@ function friends(list,id){
    q.userData.id=p.id
    q.userData.job=p.job
    q.userData.labelTask=-1
-   const slot=p.seat??p.id
-   const tint=['#6cffe0','#a5d8ff','#ffb682','#eabaff'][Number.isInteger(slot)?slot:i]||'#ffeb42'
+   const style=Math.max(0,Rules.appearance(p.appearance)),slot=style>>2
+   const tint=['#6cffe0','#a5d8ff','#ffb682','#eabaff'][slot]||'#ffeb42'
    q.userData.paint=board(q,0,2.855,0,2.78,.736,(b,w,h)=>{
     b.clearRect(0,0,w,h)
     const k=q.userData.labelTask,nick=Array.from(p.name).slice(0,15).join('')
@@ -5548,8 +5653,7 @@ function friends(list,id){
      lettering(b,text,w/2,211,Math.min(92,970/Math.max(1,text.length)),tint,'#242032')
     }
    })
-   const seat=p.seat??p.id
-   q.userData.hero=GearArt.companion(q,Number.isInteger(seat)&&seat>=0&&seat<4?seat:i)
+   q.userData.hero=GearArt.companion(q,style%4,slot)
    q.userData.gaze={turn:0,pitch:0,forward:1,side:0}
    q.userData.pace=0
    q.userData.hero.root.rotation.y=p.facing?.[0]??0
@@ -6554,8 +6658,8 @@ function makeRaidArena(kind,loadout,dark){
  const allies=[]
  function companion(i){
   const p=group(world)
-  p.userData.hero=GearArt.companion(p,i)
-  ring(p,[0x8bffe1,0xa5ccff,0xffba68,0xd3a5ff][i],.06,.6,.044)
+  p.userData.hero=GearArt.companion(p,i%4,i>>2)
+  ring(p,[0x8bffe1,0xa5ccff,0xffba68,0xd3a5ff][i>>2],.06,.6,.044)
   return p
  }
  const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
@@ -6592,8 +6696,7 @@ function makeRaidArena(kind,loadout,dark){
    let ally=0
    for(const p of net.party||[]){
     if(!p.place||p.id===(coop?.active()?coop.mine:net.id)||ally>=3)continue
-    const slot=p.seat??p.id
-    const style=Number.isInteger(slot)&&slot>=0&&slot<4?slot:ally
+    const style=Math.max(0,Rules.appearance(p.appearance))
     if(allies[ally]&&allies[ally].userData.style!==style){
      const old=allies[ally]
      GearArt.dispose(old.userData.hero.root);world.remove(old);allies[ally]=null
@@ -6762,7 +6865,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),appearance:s.appearance,facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6788,7 +6891,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,facing:R.facing(p.facing),action:R.workPose(p.action),working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,appearance:R.appearance(p.appearance),facing:R.facing(p.facing),action:R.workPose(p.action),working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -7160,7 +7263,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const savePrefix=pages?'kkakdugi-farm:mu2:':'mu2:'
 const get=k=>{try{return localStorage.getItem(savePrefix+k)}catch{}}
 let friendSaveActive=false,personalProgress=null,progressVersion=0
-function put(k,v){try{const key=k==='save'&&friendSaveActive?'friendSave':k;if(blockedSlots.has(key))throw Error();localStorage.setItem(savePrefix+key,v);return true}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.');return false}}
+function put(k,v,personal=false){try{const key=k==='save'&&friendSaveActive&&!personal?'friendSave':k;if(blockedSlots.has(key))throw Error();localStorage.setItem(savePrefix+key,v);return true}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.');return false}}
 let s=R.fresh(),token=get('token'),room=new URLSearchParams(location.search).get('room')||get('room')||'',net={},menu='',desired=0,job=null,busy=false,fp=1,sound=get('sound')!=='off',audio,toastId,drawKind=0,rankKind=0,ranks,offlineRaid=null,raf=0,waiting='',myTarget='',timer,sel=0,prev='',rolling=false,tab='draw'
 // Preserve unreadable saves before starting a fresh slot. Never overwrite
 // the only copy if local storage is full.
@@ -7191,7 +7294,7 @@ function switchProgress(friend){
   personalProgress=s
   const next=loadSlot('friendSave')
   s=next||R.fresh(personalProgress.name)
-  s.name=personalProgress.name
+  s.name=personalProgress.name;s.appearance=personalProgress.appearance
  }else{
   s=personalProgress||R.fresh(s.name);personalProgress=null
  }
@@ -7301,6 +7404,15 @@ function paint(){
  R.tick(s,gameTime())
  updateWorld()
 
+ const faceIcon=$('#profile i'),lookCode=R.appearance(s.appearance)
+ if(faceIcon&&faceIcon.dataset.look!==String(lookCode)){
+  faceIcon.dataset.look=String(lookCode)
+  try{
+   if(lookCode>=0){
+    const image=new Image();image.alt='';image.src=GearArt.farmerIcon(lookCode);faceIcon.replaceChildren(image)
+   }else faceIcon.innerHTML=icon('mu')
+  }catch{faceIcon.innerHTML=icon('mu')}
+ }
  $('#rank').textContent=s.name||tr('새싹 농부');$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  '+tr(friendSaveActive?'친구 방':'농부')
  $('#xp').style.width=(s.total%60/60*100)+'%'
  $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets+specialPasses.reduce((sum,[k])=>sum+passCount(k),0));refreshDrawTickets();$('#sound').innerHTML=icon(sound?'sound':'mute')
@@ -7763,11 +7875,12 @@ function btn(label,id,style=''){return '<button class="'+style+'" data-do="'+id+
 function row(title,desc,action=''){return '<div class="row"><div>'+title+'<small>'+desc+'</small></div>'+action+'</div>'}
 const big=n=>'<i class="bigicon">'+icon(n)+'</i>'
 function openPanel(id,title,html){
+ if(menu==='name')releaseFitting()
  if(menu==='boss'&&id!=='boss'){leaveArena();clearInterval(timer)}
  const keepScroll=menu===id&&(id==='up'||id==='forge'||id==='empire')
  const panelScroll=keepScroll?$('#main').scrollTop:0
  farm.unlock?.()
- $('#close').hidden=id==='blocked'||(id==='name'&&!s.name)
+ $('#close').hidden=id==='blocked'||(id==='name'&&(!s.name||R.appearance(s.appearance)<0))
  $('#panel').dataset.screen=id;$('#panel').classList.toggle('adminPanel',id==='admin');$('#main').oninput=null
  menu=id;$('#cover').hidden=false;$('#mtitle').textContent=title
  const emblem=({up:'up',empire:'cup',rebirth:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
@@ -7778,7 +7891,8 @@ function openPanel(id,title,html){
 }
 function closePanel(){
  if(coop?.connecting())return
- if(menu==='blocked'||(menu==='name'&&!s.name))return
+ if(menu==='blocked'||(menu==='name'&&(!s.name||R.appearance(s.appearance)<0)))return
+ if(menu==='name')releaseFitting()
  if(menu==='boss')leaveArena()
  const invite=menu==='name'&&waiting==='party'
  menu='';$('#cover').hidden=true;waiting='';clearInterval(timer);paint()
@@ -7895,6 +8009,56 @@ function empireScreen(){
  const improve=(key,label,desc)=>row(label+' · Lv.'+E[key],desc,E[key]>=240?'최대':btn(num(R.empireCost(s,key))+'원','empireBuy:'+key,'gold'))
  openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
 }
+let fitting=null,draftFace=-1,draftColor=-1,editingFarmer=false
+function releaseFitting(){
+ fitting?.dispose();fitting=null
+}
+function farmerScreen(){
+ const ko=!Locale.intl
+ if(menu!=='name'){
+  editingFarmer=menu==='goal'
+  const saved=R.appearance(s.appearance)
+  draftFace=saved<0?-1:saved%4;draftColor=saved<0?-1:saved>>2
+ }
+ const faces=ko?['삿갓','작업모','두건','니트 모자']:['Straw hat','Cap','Bandana','Beanie']
+ const colors=ko?['청록','파랑','빨강','보라']:['Teal','Blue','Red','Purple']
+ const swatches=['#0ca990','#4969cc','#e04c4d','#9956ce']
+ const heading=ko?'내 농부 꾸미기':'Customize your farmer'
+ const cards=faces.map((name,i)=>'<button type="button" data-face="'+i+'" aria-label="'+name+'" title="'+name+'"><span>'+name+'</span></button>').join('')
+ const dyes=colors.map((name,i)=>'<button type="button" data-dye="'+i+'" title="'+name+'" aria-label="'+name+'" style="--swatch:'+swatches[i]+'"></button>').join('')
+ const preview='<div class="fitStage"><canvas width="416" height="416" aria-label="'+heading+'"></canvas><button type="button" data-turn="-1" aria-label="↶">‹</button><button type="button" data-turn="1" aria-label="↷">›</button></div>'
+ const field='<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" value="'+esc(s.name)+'">'
+ const options='<div class="fitOptions">'+field+'<div class="fitLabel">'+(ko?'캐릭터 선택':'Character')+'</div><div class="fitFaces">'+cards+'</div><div class="fitLabel">'+(ko?'옷 색상':'Outfit color')+'</div><div class="fitDyes">'+dyes+'</div></div>'
+ openPanel('name',heading,'<div class="fitGrid">'+preview+options+'</div><div id="fitNote" role="status"></div>'+btn(editingFarmer?'저장':'농장 시작하기','name','full ok')+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
+ const grid=$('.fitGrid'),canvas=grid.querySelector('canvas')
+ function update(){
+  const face=Math.max(0,draftFace),color=draftColor<0?face:draftColor
+  for(const b of grid.querySelectorAll('[data-face]'))b.setAttribute('aria-pressed',+b.dataset.face===draftFace)
+  for(const b of grid.querySelectorAll('[data-dye]'))b.setAttribute('aria-pressed',+b.dataset.dye===color)
+  $('#fitNote').textContent=draftFace<0?(ko?'원하는 농부를 골라 줘.':'Choose your farmer.'):(ko?'한글·영문·숫자만 가능해. 욕설과 선정적인 이름은 쓸 수 없어.':'Use Korean or Latin letters and numbers. Keep it friendly.')
+  fitting?.select(face,color)
+ }
+ grid.onclick=e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  if(b.hasAttribute('data-turn'))return fitting?.rotate(+b.dataset.turn*Math.PI/3)
+  $('#msg').textContent=''
+  if(b.hasAttribute('data-face'))draftFace=+b.dataset.face
+  if(b.hasAttribute('data-dye'))draftColor=+b.dataset.dye
+  update()
+ }
+ let drag=null
+ canvas.onpointerdown=e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId)}
+ canvas.onpointermove=e=>{if(drag!==null){fitting?.rotate((e.clientX-drag)*.022);drag=e.clientX}}
+ canvas.onlostpointercapture=()=>{drag=null}
+ try{
+  fitting=GearArt.fittingRoom(canvas)
+  for(const b of grid.querySelectorAll('[data-face]')){
+   const img=new Image();img.alt='';img.draggable=false;img.src=fitting.thumb(+b.dataset.face);b.replaceChildren(img)
+  }
+ }catch(err){releaseFitting();grid.classList.add('noPreview')}
+ update()
+}
 function show(id){
  if(coop?.connecting()&&id!=='party')return
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
@@ -7907,15 +8071,15 @@ function show(id){
   openPanel(id,'더보기','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
   break}
  case 'name':{
-  openPanel(id,'농부 이름 정하기','<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" value="'+esc(s.name)+'">'+btn('농장 시작하기','name','full ok')+'<p>농장에서 쓸 닉네임을 정해 줘. 한글, 영문, 숫자를 길이 제한 없이 쓸 수 있어. 욕설과 선정적인 표현은 사용할 수 없어.</p>'+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
+  farmerScreen()
   const nick=$('#nick')
+  nick.oninput=()=>{$('#msg').textContent=''}
   nick.onkeydown=e=>{
    if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.repeat){
     e.preventDefault();$('#main [data-do="name"]').click()
    }
   }
-  nick.focus({preventScroll:true})
-  if(nick.value)nick.select()
+  if(!touchDevice){nick.focus({preventScroll:true});if(nick.value)nick.select()}
   break
  }
 
@@ -7943,7 +8107,7 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
   return '<div class="'+(seen?'found':'')+'" style="--swatch:linear-gradient(130deg,#fff,'+colors.join(',')+')"><i>'+icon('mu')+'</i>'+(seen?name:'미발견 '+(i+1))+'</div>'
  }).join('')+'</div>'+R.prizes.map(([count,tickets])=>row(count+'종 발견','무료 뽑기권 '+tickets+'장',s.claimed.includes('BOOK'+count)?'수령 완료':n>=count?btn('받기','collect:'+count,'gold'):n+' / '+count)).join('')+btn('내 농장','goal','full'))
  break}
- case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('환생 · '+s.rebirth+'회','rebirth','full gold')+btn('닉네임 변경','name','full'));break}
+ case 'goal':{let target=s.won?1e18:1e15;openPanel(id,'나의 농장',big('mu')+'<h2 class="center" translate="no">'+esc(s.name)+'</h2>'+row(s.won?'우주 최고 부자':'육론 마스크를 넘어 세계 1위로!',num(s.coins)+' / '+num(target)+'원')+row('판매한 깍두기',num(s.total)+'개')+row('돌연변이 무 도감',s.mutations.length+' / 15 발견',btn('도감 · 보상','book','gold'))+row('보스 승리',s.wins+'회')+(s.won?btn('세계 엔딩','worldEnd','full'):'')+(s.space?btn('우주 엔딩','spaceEnd','full'):'')+(s.pi?btn('π 엔딩','piEnd','full'):'')+(R.empireOpen(s)?btn('우주 농장 제국','empire','full blue'):'')+btn('환생 · '+s.rebirth+'회','rebirth','full gold')+btn(Locale.intl?'Edit farmer': '닉네임 · 캐릭터 변경','name','full'));break}
  case 'language':openPanel(id,'언어',Locale.languageChoices()+btn('설정','settings','full'));break
  case 'settings':openPanel(id,'설정과 저장',Locale.languageEntry()+(touchDevice?btn('터치 시점 감도  ·  '+Math.round(touchGain()*100)+'%','gain','full blue'):'')+(pages?btn('관리자 기기 등록','pairPages','full blue')+btn('기기 등록 해제','unpairPages','full'):'')+'<p>WASD로 이동하고 Shift로 달려. 드래그나 방향키로 둘러봐. 왼쪽 Alt 또는 F로 마우스를 고정하고 Esc로 풀 수 있어. R을 누른 뒤 W로 전진하면 작업대를 돌아가는 길을 안내해. 직접 시점을 돌리면 안내가 끝나. 휴대폰에서는 왼쪽 아래를 밀어 이동하고 끝까지 밀면 달려. 오른쪽을 드래그하면 시점이 돌아가. 색깔 원에 들어가면 작업이 시작돼. 무 뽑기와 썰기는 연타하고 무치기는 박자를 맞춰. 무 내려놓기와 판매는 자동이야. 원을 벗어나면 작업이 취소돼. 카메라 버튼은 지도와 1인칭을 전환해. 비행 중에는 E / Q로 높이를 조절해.</p>'+row(online?'서버 자동 저장':'이 브라우저에 자동 저장',online?'다른 기기에서 이어 하려면 복구 키를 보관해 줘.':'브라우저 데이터를 지우기 전에 파일로 저장해 줘.',btn('저장','backup','ok'))+btn(online?'복구 키로 이어하기':'파일 불러오기','restore','full')+btn('그래픽 품질  ·  '+(get('low')==='1'?'절전':'높음'),'quality','full')+btn('도움말','help','full blue')+(online||net.admin?btn(net.admin?'관리자 패널':'관리자 인증',net.admin?'admin':'auth','full'):'')+btn('친구와 플레이','party','full'));break
  case 'help':openPanel(id,'깍두기 만드는 순서',R.jobs.map((v,i)=>row((i+1)+'  '+v,['연타로 게이지를 채워. 멈추면 게이지가 줄어들어.','수확한 무를 도마로 가져가.','버튼을 빠르게 여러 번 눌러.','흰 선이 초록색 구간에 올 때마다 한 번씩 눌러.','줄을 선 손님에게 깍두기를 팔아.'][i])).join('')+'<p>판매 전에도 원하는 작업 구역에 다시 들어갈 수 있어. 같은 자리에서는 다시 하기를 눌러. 손과 칼, 장갑 장비를 바꾸면 각 작업이 쉬워져. 검과 방패는 보스 전용이야.</p>');break
@@ -8769,7 +8933,17 @@ async function action(id){
  }
  case 'collect':{const r=await send({type:'collect',k});show('book');msg(r.msg);break}
  case 'close':closePanel();break
- case 'name':{let after=waiting;await send({type:'name',name:$('#nick').value});window.hasName=true;waiting='';closePanel();if(after&&after!=='play')show(after);else toast(s.name+' 농부님, 반가워!');break}
+ case 'name':{
+  if(menu!=='name'||!$('#nick'))return show('name')
+  if(draftFace<0){$('.fitFaces button').focus();return msg(Locale.intl?'Choose your farmer.':'캐릭터를 먼저 골라 줘.')}
+  let after=waiting
+  const appearance=draftFace+4*(draftColor<0?draftFace:draftColor)
+  await send({type:'name',name:$('#nick').value,appearance})
+  if(friendSaveActive&&personalProgress){
+   personalProgress.appearance=s.appearance;personalProgress.name=s.name
+   put('save',JSON.stringify(personalProgress),true)
+  }
+  window.hasName=true;waiting='';closePanel();if(after&&after!=='play')show(after);else toast(editingFarmer?tr('저장')+' ✓':s.name+' 농부님, 반가워!');break}
  case 'languagePick':changeLanguage(value,'settings');break
  case 'audio':$('#sound').click();show('quick');break
  case 'gain':{const i=([.75,1,1.25,1.5].indexOf(touchGain())+1)%4;put('lookGain',String(i));farm.sensitivity?.(touchGain());show('settings');break}
