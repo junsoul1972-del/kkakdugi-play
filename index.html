@@ -920,6 +920,23 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
 }
 
 .orbitCard i svg{width:35px;height:35px} @media(max-height:510px) and (min-width:601px){.townPanel #kingdom .townTop{font-size:12px;justify-content:center}.townPanel #kingdom .townStats{order:3}.townPanel #kingdom .townOrder{font-size:12px}.townPanel #kingdom .townInfo{min-height:16px}#panel.townPanel #kingdom button{min-height:32px}.townPanel #kingdom .island{min-height:100%}}
+
+#panel #kingdom .townTop button[data-tool="-2"]{background:#ffce49;white-space:nowrap;padding:6px 10px}
+#panel #kingdom .townTools{display:grid;grid-template-columns:repeat(10,1fr)}
+#panel #kingdom .townTools button{padding:6px 1px;font-size:clamp(13px,1.7vw,16px);max-width:none}
+@media(max-width:750px){
+ #panel #kingdom .townTools{grid-template-columns:repeat(5,1fr)}
+ #kingdom .townTop{flex-wrap:wrap}
+ #kingdom .townStats{width:100%;order:3}
+ #kingdom .island{height:min(96vw,calc(93dvh - 330px));min-height:212px}
+}
+@media(max-height:510px) and (min-width:601px){
+ .townPanel #kingdom{grid-template-columns:1fr min(42vw,330px)}
+ #panel #kingdom .townTools{grid-template-columns:repeat(5,1fr)}
+ #panel #kingdom .townTop button[data-tool="-2"]{padding:4px;font-size:12px}
+ #panel #kingdom .townTools button{font-size:13px}
+ .townPanel #kingdom .island{height:calc(94dvh - 64px)}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -2182,43 +2199,88 @@ const planets=[
  {name:'백야',crop:'극광무',value:16,root:0xe6fcff,leaf:0x82fdba,cost:4e29}]
 const firms=[['들녘 식품',4e20,30],['새벽 유통',5e22,70],['궤도 특송',2e25,150],['성간 상단',8e28,350]]
 const gates=[['수정 협곡','루비',1e20],['침묵의 해구','사파이어',2e22],['공허의 첨탑','자수정',4e24]]
-const blocks=['빈 땅','도로','주택','시장','공방','왕성']
+const maxSide=51
+const sizeOf=f=>Math.sqrt(f.tiles.length)
+const center=f=>(f.tiles.length-1)/2
+const landCost=f=>sizeOf(f)<maxSide?2e19*8**((sizeOf(f)-5)/2):null
+function extendCity(f){
+ const n=sizeOf(f),next=n+2
+ if(next>maxSide)throw Error('최대 크기의 영토야.')
+ const plots=Array(next*next).fill(0)
+ f.tiles.forEach((v,i)=>{plots[(Math.floor(i/n)+1)*next+i%n+1]=v})
+ f.tiles=plots
+ settle(f)
+}
+const blocks=['빈 땅','도로','주택','시장','공방','왕성','아파트','온실','은행','천문대']
+const buildPrices=[0,1e18,1e19,2e19,3e19,0,8e19,2e20,5e20,1e21]
 function city(f){
- const seen=new Set([12]),sum=[0,0,0,0,0,0]
+ const n=sizeOf(f),seen=new Set([center(f)]),sum=Array(10).fill(0)
  for(const i of seen){
   const b=f.tiles[i]%10
   sum[b]+=Math.floor(f.tiles[i]/10)+1
-  if(b===1||b===5)for(const j of [i-5,i+5,i-1,i+1])if(j>=0&&j<25&&Math.abs(j%5-i%5)<=1&&f.tiles[j])seen.add(j)
+  if(b===1||b===5)for(const j of [i-n,i+n,i-1,i+1])if(j>=0&&j<f.tiles.length&&Math.abs(j%n-i%n)<=1&&f.tiles[j])seen.add(j)
  }
- const workers=Math.min(sum[2]*2,sum[3]+sum[4]),ratio=workers/Math.max(1,sum[3]+sum[4])
- return {seen,pop:sum[2]*100,profit:sum[3]*ratio*.1,work:sum[4]*ratio*.05}
+ const homes=sum[2]+sum[6]*4,demand=sum[3]+sum[4]+sum[7]+sum[8]+sum[9]
+ const ratio=Math.min(1,homes*2/Math.max(1,demand))
+ return {seen,pop:homes*100,demand,jobs:homes*2,profit:sum[3]*ratio*.1,work:sum[4]*ratio*.05,
+  harvest:sum[7]*ratio*.15,bank:sum[8]*ratio*.08,luck:sum[9]*ratio*.1}
 }
+// Ease the price curve for large cities while keeping all starter prices.
+const buildingCost=(b,count,tier=0)=>buildPrices[b]*100**tier*2**Math.min(count,12)*(1+Math.max(0,count-12)/10)**2
 function zoning(f,i,b){
+ if(!Number.isInteger(i)||i<0||i>=f.tiles.length||!Number.isInteger(b)||b<0||b>=blocks.length||b===5)return null
  const old=f.tiles[i],tier=Math.floor(old/10)
- if(i===12||b<0||b>4||old&&b&&(old%10!==b||b===1||tier>=4)||!old&&!b)return null
- return b?[0,1e18,1e19,2e19,3e19][b]*100**tier*2**f.tiles.filter(x=>x%10===b).length:0
+ if(i===center(f)||old&&b&&(old%10!==b||b===1||tier>=4)||!old&&!b)return null
+ return b?buildingCost(b,f.tiles.filter(x=>x%10===b).length,tier):0
 }
 // Quote the entire stroke against a copy, including escalating road costs.
 function roadPlan(f,path){
- if(!Array.isArray(path)||!path.length||path.length>25)return null
+ if(!Array.isArray(path)||!path.length||path.length>f.tiles.length)return null
  const tiles=f.tiles.slice()
- let price=0
+ let price=0,count=tiles.filter(v=>v===1).length
  for(const i of path){
-  if(!Number.isInteger(i)||i<0||i>=25||tiles[i])return null
-  price+=zoning({tiles},i,1);tiles[i]=1
+  if(!Number.isInteger(i)||i<0||i>=tiles.length||tiles[i])return null
+  price+=buildingCost(1,count++);tiles[i]=1
  }
  return {tiles,price}
 }
 function settle(f){
  const c=city(f)
- f.profit=(1+c.profit)*(1+firms.reduce((v,a,i)=>v+(f.firms>>i&1?a[2]/100:0),0))
+ f.harvest=1+c.harvest;f.townLuck=1+c.luck
+ f.profit=(1+c.profit)*(1+c.bank)*(1+firms.reduce((v,a,i)=>v+(f.firms>>i&1?a[2]/100:0),0))
  f.work=(1+c.work)
 }
 const knownFrontiers=new WeakSet()
+// Compact repeated lots in multiplayer movement packets only.
+function packLots(tiles){
+ let out=''
+ for(let i=0;i<tiles.length;){
+  let j=i+1
+  while(j<tiles.length&&tiles[j]===tiles[i])j++
+  out+=String.fromCharCode(64+tiles[i])+(j-i===1?'':String(j-i))
+  i=j
+ }
+ return out
+}
+function unpackLots(str){
+ const limit=maxSide**2,tiles=[]
+ if(typeof str!=='string'||str.length>limit)return null
+ for(let i=0;i<str.length;){
+  const v=str.charCodeAt(i++)-64
+  let n=0
+  while(i<str.length&&str[i]>='0'&&str[i]<='9'){
+   n=n*10+Number(str[i++])
+   if(n>limit)return null
+  }
+  if(v<0||v>49||tiles.length+(n||1)>limit)return null
+  for(let j=0;j<(n||1);j++)tiles.push(v)
+ }
+ return tiles
+}
 function validFrontier(f){
  const between=(v,max,min=0)=>Number.isInteger(v)&&v>=min&&v<=max
  const trio=(v,m)=>Array.isArray(v)&&v.length===3&&v.every(x=>between(x,m))
- return Array.isArray(f.tiles)&&f.tiles.length===25&&f.tiles.every((v,i)=>i===12?v===5:between(v,44)&&(v<2||[2,3,4].includes(v%10)))&&
+ return Array.isArray(f.tiles)&&between(sizeOf(f),maxSide,5)&&sizeOf(f)%2===1&&f.tiles.every((v,i)=>i===center(f)?v===5:between(v,49)&&(v<2||[2,3,4,6,7,8,9].includes(v%10)))&&
   between(f.planets,15)&&between(f.planet,3,-1)&&(f.planet===-1||(f.planets>>f.planet&1))&&between(f.boss,2,-1)&&between(f.firms,15)&&between(f.gates,7)&&
   trio(f.depth,1e8)&&trio(f.gems,Number.MAX_SAFE_INTEGER)&&trio(f.skills,10)&&f.items&&typeof f.items==='object'&&!Array.isArray(f.items)&&
   Object.entries(f.items).every(([k,a])=>/^[0-4]-[0-9]{1,2}$/.test(k)&&Array.isArray(a)&&a.length===2&&between(a[0],5)&&between(a[1],10))
@@ -2254,13 +2316,19 @@ function expand(s,o,check,pay){
   settle(f);return (a.name||a[0])+' 구입 완료!'
  }
  case 'plant':check(i<4&&(f.planets>>i&1));f.planet=f.planet===i?-1:i;return f.planet<0?'기존 품종으로 복귀':planets[i].crop+' 재배 시작!'
+ case 'land':{
+  const price=landCost(f)
+  check(price!==null&&o.price===price&&o.side===sizeOf(f),'영토 크기와 가격을 다시 확인해 줘.')
+  pay(price);extendCity(f);return '영토 확장 완료 · 총 '+f.tiles.length+'칸'
+ }
  case 'road':{
+  check(o.side===undefined||o.side===sizeOf(f),'지도가 변경됐어. 다시 선택해 줘.')
   const plan=roadPlan(f,o.path)
   check(plan&&plan.price===o.price,'도로를 다시 선택해 줘.')
   pay(plan.price);f.tiles=plan.tiles;settle(f);return '도로 '+o.path.length+'칸 개통!'
  }
  case 'build':{
-  check(i<25&&Number.isInteger(b))
+  check(i<f.tiles.length&&Number.isInteger(b)&&(o.side===undefined||o.side===sizeOf(f)))
   const price=zoning(f,i,b);if(o.old!==undefined)check(o.old===f.tiles[i]&&o.price===price,'건설 정보가 변경됐어. 다시 선택해 줘.');check(price!==null,'빈 땅을 선택하거나 같은 건물을 증축해 줘.')
   pay(price);f.tiles[i]=b?(f.tiles[i]?f.tiles[i]+10:b):0;settle(f)
   return !b?'철거 완료':city(f).seen.has(i)?blocks[b]+' 완공!':'왕성과 도로로 연결해 줘.'
@@ -2337,7 +2405,7 @@ function canVisit(s,k){
 }
 function manageFrontier(s,{mode,slot:i,item,value:v}){
  const int=(x,max)=>Number.isSafeInteger(x)&&x>=0&&x<=max
- if(!int(v,Number.MAX_SAFE_INTEGER)||!int(i,24))throw Error('0 이상의 안전한 정수를 입력해 줘.')
+ if(!int(v,Number.MAX_SAFE_INTEGER)||!int(i,maxSide**2-1))throw Error('0 이상의 안전한 정수를 입력해 줘.')
  frontierInit(s)
  const f=s.frontier
  if(mode==='rebirth'&&v<=240){
@@ -2356,7 +2424,9 @@ function manageFrontier(s,{mode,slot:i,item,value:v}){
   else{f[mode]&=~(1<<i);if(mode==='planets'&&f.planet===i)f.planet=-1}
  }else if(mode==='planet'&&v<=4){
   f.planet=v-1;if(v)f.planets|=1<<(v-1)
- }else if(mode==='tile'&&i!==12&&int(item,4)&&v<=5){
+ }else if(mode==='land'&&v===1){
+  extendCity(f)
+ }else if(mode==='tile'&&i<f.tiles.length&&i!==center(f)&&int(item,9)&&item!==5&&v<=5){
   f.tiles[i]=!item||!v?0:item===1?1:item+10*(v-1)
  }else if(mode==='skill'&&i<3&&v<=10){
   if(s.rebirth<20&&v)throw Error('신의 경지는 환생 20회부터 설정할 수 있어.')
@@ -2414,7 +2484,7 @@ function strength(s,k,id=s.equip[k]){
 function benefits(s){return s.perks?.enabled?s.perks:{}}
 function drawLuck(s,now=Date.now()){
  const b=benefits(s)
- return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])*(1+divinity(s,2)*.3)
+ return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])*(1+divinity(s,2)*.3)*(s.frontier?.townLuck||1)
 }
 function managePerk(s,key,value){
  const p=s.perks??={}
@@ -2445,7 +2515,7 @@ function harvestBonus(s,now){
  const event=festival(s,now),first=event.kind>=0&&!collected(s,event)
  const region=regions[s.region],crop=hybrids[s.hybrid]||region
  const planet=planets[s.frontier?.planet]
- let scale=(1+ascended(s,0)*.3)*(planet?.value||1)*region.value*(hybrids[s.hybrid]?.value||1),note=''
+ let scale=(s.frontier?.harvest||1)*(1+ascended(s,0)*.3)*(planet?.value||1)*region.value*(hybrids[s.hybrid]?.value||1),note=''
  if(event.kind===1)scale*=3
  if(first){
   if(event.key.startsWith('special'))s.lastSpecial=event.key;else s.lastFest=event.key
@@ -2753,7 +2823,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {validFrontier,planets,firms,gates,blocks,city,zoning,roadPlan,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -6978,7 +7048,7 @@ function makeRaidArena(raidKind,loadout,dark){
 }
 
 </script><script>
-// The island is a view of the existing 25 lots. No separate city save.
+// The island is a view of the saved land parcels. No separate city save.
 const Kingdom=(()=>{
  const T=THREE,pi=Math.PI
  let renderer,current,angle=.48,high=false,zoom=1,panX=0,panY=0
@@ -6986,7 +7056,8 @@ const Kingdom=(()=>{
  const stop=()=>{current?.();current=null}
  function open(host,state,admin=null){
   stop()
-  let f=state.frontier
+  let f=state.frontier,N=Rules.sizeOf(f),compact=N>13
+  let partial=false
   let lot=admin?.lot??-1,tool=-1,path=[],busy=false,drag=null,raf=0,alive=true
   const stage=host.querySelector('.island'),info=host.querySelector('.townInfo')
   const camera=new T.OrthographicCamera(-8,8,8,-8,.1,110)
@@ -7099,42 +7170,113 @@ const Kingdom=(()=>{
     pole(bark,-.48,.3,.69,.19,.33)
    }
   }
+    function building(b,t,small){
+   if(small){
+    const color=[0,0,0xde542b,0x189c7d,navy,0,0x557cdc,0x6ad8bc,0xf2b92e,0x6344a8][b]
+    const h=(b===6?2:.8)+t*.32
+    box(b===7?0x56b982:cream,0,h/2,0,1.32,h,1.25)
+    if(b===9)orb(color,0,h,0,.69)
+    else shape(3,color,0,h+.14,0,1.06,b===6?.15:.44,1,pi/4)
+    box(navy,0,h*.54,.634,.5,h*.66,.06)
+    return
+   }
+   if(b<5){house(b,t);return}
+   box(0xded4ba,0,.066,0,1.79,.122,1.76)
+   if(b===6){
+    const h=1.73+.39*t
+    box(0xf8eddb,0,h/2,0,1.34,h,1.18)
+    box(0x435baf,0,h/2,-.14,.42,h+.18,1.48)
+    for(let k=0;k<t+3;k++){
+     const y=.62+k*.39
+     for(const d of [-1,1]){
+      box(0x4299c3,d*.425,y,.61,.29,.23,.06)
+      box(white,d*.425,y-.12,.675,.43,.07,.2)
+      box(navy,d*.425,y,-.61,.3,.23,.04)
+      box(0x50769a,d*.68,y,0,.035,.2,.8)
+     }
+    }
+    box(navy,0,h,0,1.49,.12,1.31)
+    box(white,0,h+.12,0,.64,.21,.53)
+    box(gold,0,.3,.621,.31,.38,.075)
+    tree(-.72,.64,.56)
+   }else if(b===7){
+    const h=.66+t*.17
+    box(0x72d6cc,0,h/2+.1,0,1.34,h,1.34)
+    for(const d of [-1,1]){
+     box(0xb0f5ef,d*.34,h+.27,0,.81,.08,1.49,0,-d*.45)
+     for(const z of [-.69,-.23,.23,.69]){
+      box(0x206e62,d*.68,h/2+.1,z,.06,h,.05)
+      box(0x238466,d*.34,h+.3,z,.84,.061,.06,0,-d*.45)
+     }
+     for(let k=0;k<3;k++){
+      const x=d*(.2+k*.19)
+      orb(white,x,.245,.754,.1,.13);orb(0x5cbb2f,x,.41,.751,.094,.12)
+     }
+    }
+    box(0x206e62,0,h+.49,0,.11,.08,1.5)
+    box(0x206e62,0,h/2+.11,.69,.29,h,.05)
+   }else if(b===8){
+    const h=1+t*.24
+    box(0x986644,0,h/2,0,1.38,h,.96)
+    for(const d of [-1,1])for(const x of [-.56,-.19,.19,.56]){
+     pole(white,x,h/2,d*.615,.105,h)
+     pole(gold,x,.19,d*.615,.139,.11)
+    }
+    box(cream,0,h+.04,0,1.6,.19,1.51)
+    shape(3,0x294469,0,h+.29,0,1.13,.35,1.06,pi/4)
+    shape(1,gold,0,h+.25,.767,.255,.11,.255,0,0,pi/2)
+    box(0xfff7bf,0,h+.25,.84,.076,.311,.026)
+    box(white,0,.114,.743,1.62,.156,.29)
+   }else{
+    const h=.73+.2*t
+    pole(0x393574,0,h/2,0,.67,h)
+    for(let j=0;j<8;j++)box(gold,.663*Math.sin(j*pi/4),h*.58,.663*Math.cos(j*pi/4),.15,.25,.05,j*pi/4)
+    orb(0x8054be,0,h,0,.73,.76)
+    pole(cream,0,h,0,.77,.119)
+    shape(1,navy,.32,h+.54,0,.17,1.24,.17,0,-.94)
+    shape(1,gold,.79,h+.889,0,.222,.16,.222,0,-.94)
+    shape(1,0x6becff,.869,h+.946,0,.163,.03,.163,0,-.94)
+   }
+  }
   function road(i,tiles){
    const asphalt=0x596574
    box(asphalt,0,.049,0,.9,.09,.9)
    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-    const x=i%5+dx,z=Math.floor(i/5)+dz
-    if(x<0||x>4||z<0||z>4||!tiles[z*5+x])continue
+    const x=i%N+dx,z=Math.floor(i/N)+dz
+    if(x<0||x>=N||z<0||z>=N||!tiles[z*N+x])continue
     box(asphalt,dx*.72,.05,dz*.72,dx?.57:.9,.09,dz?.57:.9)
     box(cream,dx*.722,.099,dz*.722,dx?.28:.04,.012,dz?.28:.04)
-    for(const d of [-1,1])box(white,dx*.71+d*dz*.44,.083,dz*.71+d*dx*.44,dx?.58:.081,.087,dz?.58:.081)
+    if(!compact)for(const d of [-1,1])box(white,dx*.71+d*dz*.44,.083,dz*.71+d*dx*.44,dx?.58:.081,.087,dz?.58:.081)
    }
+   if(compact)return
    pole(navy,-.68,.33,.65,.026,.65)
    box(0xffea85,-.68,.671,.65,.14,.18,.14)
    box(navy,-.68,.78,.65,.19,.061,.19)
    orb(0x409953,.7,.185,-.71,.21)
   }
   function coast(){
-   box(0x51c6db,0,-.83,0,100,.12,100)
-   box(0x7de7df,0,-.72,0,12.8,.09,12.8)
-   box(0xffdb8b,0,-.6,0,12.26,.2,12.26)
-   box(0xa36b45,0,-.39,0,11.76,.46,11.76)
-   box(0x73b34c,0,-.12,0,11.55,.19,11.55)
+   const edge=N-5
+   box(0x51c6db,0,-.83,0,500,.12,500)
+   box(0x7de7df,0,-.72,0,12.8+edge*2,.09,12.8+edge*2)
+   box(0xffdb8b,0,-.6,0,12.26+edge*2,.2,12.26+edge*2)
+   box(0xa36b45,0,-.39,0,11.76+edge*2,.46,11.76+edge*2)
+   box(0x73b34c,0,-.12,0,11.55+edge*2,.19,11.55+edge*2)
    for(let i=0;i<80;i++){
-    const k=i*2.4,r=6.9+(i*17%23)*.29
+    const k=i*2.4,r=N+1.9+(i*17%23)*.29
     box(i%3?0x9aefef:0x36b7d3,Math.cos(k)*r,-.755,Math.sin(k)*r,.26+i%6*.075,.021,.082,.08)
    }
-   for(const d of [-1,1])for(let i=0;i<12;i++){
-    const a=i*.91-5
-    if(i%3!==0)tree(a,d*5.39,.58+(i*7%5)*.18,i%4===1)
-    if(i%3!==2)tree(d*5.38,a,.62+(i*5%7)*.12,i%5===1)
-    orb(0x8b9da3,a,-.5,d*5.98,.14+i%4*.06)
-    orb(0xb2b5a3,d*5.99,-.53,a,.26)
+   for(const d of [-1,1])for(let i=0;i<2*N+2;i++){
+    const a=i*(2*N)/(2*N+1)-N
+    if(i%3!==0)tree(a,d*(5.39+edge),.58+(i*7%5)*.18,i%4===1)
+    if(i%3!==2)tree(d*(5.38+edge),a,.62+(i*5%7)*.12,i%5===1)
+    orb(0x8b9da3,a,-.5,d*(5.98+edge),.14+i%4*.06)
+    orb(0xb2b5a3,d*(5.99+edge),-.53,a,.26)
     for(let k=0;k<3;k++){
-     orb([gold,white,0xff8888][k],a+k*.13,.051,d*5.115,.066)
-     orb(0x68a33b,d*5.25,.04,a+k*.13,.16)
+     orb([gold,white,0xff8888][k],a+k*.13,.051,d*(5.115+edge),.066)
+     orb(0x68a33b,d*(5.25+edge),.04,a+k*.13,.16)
     }
    }
+   Z=edge
    for(let i=0;i<12;i++)box(0xcb864f,-2.7,-.17,5.32+i*.157,1.05,.12,.14)
    for(const d of [-1,1])for(let i=0;i<3;i++)pole(bark,-2.7+d*.459,-.36,5.79+i*.56,.081,.79)
    box(red,-1.77,-.574,6.62,.56,.265,1.44)
@@ -7143,10 +7285,10 @@ const Kingdom=(()=>{
    shape(4,white,-1.77,.19,6.62,.28,.89,.47)
   }
   function citizen(i,tiles){
-   if(!tiles.includes(1))return
-   const j=[i+1,i+5,i-1,i-5].find(n=>Math.abs(n%5-i%5)<2&&tiles[n]&&tiles[n]!==5)
+   if(walkers.length>=8||compact)return
+   const j=[i+1,i+N,i-1,i-N].find(n=>Math.abs(n%N-i%N)<2&&tiles[n]&&tiles[n]!==5)
    if(j==null||walkers.length>=8)return
-   const dx=j%5-i%5,dz=Math.floor(j/5)-Math.floor(i/5)
+   const dx=j%N-i%N,dz=Math.floor(j/N)-Math.floor(i/N)
    walking={dx,dz,length:tiles[j]===1?.93:.39,phase:i*2.41}
    walkers.push(walking)
    const x=.23*dz,z=-.23*dx
@@ -7160,20 +7302,34 @@ const Kingdom=(()=>{
    changes.length=walkers.length=0
    for(const m of meshes){scene.remove(m);m.dispose()}
    meshes.length=0
-   index=-1;X=Z=0;coast()
+   index=-1;X=Z=0
+   N=Rules.sizeOf(f);compact=N>13&&(zoom<N/10||f.tiles.filter(Boolean).length>480)
+   partial=compact
+   const radius=N+4
+   sun.position.set(-6,13,6).multiplyScalar(radius/9)
+   Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:radius*4})
+   sun.shadow.camera.updateProjectionMatrix()
+   coast()
+   if(tool===-2&&Rules.landCost(f)){
+    X=Z=0
+    for(const d of [-1,1])for(let k=-N-1;k<=N+1;k+=2){
+     box(0xffd54e,k,.02,d*(N+1),1.91,.08,1.91)
+     if(Math.abs(k)<N)box(0xffd54e,d*(N+1),.02,k,1.91,.08,1.91)
+    }
+   }
    const stats=Rules.city(f),tiles=f.tiles.slice()
    for(const i of path)tiles[i]=1
    tiles.forEach((v,i)=>{
-    X=(i%5-2)*2;Z=(Math.floor(i/5)-2)*2;index=i
+    X=i%N*2-N+1;Z=Math.floor(i/N)*2-N+1;index=i
     const selected=path.includes(i)||lot===i
     const accent=tool===0?0xff5748:0xffd136
     const linked=!f.tiles[i]||stats.seen.has(i)
     box(selected?accent:!linked?0xf86c4c:i%2?0x9dd35b:0xace065,0,-.045,0,1.953,.113,1.953)
     if(v===5)palace(stats.pop)
     else if(v===1){road(i,tiles);if(linked&&stats.pop&&f.tiles[i]===1)citizen(i,f.tiles)}
-    else if(v)house(v%10,Math.floor(v/10))
-    else if(selected&&tool>=2){ghost=true;house(tool,0);ghost=false}
-    else{
+    else if(v)building(v%10,Math.floor(v/10),compact&&!selected)
+    else if(selected&&tool>=2){ghost=true;building(tool,0,false);ghost=false}
+    else if(!compact){
      for(let n=0;n<3;n++){
       const x=.49*Math.cos(i*4+n*2),z=.58*Math.sin(i+n*2)
       orb(n?0x76b344:0x87c445,x,.031,z,.115,.079)
@@ -7224,9 +7380,12 @@ const Kingdom=(()=>{
    if(view.width!==Math.round(w*ratio)||view.height!==Math.round(h*ratio))renderer.setSize(Math.round(w*ratio),Math.round(h*ratio),false)
    animateTown()
    const tilt=high?1.42:.77,diag=Math.abs(Math.cos(angle))+Math.abs(Math.sin(angle))
-   const scale=Math.max(6.04*diag*h/w,5.96*diag*Math.sin(tilt)+.96)/zoom
-   panX=Math.max(-w*.43,Math.min(w*.43,panX));panY=Math.max(-h*.43,Math.min(h*.43,panY))
-   camera.position.set(28*Math.sin(angle)*Math.cos(tilt),28*Math.sin(tilt),28*Math.cos(angle)*Math.cos(tilt))
+   const reach=N+(tool===-2?2:0)
+   const scale=Math.max((reach+1.04)*diag*h/w,(reach+.96)*diag*Math.sin(tilt)+.96)/zoom
+   const range=h*diag*N/(2*scale)
+   panX=Math.max(-range,Math.min(range,panX));panY=Math.max(-range,Math.min(range,panY))
+   camera.far=110+N*5
+   camera.position.set(28*Math.sin(angle)*Math.cos(tilt),28*Math.sin(tilt),28*Math.cos(angle)*Math.cos(tilt)).multiplyScalar(1+(N-5)/12)
    camera.lookAt(0,0,0)
    camera.left=-scale*(w+2*panX)/h;camera.right=scale*(w-2*panX)/h
    camera.top=scale*(1+2*panY/h);camera.bottom=scale*(-1+2*panY/h)
@@ -7236,14 +7395,15 @@ const Kingdom=(()=>{
   function hit(e){
    const r=view.getBoundingClientRect()
    ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera)
-   if(tool!==1&&!high){
+   if(tool!==1&&!high&&N<=13){
     const obj=ray.intersectObjects(meshes,false).find(v=>v.object.userData.lots[v.instanceId]>=0)
     if(obj)return obj.object.userData.lots[obj.instanceId]
    }
    const p=ray.ray.intersectPlane(ground,new T.Vector3())
-   return p&&Math.abs(p.x)<5&&Math.abs(p.z)<5?Math.floor((p.x+5)/2)+5*Math.floor((p.z+5)/2):-1
+   return p&&Math.abs(p.x)<N&&Math.abs(p.z)<N?Math.floor((p.x+N)/2)+N*Math.floor((p.z+N)/2):-1
   }
   const plan=()=>{
+   if(tool===-2)return Rules.landCost(f)?{price:Rules.landCost(f)}:null
    if(tool===1)return Rules.roadPlan(f,path)
    if(lot<0||tool<0)return null
    const price=Rules.zoning(f,lot,tool)
@@ -7253,20 +7413,26 @@ const Kingdom=(()=>{
    const stats=Rules.city(f),v=f.tiles[lot]||0
    if(admin)return
    const quote=plan(),commit=host.querySelector('[data-town="commit"]')
-   host.querySelector('.townStats').textContent=(stats.pop>=1000?'왕국':stats.pop>=300?'도시':'마을')+'  ·  주민 '+stats.pop+'명  ·  판매 +'+Math.round(stats.profit*100)+'%  ·  작업 +'+Math.round(stats.work*100)+'%'
+   host.querySelector('.townStats').textContent=(stats.pop>=1000?'왕국':stats.pop>=300?'도시':'마을')+'  ·  주민 '+stats.pop+'명  ·  판매 +'+Math.round(((1+stats.profit)*(1+stats.bank)-1)*100)+'%  ·  작업 +'+Math.round(stats.work*100)+'%'
    host.querySelector('.townWallet').textContent=num(s.coins)+'원'
+   const land=host.querySelector('[data-tool="-2"]')
+   land.textContent=Rules.landCost(f)?'땅 매입 · '+N+'×'+N:'최대 영토'
+   land.disabled=Rules.landCost(f)===null
+   const how=['철거 비용은 없으며 건설비는 돌려받지 못해요.','왕성에서부터 길을 연결해야 건물이 작동해요.','주택 · 주민 100명','시장 · 판매 +10%','공방 · 작업 +5%','','아파트 · 주민 400명','온실 · 수확 가치 +15%','은행 · 시장 적용 후 판매 +8%','천문대 · 뽑기 행운 +10%']
+   host.querySelector('.townHelp').textContent=tool===-2?'외곽의 노란 땅을 한꺼번에 사요. 기존 건물은 유지돼요.':(how[tool]||('수확 +'+Math.round(stats.harvest*100)+'% · 행운 +'+Math.round(stats.luck*100)+'%'))+'  ·  일손 '+stats.jobs+' / 필요 '+stats.demand+(stats.demand>stats.jobs?'  주거 시설 부족':'')
    for(const b of host.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed',+b.dataset.tool===tool)
    let hint=lot<0?'지도를 눌러 땅을 선택하세요':(lot+1)+'번 · '+Rules.blocks[v%10]+(v%10>=2&&v!==5?' Lv.'+(1+Math.floor(v/10)):'')+(v&&!stats.seen.has(lot)?' · 도로 연결 필요':'')
    if(quote&&tool>1&&!v)hint=(lot+1)+'번 · '+Rules.blocks[tool]+' 배치 미리보기'
-   if(tool===1)hint=path.length?'도로 '+path.length+'칸 · 노란 경로 확인':'빈 땅을 누르거나 드래그해 도로를 그리세요'
-   else if(lot===12)hint='왕성 · 주변 네 칸에서 도로가 시작돼요'
+   if(tool===-2)hint=f.tiles.length+' → '+(N+2)**2+'칸 (+'+(4*N+4)+'칸)'
+   else if(tool===1)hint=path.length?'도로 '+path.length+'칸 · 노란 경로 확인':'빈 땅을 누르거나 드래그해 도로를 그리세요'
+   else if(lot===Rules.center(f))hint='왕성 · 주변 네 칸에서 도로가 시작돼요'
    else if(tool<0)hint+=' · 드래그로 지도 이동'
    else if(!quote)hint=lot<0?'건설할 땅을 선택하세요':v>=40?'최대 단계예요':tool===0?'철거할 건물을 선택하세요':'빈 땅 또는 같은 종류의 건물을 선택하세요'
    else if(tool===0)hint+=' · 철거 시 환불 없음'
-   if(quote&&quote.price>s.coins)hint='판매금이 '+num(quote.price-s.coins)+'원 부족해요'
+   if(quote&&quote.price>s.coins)hint=(tool===-2?hint+' · ':'')+'판매금이 '+num(quote.price-s.coins)+'원 부족해요'
    info.textContent=message||hint
    commit.disabled=busy||!quote||quote.price>s.coins
-   commit.textContent=busy?'시공 중':!quote?'선택 대기':!tool?'철거 확정':(tool===1?'도로 시공':v?'증축':'건설')+' · '+num(quote.price)+'원'
+   commit.textContent=busy?'시공 중':!quote?'선택 대기':!tool?'철거 확정':(tool===-2?'매입 확정':tool===1?'도로 시공':v?'증축':'건설')+' · '+num(quote.price)+'원'
   }
   function stroke(i){
    if(i<0||i===drag.last)return
@@ -7274,8 +7440,8 @@ const Kingdom=(()=>{
    const add=n=>{if(!f.tiles[n]&&!path.includes(n))path.push(n)}
    add(j)
    while(j!==i){
-    const dx=i%5-j%5,dz=Math.floor(i/5)-Math.floor(j/5)
-    j+=Math.abs(dx)>Math.abs(dz)?Math.sign(dx):5*Math.sign(dz)
+    const dx=i%N-j%N,dz=Math.floor(i/N)-Math.floor(j/N)
+    j+=Math.abs(dx)>Math.abs(dz)?Math.sign(dx):N*Math.sign(dz)
     add(j)
    }
    drag.last=i;lot=-1;rebuild()
@@ -7297,37 +7463,43 @@ const Kingdom=(()=>{
    const click=!drag.moved&&tool!==1
    if(tool===1)stroke(hit(e))
    drag=null
-   if(!click)return
+   if(!click||tool===-2)return
    const i=hit(e)
    if(i<0)return
    if(admin)return admin.pick(i)
    lot=i
-   if(tool===-1&&f.tiles[i]%10>=2&&i!==12)tool=f.tiles[i]%10
+   if(tool===-1&&f.tiles[i]%10>=2&&i!==Rules.center(f))tool=f.tiles[i]%10
    rebuild()
   }
   view.onlostpointercapture=view.onpointercancel=()=>{drag=null}
-  function magnify(k){zoom=Math.max(.8,Math.min(3,zoom*k));schedule()}
+  function magnify(k){
+   const before=zoom
+   zoom=Math.max(.8,Math.min(Math.max(3,N/3),zoom*k))
+   panX*=zoom/before;panY*=zoom/before
+   if(partial!==(N>13&&(zoom<N/10||f.tiles.filter(Boolean).length>480)))rebuild()
+   else schedule()
+  }
   view.onwheel=e=>{e.preventDefault();magnify(e.deltaY>0?.88:1.14)}
   host.onclick=async e=>{
    const b=e.target.closest('button')
    if(!b||busy)return
-   if(b.dataset.tool!==undefined){tool=+b.dataset.tool;path=[];rebuild();return}
+   if(b.dataset.tool!==undefined){tool=+b.dataset.tool;path=[];if(tool===-2){lot=-1;home()}rebuild();return}
    switch(b.dataset.town){
     case 'left':angle-=pi/4;break
     case 'right':angle+=pi/4;break
     case 'top':high=!high;break
     case 'in':magnify(1.25);break
     case 'out':magnify(.8);break
-    case 'home':home();break
+    case 'home':home();rebuild();break
     case 'commit':{
      const q=plan()
      if(!q)return
      const old=f.tiles[lot],bld=tool,idx=lot
      busy=true;refresh()
      try{
-      const result=await send({type:'frontier',kind:bld===1?'road':'build',i:bld===1?0:idx,b:bld,path:path.slice(),price:q.price,old})
+      const result=await send({type:'frontier',kind:bld===-2?'land':bld===1?'road':'build',side:N,i:bld===1||bld===-2?0:idx,b:bld,path:path.slice(),price:q.price,old})
       if(!alive)return
-      path=[];if(bld===0)tool=-1
+      path=[];if(bld===0||bld===-2)tool=-1
       f=s.frontier
       if(bld>1&&!reduce){built=idx;start=performance.now()}
       busy=false;rebuild();refresh(result.msg)
@@ -7351,9 +7523,9 @@ const Kingdom=(()=>{
   rebuild()
  }
  function markup(admin=false){
-  return '<div id="kingdom">'+(admin?'':'<div class="townTop">'+btn('‹ 전체','front:tab:-1:0','blue')+'<span class="townStats"></span><strong class="townWallet"></strong></div>')+
+  return '<div id="kingdom">'+(admin?'':'<div class="townTop">'+btn('‹ 전체','front:tab:-1:0','blue')+'<button data-tool="-2">땅 매입</button>'+'<span class="townStats"></span><strong class="townWallet"></strong></div>')+
    '<div class="island"><canvas></canvas></div><div class="mapTools">'+['left','right','top','out','in','home'].map((k,i)=>'<button data-town="'+k+'" aria-label="'+['왼쪽 회전','오른쪽 회전','시점 변경','축소','확대','시점 초기화'][i]+'">'+['↶','↷','위에서','−','+','원위치'][i]+'</button>').join('')+'</div>'+
-   (admin?'':'<div class="townTools">'+[-1,1,2,3,4,0].map(i=>'<button data-tool="'+i+'">'+(i<0?'보기':i?Rules.blocks[i]:'철거')+'</button>').join('')+'</div><div class="townOrder"><span class="townInfo"></span><button data-town="commit">선택 대기</button></div><div class="townHelp">왕성에서 도로를 연결하세요. 주택 1단계마다 시장·공방 2단계까지 일할 수 있어요.</div>')+'</div>'
+   (admin?'':'<div class="townTools">'+[-1,1,2,3,4,6,7,8,9,0].map(i=>'<button data-tool="'+i+'">'+(i<0?'보기':i?Rules.blocks[i]:'철거')+'</button>').join('')+'</div><div class="townOrder"><span class="townInfo"></span><button data-town="commit">선택 대기</button></div><div class="townHelp">왕성에서 도로를 연결하세요. 주택 1단계마다 시장·공방 2단계까지 일할 수 있어요.</div>')+'</div>'
  }
  return {open,stop,markup,home}
 })()
@@ -7381,6 +7553,11 @@ function friendRoom(){
  const profile=()=>({place:raidPosition(),facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),rebirth:s.rebirth,dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
+ function wirePlayer(p){
+  const f=p.stats?.frontier
+  if(!f||f.tiles.length<=25)return p
+  return {...p,stats:{...p.stats,frontier:{...f,tiles:R.packLots(f.tiles)}}}
+ }
  function stats(p){
   const q=p.stats||{},f=R.fresh()
   const ints=(a,n,max)=>Array.from({length:n},(_,i)=>whole(a?.[i],0,max))
@@ -7396,7 +7573,9 @@ function friendRoom(){
   f.pollen=whole(q.pollen,0,Number.MAX_SAFE_INTEGER);f.samples=ints(q.samples,R.strains.length,Number.MAX_SAFE_INTEGER)
   const e=q.eventOverride
   if(e&&Number.isInteger(e.kind)&&R.festivals[e.kind]&&Number.isSafeInteger(e.end)&&e.end>Date.now()-60000&&e.end<Date.now()+3660000)f.eventOverride={kind:e.kind,end:e.end,key:'special'+e.kind+'-'+e.end}
-  if(q.frontier&&R.validFrontier(q.frontier))f.frontier=q.frontier
+  const city=q.frontier
+  if(city&&typeof city.tiles==='string')city.tiles=R.unpackLots(city.tiles)
+  if(city&&R.validFrontier(city))f.frontier=city
   return {...R.labProfile(f),rebirth:whole(q.rebirth,0,240),dark:q.dark===true,level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
  }
  function clean(p,id){
@@ -7574,7 +7753,7 @@ function friendRoom(){
   if(!active())return
   if(!leader){
    if(Date.now()-lastHost>25000)return finish('방장과 연결이 끊겼어. 코드를 확인하고 다시 참가해 줘.')
-   transmit(host,{t:'move',p:profile()});return
+   transmit(host,{t:'move',p:wirePlayer(profile())});return
   }
   collectShared()
   people=[{...profile(),id:0}]
@@ -7590,7 +7769,8 @@ function friendRoom(){
    p.hit=member?.hit||0
    p.blocking=!!member?.guard&&member.guard===session?.pulse
   }
-  for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people,shared:{...sharedUp}})
+  const roster=people.map(wirePlayer)
+  for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people:roster,shared:{...sharedUp}})
   refresh()
  }
  function accept(c){
@@ -7661,7 +7841,7 @@ function friendRoom(){
    const c=host=client.connect(prefix+code,{reliable:true,serialization:'json'})
    c.on('error',()=>stop('친구 방에 연결할 수 없어.'))
    c.on('close',()=>stop('친구 방 연결이 종료됐어.'))
-   c.on('open',()=>transmit(c,{t:'move',p:profile()}))
+   c.on('open',()=>transmit(c,{t:'move',p:wirePlayer(profile())}))
    c.on('data',m=>{
     if(client!==peer||!m)return
     if(m.t==='full')return stop('이미 8명이 있는 방이야.')
@@ -9057,11 +9237,15 @@ function adminFront(players){
   R.planets.forEach((v,i)=>h+=toggle(v.name+' · '+v.crop,'planets',i)+set(v.crop+' 재배','planet',0,i+1,0,'purple'))
   R.firms.forEach(([name],i)=>h+=toggle(name,'firms',i))
  }else if(tab===4){
-  const i=A.frontLot??7,b=A.frontBuilding??2
+  const i=A.frontLot<f.tiles.length?A.frontLot:7,b=A.frontBuilding??2
+  A.frontLot=i
+  h+=note('영토 '+R.sizeOf(f)+' × '+R.sizeOf(f)+' · '+f.tiles.length+'칸')
+  if(players.every(u=>R.landCost(u.frontier)))h+=set('영토 한 단계 확장','land',0,1,0,'gold')
+  if(players.some(u=>u.frontier.tiles.length!==f.tiles.length))return h+note('영토 크기가 다르면 한 명씩 선택해 주세요.')
   h+=note(one?'주민 '+R.city(f).pop+'명 · 칸을 선택해 건물을 바꾸세요.':'선택한 좌표의 건물이 모든 대상에게 변경돼요.')
   h+=Kingdom.markup(true)
-  if(i===12)return h+note('왕성은 변경할 수 없어요.')
-  h+=note((i+1)+'번 칸'+(one?' · '+R.blocks[f.tiles[i]%10]:''))+segments(R.blocks.slice(0,5),'frontBuilding',b)
+  if(i===R.center(f))return h+note('왕성은 변경할 수 없어요.')
+  h+=note((i+1)+'번 칸'+(one?' · '+R.blocks[f.tiles[i]%10]:''))+segments(R.blocks.slice(0,5),'frontBuilding',b)+line(...[6,7,8,9].map(k=>ab(R.blocks[k],'frontBuilding:'+k,b===k?'purple':'blue')))
   h+=b<2?set(b?'도로 설치':'철거','tile',i,b,b):input('건물 단계 (0은 철거)','tile',i,5,v=>v.tiles[i]?Math.floor(v.tiles[i]/10)+1:0,b)
  }else if(tab===5){
   h+=note('다음 전투의 보스를 선택하거나 전용 검과 방패를 지급해요. 진행 중인 전투는 유지돼요.')+set('일반 보스로 복귀','boss',0,0)
