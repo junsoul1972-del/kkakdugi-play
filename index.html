@@ -672,7 +672,7 @@ body{--line:#292039;--ink:#292039}
 #hud #rank{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #main .row>div{min-width:0;overflow-wrap:anywhere} #main .center{overflow-wrap:anywhere} #nick{min-width:0;max-width:100%}
 .drawTicketCard{border:2px solid #4b3546;border-radius:14px;background:#fff9e8;padding:9px;margin:8px 0;box-shadow:0 2px #4b3546}
 .drawTicketTitle{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;font-size:16px;color:#432a43}.drawTicketTitle span{font-size:14px}
-.multiDrawButtons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.multiDrawButtons button{min-width:0;white-space:nowrap;font-size:clamp(12px,3.4vw,16px);padding:7px 4px;margin:0}.multiDrawButtons button:disabled{opacity:.4;filter:grayscale(.9);cursor:not-allowed}
+.multiDrawButtons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.multiDrawButtons button{min-width:0;white-space:nowrap;font-size:clamp(12px,3.4vw,16px);padding:7px 4px;margin:0}.multiDrawButtons button:disabled{opacity:.4;filter:grayscale(.9);cursor:not-allowed}
 .batchResult{padding:6px;color:#fff;text-align:center}.batchResult h2{color:#fff2a0;margin:6px 0}.batchResult p{color:#e9dfff;margin:3px 0 12px}.batchStats{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:8px 0 12px}.batchStats span{background:#423269;border:1px solid #8770aa;border-radius:20px;padding:5px 9px;font-size:13px}.batchGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 14px}.batchItem{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0;border:1px solid #8269a6;border-radius:12px;background:#282047;padding:8px 4px;color:#fff;overflow-wrap:anywhere}.batchItem .gearArt{margin:4px auto}.batchItem small{color:#d8c6ff}.batchItem b{font-size:14px}.batchItem strong{color:#ffdf73;font-size:20px}.batchItem em{font-style:normal;font-size:12px;color:#88f3a3}.batchResult .full{margin-top:8px}
 .empireHero{padding:16px 10px;border-radius:16px;background:linear-gradient(135deg,#33225a,#6344a4);color:#fff;text-align:center;border:2px solid #201936;box-shadow:0 3px #201936}.empireHero h2{color:#ffe183;margin:2px 0}.empireHero p{margin:6px 0}.empireHero b{color:#fff3b3}.empireBar{height:16px;border-radius:14px;background:#ddd5eb;border:2px solid #4c315f;overflow:hidden}.empireBar i{display:block;height:100%;background:linear-gradient(90deg,#61dba3,#a3f178)}#panel[data-screen=empire] .row>div{min-width:0;overflow-wrap:anywhere}#panel[data-screen=empire] .row button{max-width:50%;overflow-wrap:anywhere;font-size:14px}
 </style></head>
@@ -1753,6 +1753,47 @@ function press(j,t){
  return true
 }
 function move(a,b,n,scale=1){let v=a.value*(n/a.n);a.n-=n;a.value=a.n?Math.max(0,a.value-v):0;b.n+=n;b.value+=v*scale}
+// Beta-splitting binomial sampling avoids one loop per ticket.
+function drawGamma(shape){
+ const d=shape-1/3,c=1/(3*Math.sqrt(d))
+ for(;;){const z=Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random()),v0=1+c*z;if(v0<=0)continue
+ const v=v0*v0*v0,u=Math.random();if(u<1-.0331*z**4||Math.log(u)<.5*z*z+d*(1-v+Math.log(v)))return d*v}
+}
+function drawBinomial(n,p){
+ if(n<=0||p<=0)return 0;if(p>=1)return n
+ let base=0
+ while(n>64){const a=Math.floor(n/2)+1,b=n-a+1,x=drawGamma(a),y=drawGamma(b),q=1/(1+y/x)
+ if(q>=p){n=a-1;p=q>0?p/q:0}else{base+=a;n=b-1;p=q<1?(p-q)/(1-q):1}
+ if(p<=0)return base;if(p>=1)return base+n}
+ for(let i=0;i<n;i++)if(Math.random()<p)base++;return base
+}
+function drawDistribution(s,alien,pass,now){
+ if(s.adminLuck&&!pass)return [[alien?19:20,1]]
+ if(alien)return [[16,.55],[17,.30],[18,.12],[19,.03]]
+ const rate=pass?({vipDraw:5,ultra:67,hyper:100,pack:1})[pass]:drawLuck(s,now)
+ const pi=pass==='pack'?0:.000003141592653589793,cut=Math.max(pi,Math.min(.95,.025*rate))
+ return [[20,pi],...Array.from({length:12},(_,i)=>[4+i,(cut-pi)/12]),[3,Math.max(0,.25-cut)],[2,Math.max(0,.57-Math.max(.25,cut))],[1,1-Math.max(.57,cut)]].filter(([,p])=>p>0)
+}
+function drawAllCounts(s,k,alien,pass,now,give){
+ const rates={vipDraw:5,ultra:67,hyper:100,pack:1},p=s.perks||{}
+ const types=pass==='all'?['normal',...Object.keys(rates)]:[pass||'normal'],groups=new Map()
+ let total=0
+ for(const type of types){
+  const normal=type==='normal',balance=normal?s.tickets:p[type]
+  if(!Number.isFinite(balance)||balance<1||!Number.isInteger(balance)){if(pass!=='all')throw Error('뽑기권이 부족해.');continue}
+  total+=balance
+  const probs=drawDistribution(s,alien,normal?undefined:type,now)
+  let remain=balance,mass=probs.reduce((sum,entry)=>sum+entry[1],0)
+  for(let i=0;i<probs.length;i++){
+   const [id,prob]=probs[i],n=i===probs.length-1?remain:Math.max(0,Math.min(remain,drawBinomial(remain,prob/mass)))
+   remain-=n;mass-=prob
+   if(n>0){const group=groups.get(id)||{id,n:0,isNew:!s.bag[k].includes(id)};group.n+=n;groups.set(id,group);give(k,id)}
+  }
+  if(normal)s.tickets=0;else p[type]=0
+ }
+ if(total===0)throw Error('사용할 뽑기권이 없어.')
+ return {k,count:total,groups:[...groups.values()]}
+}
 function run(s,o){
  tick(s);let k=Number(o.k),now=Date.now(),msg='',reward=null
  const check=(a,m='잘못된 요청이야.')=>{if(!a)throw Error(m)}
@@ -1853,7 +1894,8 @@ function run(s,o){
  case 'draw':{
  check(Number.isInteger(k)&&k>=0&&k<5);check(!o.alien||s.alien>=20,'외계 손님이 가득 차면 열려.');const special=o.pass
  const p=s.perks||{},rates={vipDraw:5,ultra:67,hyper:100,pack:1}
- const count=o.count??1;check([1,10,100].includes(count),'1장, 10장, 100장 중 선택해 줘.')
+ const count=o.count??1;check([1,10,100,'all'].includes(count),'뽑기 수량을 확인해 줘.')
+ if(count==='all'){check(!special||!o.alien&&(special==='all'||Object.hasOwn(rates,special)),'뽑기권 종류를 확인해 줘.');reward=drawAllCounts(s,k,!!o.alien,special,now,give);break}
  if(special){check(!o.alien&&Object.hasOwn(rates,special)&&Number.isSafeInteger(p[special])&&p[special]>=count,'전용 뽑기권이 부족해.');p[special]-=count}
  else{check(s.tickets>=count,'무료 뽑기권이 부족해.');s.tickets-=count}
  const results=[]
@@ -6032,14 +6074,14 @@ function updateWorld(){
 const specialPasses=[['vipDraw','VIP 5배'],['ultra','울트라 67배'],['hyper','하이퍼 100배'],['pack','스타터 1배']]
 const passCount=k=>Number.isSafeInteger(s.perks?.[k])?Math.max(0,s.perks[k]):0
 function multiDrawButtons(type,balance,style){
- return '<div class="multiDrawButtons">'+[1,10,100].map(n=>'<button class="'+style+'" data-do="bulkDraw:'+type+':'+n+'"'+(balance<n?' disabled':'')+'>'+n+'장 뽑기</button>').join('')+'</div>'
+ return '<div class="multiDrawButtons">'+[1,10,100,'all'].map(n=>'<button class="'+style+'" data-do="bulkDraw:'+type+':'+n+'"'+(balance<(n==='all'?1:n)?' disabled':'')+'>'+(n==='all'?'전부 뽑기':n+'장 뽑기')+'</button>').join('')+'</div>'
 }
 function drawTicketCard(type,title,balance,style){
  return '<div class="drawTicketCard"><div class="drawTicketTitle"><b>'+title+'</b><span>'+num(balance)+'장 보유</span></div>'+multiDrawButtons(type,balance,style)+'</div>'
 }
 function drawTicketsHTML(){
- const mode=friendSaveActive?'친구 방':'개인 농장'
- return '<div class="drawOdds"><b>✦ '+(s.adminLuck?'행운 ∞':'행운 ×'+R.drawLuck(s))+'</b></div><p class="center">'+mode+' · 장비 종류를 위에서 선택해 줘.</p>'+drawTicketCard('normal','무료권',s.tickets,'gold')+(s.alien>=20?drawTicketCard('alien','외계 장비 (무료권 사용)',s.tickets,'blue'):'')+'<div class="fieldInfo">전용 뽑기권</div>'+specialPasses.map(([k,label])=>drawTicketCard(k,label,passCount(k),k==='hyper'?'gold':'blue')).join('')+'<p class="center">깍두기 60개 판매마다 무료권 1장! ('+s.total%60+'/60)</p>'
+ const mode=friendSaveActive?'친구 방':'개인 농장',total=s.tickets+specialPasses.reduce((n,[key])=>n+passCount(key),0)
+ return '<div class="drawOdds"><b>✦ '+(s.adminLuck?'행운 ∞':'행운 ×'+R.drawLuck(s))+'</b></div><p class="center">'+mode+' · 장비 종류를 위에서 선택해 줘.</p>'+drawTicketCard('normal','무료권',s.tickets,'gold')+(s.alien>=20?drawTicketCard('alien','외계 장비 (무료권 사용)',s.tickets,'blue'):'')+'<div class="fieldInfo">전용 뽑기권</div>'+specialPasses.map(([k,label])=>drawTicketCard(k,label,passCount(k),k==='hyper'?'gold':'blue')).join('')+'<button class="full gold" data-do="bulkDraw:all:all"'+(total<1?' disabled':'')+'>모든 종류 뽑기권 전부 사용 · '+num(total)+'장</button><p class="center">깍두기 60개 판매마다 무료권 1장! ('+s.total%60+'/60)</p>'
 }
 function refreshDrawTickets(){
  const el=menu==='draw'&&$('#drawTickets');if(!el)return
@@ -6591,12 +6633,12 @@ function prizeStage(el,k,id,isNew,pass){
 }
 function batchPrize(reward,alien,pass){
  const {k,count,results}=reward
- const groups=new Map()
- for(const result of results){const group=groups.get(result.id)||{id:result.id,n:0,isNew:false};group.n++;group.isNew||=result.isNew;groups.set(result.id,group)}
+ const groups=new Map((reward.groups||[]).map(g=>[g.id,g]))
+ for(const result of results||[]){const group=groups.get(result.id)||{id:result.id,n:0,isNew:false};group.n++;group.isNew||=result.isNew;groups.set(result.id,group)}
  const sorted=[...groups.values()].sort((a,b)=>b.id-a.id)
- const type=alien?'외계 장비':pass?specialPasses.find(([key])=>key===pass)?.[1]||'전용권':'무료권'
+ const type=pass==='all'?'모든 종류':alien?'외계 장비':pass?specialPasses.find(([key])=>key===pass)?.[1]||'전용권':'무료권'
  const fresh=sorted.filter(g=>g.isNew).length
- const rare=results.filter(g=>g.id>=4).length
+ const rare=sorted.filter(g=>g.id>=4).reduce((sum,g)=>sum+g.n,0)
  const html='<div class="batchResult"><h2>'+count+'장 뽑기 완료!</h2><p>'+type+' · '+R.tools[k]+'</p><div class="batchStats"><span>신규 '+fresh+'종</span><span>SSS 이상 '+rare+'개</span><span>총 '+count+'개</span></div><div class="batchGrid">'+sorted.map(g=>'<div class="batchItem">'+gearPic(k,g.id,'mini')+'<small>'+rarityName(g.id)+'</small><b>'+gearName(k,g.id)+'</b><strong>×'+g.n+'</strong>'+(g.isNew?'<em>신규!</em>':'')+'</div>').join('')+'</div>'+btn('확인','draw','full ok')+'</div>'
  openPanel('reveal','장비 뽑기 결과',html);unsealSound(sorted[0]?.id>=20?3:sorted[0]?.id>=16?2:sorted[0]?.id>=4?1:0)
 }
@@ -6606,8 +6648,8 @@ async function roll(alien,pass,count=1){
  const origin=menu
  try{
   const {reward}=await send({type:'draw',k:drawKind,alien,pass,count})
-  if(count>1){
-   if(menu!==origin){toast(count+'장 뽑기 완료!');return}
+  if(count==='all'||count>1){
+   if(menu!==origin){toast(num(reward.count)+'장 뽑기 완료!');return}
    batchPrize(reward,alien,pass);return
   }
   const {k,id,isNew}=reward
@@ -6716,7 +6758,10 @@ async function action(id){
  case 'kind':drawKind=k;show(tab);break
  case 'rank':rankKind=k;rankScreen();break
  case 'roll':case 'space':await roll(op==='space');break
- case 'bulkDraw':{const count=Number(id.split(':')[2]);if(![1,10,100].includes(count)||!['normal','alien',...specialPasses.map(([key])=>key)].includes(value))throw Error('뽑기권과 수량을 확인해 줘.');await roll(value==='alien',value==='normal'||value==='alien'?undefined:value,count);break}
+ case 'bulkDraw':{const raw=id.split(':')[2],count=raw==='all'?'all':Number(raw);if(![1,10,100,'all'].includes(count)||!['all','normal','alien',...specialPasses.map(([key])=>key)].includes(value))throw Error('뽑기권과 수량을 확인해 줘.')
+ if(value==='all'&&count!=='all')throw Error('수량을 확인해 줘.')
+ if(count==='all'){const balance=value==='all'?s.tickets+specialPasses.reduce((n,[key])=>n+passCount(key),0):value==='normal'||value==='alien'?s.tickets:passCount(value);if(!balance)return msg('사용할 뽑기권이 없어.');if(!confirm(R.tools[drawKind]+' 장비에 '+num(balance)+'장 전부 사용해?'+(value==='all'?' 일반권은 일반 장비 뽑기에 사용돼.':'')))break}
+ await roll(value==='alien',value==='normal'||value==='alien'?undefined:value,count);break}
  case 'specialRoll':if(!specialPasses.some(([key])=>key===value))throw Error('뽑기권을 확인해 줘.');await roll(false,value);break
  case 'equip':await send({type:'equip',k:drawKind,id:k});show('bag');if(k>=4)equipBurst(k);break
  case 'hit':case 'block':await fight(op==='block');break
