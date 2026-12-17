@@ -1879,8 +1879,8 @@ function run(s,o){
   s.rebirth++;s.coins=0;s.level=[0,0,0,0,0];s.route=0;s.stock=cap(s);s.regrow=0
   s.hand=batch();s.raw=batch();s.cut=batch();s.mix=batch();s.carryStage=0;delete s.job
   s.empire.open=true;s.tickets+=100
-  const p=s.perks??={};p.ultra=(p.ultra||0)+100;p.hyper=(p.hyper||0)+100
-  msg='환생 '+s.rebirth+'회 달성! 영구 판매금 ×'+num(rebirthProfit(s))+' · 뽑기권 각 100장';break
+  const p=s.perks??={};p.ultra=(p.ultra||0)+1;p.hyper=(p.hyper||0)+1
+  msg='환생 '+s.rebirth+'회 달성! 영구 판매금 ×'+num(rebirthProfit(s))+' · 일반권 100장, 울트라·하이퍼 각 1장';break
  }
  case 'empire':{
   check(empireOpen(s),'세계 최고 부자 달성 후 열려.');const E=s.empire,kind=o.kind
@@ -6103,7 +6103,7 @@ function refreshDrawTickets(){
 }
 function rebirthScreen(){
  const n=s.rebirth,price=R.rebirthCost(s),available=n<240&&s.coins>=price&&!friendSaveActive
- openPanel('rebirth','농부 환생','<div class="empireHero"><h2>환생 '+n+'회</h2><p>영구 판매금 ×'+num(R.rebirthProfit(s))+(n<240?' → ×'+num(R.rebirthProfit(s)*2):'')+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>다음 환생 조건</h3><p>'+(n>=240?'최종 환생 달성':num(price)+'원 이상 보유')+'</p><div class="empireBar"><i style="width:'+Math.min(100,s.coins/price*100)+'%"></i></div><h3>유지되는 것</h3><p>닉네임, 장비, 강화, 뽑기권, 누적 판매량, 엔딩, 도감, 해금한 맵 및 품종, 연구와 제국 투자 기록</p><h3>초기화되는 것</h3><p>보유 판매금 전부, 기본 업그레이드 5종, 동선, 현재 재료와 깍두기 재고</p><h3>환생 보상</h3><p>영구 판매금 배율 2배 · 일반/울트라/하이퍼 뽑기권 각각 100장</p>'+(friendSaveActive?'<p>친구 방 기록을 보호하기 위해 개인 농장에서만 환생할 수 있어.</p>':'')+(available?btn('환생하기','rebirthConfirm','full gold'):'<button class="full" disabled>'+(friendSaveActive?'개인 농장에서 환생 가능':n>=240?'최고 단계 달성':'판매금 부족')+'</button>')+btn('돌아가기','up','full'))
+ openPanel('rebirth','농부 환생','<div class="empireHero"><h2>환생 '+n+'회</h2><p>영구 판매금 ×'+num(R.rebirthProfit(s))+(n<240?' → ×'+num(R.rebirthProfit(s)*2):'')+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>다음 환생 조건</h3><p>'+(n>=240?'최종 환생 달성':num(price)+'원 이상 보유')+'</p><div class="empireBar"><i style="width:'+Math.min(100,s.coins/price*100)+'%"></i></div><h3>유지되는 것</h3><p>닉네임, 장비, 강화, 뽑기권, 누적 판매량, 엔딩, 도감, 해금한 맵 및 품종, 연구와 제국 투자 기록</p><h3>초기화되는 것</h3><p>보유 판매금 전부, 기본 업그레이드 5종, 동선, 현재 재료와 깍두기 재고</p><h3>환생 보상</h3><p>영구 판매금 배율 2배 · 일반 뽑기권 100장 · 울트라/하이퍼 각각 1장</p>'+(friendSaveActive?'<p>친구 방 기록을 보호하기 위해 개인 농장에서만 환생할 수 있어.</p>':'')+(available?btn('환생하기','rebirthConfirm','full gold'):'<button class="full" disabled>'+(friendSaveActive?'개인 농장에서 환생 가능':n>=240?'최고 단계 달성':'판매금 부족')+'</button>')+btn('돌아가기','up','full'))
 }
 function empireScreen(){
  if(!R.empireOpen(s)){toast('세계 최고 부자 달성 후 열려.');return}
