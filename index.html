@@ -904,6 +904,14 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
  #panel[data-screen=name] .fitFaces button{height:48px}
  #panel[data-screen=name] [data-do=name]{min-height:40px;padding:6px;margin:5px 0 0}
 }
+
+.fitGroups{display:flex;gap:8px;margin:11px 0}
+#panel[data-screen=name] .fitGroups button{flex:1;min-height:38px;height:38px;margin:0;padding:3px;border:2px solid #37273d;border-radius:12px;background:#fff9ee;color:#382d47;font-size:16px;box-shadow:0 2px #37273d;position:relative}
+#panel[data-screen=name] .fitGroups button[aria-pressed=true]{background:linear-gradient(#99e8ff,#62cfff);outline:none}
+.fitGroups [aria-pressed=true]::after{display:none}
+@media(max-height:500px){.fitGroups{margin:6px 0 7px}#panel[data-screen=name] .fitGroups button{min-height:33px;height:33px;font-size:14px}}
+
+@media(max-height:500px){#panel[data-screen=name] #main{max-height:calc(94dvh - 58px)}}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1490,7 +1498,8 @@ const GearArt=(()=>{
   })
   tool.add(reverse)
  }
- function companion(parent,index,outfit=index){
+ function companion(parent,face,outfit=face%4){
+  const male=face>=4,index=face%4
   const root=local(parent),body=local(root),head=local(body,0,1.904,0),tail=local(body,.219,1.477,-.209)
   const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][outfit%4]
   const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[],hands=[]
@@ -1534,11 +1543,20 @@ const GearArt=(()=>{
    part(parent,g,c,0,0,0,1,1,1)
   }
   profile(head,skin,[[-.321,.001,.001,.094],[-.301,.108,.126,.082],[-.236,.215,.207,.046],[-.145,.292,.272,.012],[-.072,.33,.303],[.044,.344,.318],[.158,.338,.307],[.265,.265,.227],[.333,.103,.106],[.35,.001,.001]],32)
+  if(male){
+   const jaw=head.children[0].geometry,points=jaw.attributes.position
+   for(let i=0;i<points.count;i++){
+    const y=points.getY(i),f=Math.max(0,Math.min(1,(-y-.09)*5))
+    points.setX(i,points.getX(i)*(1+.245*f))
+   }
+   jaw.computeVertexNormals()
+  }
   const eyes=local(head,0,-.046,0)
+  if(male)eyes.scale.y=.75
   oval(head,skin,0,-.115,.294,.044,.039,.041)
   oval(head,shade,0,-.13,.303,.028,.014,.024)
   line(head,0x772f30,[[-.07,-.18,.264],[-.027,-.196,.266],[.035,-.194,.266],[.078,-.173,.264]],.009)
-  oval(head,hair,0,.093,-.092,.378,.335,.332)
+  oval(head,hair,0,male?.137:.093,-.092,.378,male?.27:.335,.332)
   for(const d of [-1,1]){
    const eye=local(eyes,d*.136,0,.281);eye.rotation.y=d*.35
    oval(eye,0xfff6de,0,0,0,.071,.073,.023)
@@ -1546,12 +1564,26 @@ const GearArt=(()=>{
    oval(eye,iris,-d*.006,-.009,.021,.049,.055,.019)
    oval(eye,ink,-d*.006,.005,.034,.033,.046,.013)
    oval(eye,0xffffff,-.021,.028,.046,.014,.016,.006)
-   line(eye,ink,[[-d*.061,.011,.014],[0,.073,.013],[d*.061,.051,.009],[d*.081,.059,0]],.011)
-   line(head,hair,[[d*.077,.064,.316],[d*.16,.094,.287],[d*.221,.073,.239]],.013)
-   oval(head,shade,d*.216,-.115,.227,.049,.018,.009).rotation.y=d*.71
+   if(!male)line(eye,ink,[[-d*.061,.011,.014],[0,.073,.013],[d*.061,.051,.009],[d*.081,.059,0]],.011)
+   if(male){
+    line(head,hair,[[d*.065,.04,.315],[d*.149,.075,.295],[d*.218,.078,.244]],.023)
+    lock(head,hair,[d*.271,.191,.132],[d*.339,.109,.115],[d*.321,-.064,.104],.058)
+    if(index===0||index===3){
+     lock(head,hair,[d*.006,-.15,.306],[d*.096,-.14,.303],[d*.146,-.205,.236],.033)
+     for(let n=0;n<6;n++){
+      const x=.035+.046*n
+      const z=.235-.132*(n/5)**2
+      lock(head,n%2===0?hair:shine,[d*x,-.242+.018*n,z],[d*x,-.316+.018*n,z+.026],[d*x*.85,-.356+.024*n,z-.056],.043)
+     }
+    }else if(index===1){
+     for(let n=0;n<4;n++)oval(head,hair,d*(.078+.043*n),-.243+.016*n,.25-.021*n,.006,.008,.007)
+    }
+   }else line(head,hair,[[d*.077,.064,.316],[d*.16,.094,.287],[d*.221,.073,.239]],.013)
+   if(!male)oval(head,shade,d*.216,-.115,.227,.049,.018,.009).rotation.y=d*.71
    for(let j=0;j<3;j++)oval(head,0xa95337,d*(.169+.019*j),-.103+.014*(j%2),.257-.014*j,.005,.005,.005)
    oval(head,skin,d*.332,-.081,0,.059,.085,.053)
    oval(head,shade,d*.356,-.082,.033,.026,.05,.016)
+   if(male)continue
    oval(head,gold,d*.356,-.146,.034,.018,.022,.019)
    lock(head,hair,[d*.226,.235,.122],[d*.361,.14,.149],[d*.3,-.155,.126],.071)
    for(let j=0;j<4;j++){
@@ -1561,7 +1593,18 @@ const GearArt=(()=>{
    if(index===2)for(let j=0;j<4;j++)oval(head,j%2?hair:shine,d*(.316+.023*Math.sin(j*2)),-.167-j*.087,-.117,.074-.008*j,.096,.075)
   }
   const sweep=index%2?-1:1
-  for(let i=0;i<7;i++){
+  if(male){
+   for(let j=-3;j<=3;j++){
+    const x=j*.08,z=.315-x*x*1.38
+    const endY=[.144,.118,.065,.137][index]+.032*Math.sin(j*3.7)
+    lock(head,j%3===0?shine:hair,[x*.72,.27,.172],[x,.197,z+.051],[x+.047,endY,z+.024],.069)
+   }
+   if(index===3)for(const d of [-1,1]){
+    const rim=part(head,new T.TorusGeometry(.091,.01,6,24),0x33273b,.136*d,-.044,.326,1,.84,1)
+    rim.rotation.y=d*.35
+    line(head,0x33273b,[[0,-.038,.35],[d*.044,-.038,.356]],.009)
+   }
+  }else for(let i=0;i<7;i++){
    const x=(i-3)*.089,side=i<4?-1:1,y=[.018,.103,.062,.034,.13,.085,-.02][i]
    lock(head,i%3===2?shine:hair,[sweep*x*.51,.326,.167],[sweep*(x-.012),.223,.382-.095*Math.abs(i-3)/3],[sweep*(x+side*.044),y,.352-1.32*x*x],.084)
   }
@@ -1595,6 +1638,7 @@ const GearArt=(()=>{
   for(const d of [-1,1])oval(hat,0x59a933,d*.02,brim+.046,rim*.94+.028,.013,.027,.01,-d*.83)
   // Fitted work jacket, apron, leather harness and brass fasteners.
   profile(body,coat,[[.76,.001,.001],[.77,.322,.237],[.81,.355,.261],[.98,.299,.215],[1.26,.339,.235],[1.394,.38,.225],[1.47,.298,.18],[1.51,.135,.135],[1.52,.001,.001]])
+  if(male)body.children[0].scale.x=1.14
   band(body,skin,1.566,.127,.132,.193)
   tile(body,navy,0,1.155,.213,.451,.584,.074)
   tile(body,coat,0,1.183,.261,.303,.136,.038)
@@ -1631,7 +1675,7 @@ const GearArt=(()=>{
   tile(tail,coat,.123,-.606,0,.15,.043,.071,.198)
   const calves=[]
   for(const d of [-1,1]){
-   const leg=local(root,d*.157,.844,0),arm=local(body,d*.365,1.382,0)
+   const leg=local(root,d*.157,.844,0),arm=local(body,d*(male?.411:.365),1.382,0)
    legs.push(leg);arms.push(arm)
    oval(leg,navy,0,-.196,0,.152,.296,.166)
    tile(leg,hide,0,-.335,.142,.17,.134,.057)
@@ -1840,7 +1884,7 @@ const GearArt=(()=>{
     .068+.201*rest,-.26*block,-.06+.09*swing)
   }
   pose(0,0,0)
-  return {root,equip,pose,style:index,outfit}
+  return {root,equip,pose,style:face,outfit}
  }
  // Draw only on selection or drag. Share the gear renderer on mobile.
  function fittingRoom(canvas){
@@ -1863,7 +1907,7 @@ const GearArt=(()=>{
    hero.pose(612,0,0,false,0,0,null,{turn:.06,pitch:0})
    draw()
   }
-  function thumb(face,outfit=face){
+  function thumb(face,outfit=face%4){
    const key='farmer/'+face+'/'+outfit
    if(!portraits.has(key)){
     const saveAngle=angle;angle=-.16
@@ -1878,7 +1922,7 @@ const GearArt=(()=>{
   return {select,thumb,rotate(x){angle+=x;draw()},dispose(){if(hero)dispose(hero.root);holder.clear();hero=null}}
  }
  function farmerIcon(code){
-  const face=code%4,outfit=code>>2,key='farmer/'+face+'/'+outfit
+  const face=code%4+(code>=16?4:0),outfit=(code>>2)%4,key='farmer/'+face+'/'+outfit
   if(portraits.has(key))return portraits.get(key)
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=416
@@ -2260,8 +2304,8 @@ function validProgress(a){
   Number.isInteger(a.region)&&!!regions[a.region]&&(a.hybrid===-1||!!hybrids[a.hybrid])&&
   (a.perks==null||typeof a.perks==='object'&&!Array.isArray(a.perks))
 }
-// Packed appearance: face + 4 * outfit. -1 means no selection yet.
-function appearance(v){return Number.isInteger(v)&&v>=0&&v<16?v:-1}
+// Packed appearance: face + 4 * outfit + 16 * group. -1 means no selection yet.
+function appearance(v){return Number.isInteger(v)&&v>=0&&v<32?v:-1}
 function migrate(s){
  s.appearance=appearance(s.appearance)
  if(s.belt===true)s.coins+=420
@@ -5635,7 +5679,7 @@ function friends(list,id){
    q.userData.id=p.id
    q.userData.job=p.job
    q.userData.labelTask=-1
-   const style=Math.max(0,Rules.appearance(p.appearance)),slot=style>>2
+   const style=Math.max(0,Rules.appearance(p.appearance)),slot=(style>>2)%4
    const tint=['#6cffe0','#a5d8ff','#ffb682','#eabaff'][slot]||'#ffeb42'
    q.userData.paint=board(q,0,2.855,0,2.78,.736,(b,w,h)=>{
     b.clearRect(0,0,w,h)
@@ -5653,7 +5697,7 @@ function friends(list,id){
      lettering(b,text,w/2,211,Math.min(92,970/Math.max(1,text.length)),tint,'#242032')
     }
    })
-   q.userData.hero=GearArt.companion(q,style%4,slot)
+   q.userData.hero=GearArt.companion(q,style%4+(style>=16?4:0),slot)
    q.userData.gaze={turn:0,pitch:0,forward:1,side:0}
    q.userData.pace=0
    q.userData.hero.root.rotation.y=p.facing?.[0]??0
@@ -6658,8 +6702,8 @@ function makeRaidArena(kind,loadout,dark){
  const allies=[]
  function companion(i){
   const p=group(world)
-  p.userData.hero=GearArt.companion(p,i%4,i>>2)
-  ring(p,[0x8bffe1,0xa5ccff,0xffba68,0xd3a5ff][i>>2],.06,.6,.044)
+  p.userData.hero=GearArt.companion(p,i%4+(i>=16?4:0),(i>>2)%4)
+  ring(p,[0x8bffe1,0xa5ccff,0xffba68,0xd3a5ff][(i>>2)%4],.06,.6,.044)
   return p
  }
  const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
@@ -8009,7 +8053,7 @@ function empireScreen(){
  const improve=(key,label,desc)=>row(label+' · Lv.'+E[key],desc,E[key]>=240?'최대':btn(num(R.empireCost(s,key))+'원','empireBuy:'+key,'gold'))
  openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
 }
-let fitting=null,draftFace=-1,draftColor=-1,editingFarmer=false
+let fitting=null,draftFace=-1,draftColor=-1,draftGroup=1,editingFarmer=false
 function releaseFitting(){
  fitting?.dispose();fitting=null
 }
@@ -8018,7 +8062,7 @@ function farmerScreen(){
  if(menu!=='name'){
   editingFarmer=menu==='goal'
   const saved=R.appearance(s.appearance)
-  draftFace=saved<0?-1:saved%4;draftColor=saved<0?-1:saved>>2
+  draftFace=saved<0?-1:saved%4;draftColor=saved<0?-1:(saved>>2)%4;draftGroup=saved<0?1:saved>>4
  }
  const faces=ko?['삿갓','작업모','두건','니트 모자']:['Straw hat','Cap','Bandana','Beanie']
  const colors=ko?['청록','파랑','빨강','보라']:['Teal','Blue','Red','Purple']
@@ -8028,7 +8072,8 @@ function farmerScreen(){
  const dyes=colors.map((name,i)=>'<button type="button" data-dye="'+i+'" title="'+name+'" aria-label="'+name+'" style="--swatch:'+swatches[i]+'"></button>').join('')
  const preview='<div class="fitStage"><canvas width="416" height="416" aria-label="'+heading+'"></canvas><button type="button" data-turn="-1" aria-label="↶">‹</button><button type="button" data-turn="1" aria-label="↷">›</button></div>'
  const field='<input id="nick" placeholder="닉네임" aria-label="닉네임" autocomplete="off" enterkeyhint="done" value="'+esc(s.name)+'">'
- const options='<div class="fitOptions">'+field+'<div class="fitLabel">'+(ko?'캐릭터 선택':'Character')+'</div><div class="fitFaces">'+cards+'</div><div class="fitLabel">'+(ko?'옷 색상':'Outfit color')+'</div><div class="fitDyes">'+dyes+'</div></div>'
+ const groups='<div class="fitGroups"><button data-group="1">'+(ko?'남성':'Male')+'</button><button data-group="0">'+(ko?'여성':'Female')+'</button></div>'
+ const options='<div class="fitOptions">'+field+groups+'<div class="fitFaces">'+cards+'</div><div class="fitLabel">'+(ko?'옷 색상':'Outfit color')+'</div><div class="fitDyes">'+dyes+'</div></div>'
  openPanel('name',heading,'<div class="fitGrid">'+preview+options+'</div><div id="fitNote" role="status"></div>'+btn(editingFarmer?'저장':'농장 시작하기','name','full ok')+Locale.picker()+(online?btn('기존 계정 복구','restore','full'):''))
  const grid=$('.fitGrid'),canvas=grid.querySelector('canvas')
  function update(){
@@ -8036,13 +8081,25 @@ function farmerScreen(){
   for(const b of grid.querySelectorAll('[data-face]'))b.setAttribute('aria-pressed',+b.dataset.face===draftFace)
   for(const b of grid.querySelectorAll('[data-dye]'))b.setAttribute('aria-pressed',+b.dataset.dye===color)
   $('#fitNote').textContent=draftFace<0?(ko?'원하는 농부를 골라 줘.':'Choose your farmer.'):(ko?'한글·영문·숫자만 가능해. 욕설과 선정적인 이름은 쓸 수 없어.':'Use Korean or Latin letters and numbers. Keep it friendly.')
-  fitting?.select(face,color)
+  for(const b of grid.querySelectorAll('[data-group]'))b.setAttribute('aria-pressed',+b.dataset.group===draftGroup)
+  if(fitting){
+   try{
+    for(const b of grid.querySelectorAll('[data-face]')){
+     const key=+b.dataset.face+4*draftGroup
+     if(b.dataset.key===String(key))continue
+     const img=new Image();img.alt='';img.draggable=false;img.src=fitting.thumb(key)
+     b.replaceChildren(img);b.dataset.key=key
+    }
+    fitting.select(face+4*draftGroup,color)
+   }catch{releaseFitting();grid.classList.add('noPreview')}
+  }
  }
  grid.onclick=e=>{
   const b=e.target.closest('button')
   if(!b)return
   if(b.hasAttribute('data-turn'))return fitting?.rotate(+b.dataset.turn*Math.PI/3)
   $('#msg').textContent=''
+  if(b.hasAttribute('data-group'))draftGroup=+b.dataset.group
   if(b.hasAttribute('data-face'))draftFace=+b.dataset.face
   if(b.hasAttribute('data-dye'))draftColor=+b.dataset.dye
   update()
@@ -8053,9 +8110,6 @@ function farmerScreen(){
  canvas.onlostpointercapture=()=>{drag=null}
  try{
   fitting=GearArt.fittingRoom(canvas)
-  for(const b of grid.querySelectorAll('[data-face]')){
-   const img=new Image();img.alt='';img.draggable=false;img.src=fitting.thumb(+b.dataset.face);b.replaceChildren(img)
-  }
  }catch(err){releaseFitting();grid.classList.add('noPreview')}
  update()
 }
@@ -8937,7 +8991,7 @@ async function action(id){
   if(menu!=='name'||!$('#nick'))return show('name')
   if(draftFace<0){$('.fitFaces button').focus();return msg(Locale.intl?'Choose your farmer.':'캐릭터를 먼저 골라 줘.')}
   let after=waiting
-  const appearance=draftFace+4*(draftColor<0?draftFace:draftColor)
+  const appearance=draftFace+4*(draftColor<0?draftFace:draftColor)+16*draftGroup
   await send({type:'name',name:$('#nick').value,appearance})
   if(friendSaveActive&&personalProgress){
    personalProgress.appearance=s.appearance;personalProgress.name=s.name
