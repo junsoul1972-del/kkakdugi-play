@@ -563,6 +563,7 @@ body{--line:#292039;--ink:#292039}
 #main .languageChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:8px 0 14px}
 #main .languageChoices button{min-height:48px;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-size:15px}
 #main .languageChoices button[aria-current=true]{outline:2px solid #459c32;outline-offset:1px}
+#main .globalPlayerList{max-height:260px;overflow-y:auto;overscroll-behavior:contain;padding:3px;display:flex;flex-direction:column;gap:6px}
 #main #language{flex:1;color:#201a34;font:600 16px system-ui,sans-serif;background:white;margin:0;padding:7px;border:2px solid #1d1c45;min-height:43px}
 .intl body{font-family:system-ui,sans-serif;font-weight:650}
 .intl #panel:not(.adminPanel) :is(button,small,p,h2,h3,.row>div,.tabs>*){overflow-wrap:anywhere;white-space:normal;min-width:0}
@@ -5209,7 +5210,7 @@ function friendRoom(){
  }
  function adminUsers(){
   if(!active())return []
-  return people.filter(p=>p.id!==mine&&p.session).map(p=>({...p.stats,id:'peer-'+p.id+'-'+p.session,name:p.name,sameRoom:true,admin:false}))
+  return people.filter(p=>p.id!==mine&&p.session).map(p=>({...p.stats,id:'peer-'+p.id+'-'+p.session,name:p.name,roomSession:p.session,sameRoom:true,admin:false}))
  }
  async function adminRemote(o,targets){
   if(!soloAdmin||!active()||!roomAdminOps.has(o.op))throw Error('친구 방에서 사용할 수 없는 관리자 명령이야.')
@@ -5250,7 +5251,7 @@ function friendRoom(){
   tell({t:'fight',block,items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
- return {active,screen,action,fight,adminRemote,adminUsers,invite:valid(invite),get people(){return people},get mine(){return mine},get raid(){return raid}}
+ return {active,screen,action,fight,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
 }
 
 const pages=location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
@@ -5454,6 +5455,150 @@ function pickOwnerFile(){
 const coop=pages?friendRoom():null
 let soloAdmin=false
 let soloUndo
+function adminDirectory(){
+ const hubId='kkakdugi-play-admin-v2-junsoul1972-del',random=()=>hexOf(crypto.getRandomValues(new Uint8Array(12)))
+ let peer=null,role='',link=null,clientSession='',hubSession='',verified=false,lastReply=0,nextTry=0,publicKey
+ const users=new Map(),waiting=new Map(),seen=new Set()
+ const owner=()=>soloAdmin&&!!soloRoomSigner
+ const verify=async(body,sig)=>{
+  if(typeof body!=='string'||body.length>4096||typeof sig!=='string'||!/^[a-f0-9]{128}$/.test(sig))return false
+  publicKey??=crypto.subtle.importKey('jwk',roomAdminPublic,{name:'ECDSA',namedCurve:'P-256'},false,['verify'])
+  return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},await publicKey,bytes(sig),encode(body))
+ }
+ async function signed(b){
+  if(!owner())throw Error('관리자 인증이 필요해.')
+  const body=JSON.stringify(b),sig=hexOf(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},soloRoomSigner,encode(body)))
+  return {body,sig}
+ }
+ function sync(){if(soloAdmin&&net.admin)net.users=soloAdminUsers()}
+ function send(c,m){if(!c?.open)throw Error('연결이 끊겼어.');c.send(m)}
+ function stop(){
+  const old=peer
+  peer=null;link=null;verified=false;role='';seen.clear();users.clear()
+  for(const p of waiting.values()){clearTimeout(p.timer);p.reject(Error('관리자 연결이 종료됐어.'))}waiting.clear()
+  old?.destroy();sync()
+ }
+ function profile(){
+  return {name:s.name,level:s.level,roomSession:coop?.active()?coop.session:'',stats:{...R.labProfile(s),route:s.route,speed:s.speed,luck:s.luck,until:s.until}}
+ }
+ function clean(p){
+  try{
+   if(typeof p?.name!=='string'||p.name.length>15||!Array.isArray(p.level)||p.level.length!==5)return null
+   return {...coop.cleanAdminStats(p),name:R.nickname(p.name),roomSession:/^[a-f0-9]{20}$/.test(p.roomSession||'')?p.roomSession:''}
+  }catch{return null}
+ }
+ function clientProfile(){if(verified&&link?.open&&s.name)try{send(link,{t:'profile',p:profile()})}catch{}}
+ async function onClient(c,m){
+  try{
+   if(c!==link||!m)return
+   if(m.t==='challenge'){
+    if(verified||!await verify(m.body,m.sig))return
+    const b=JSON.parse(m.body)
+    if(b.type!=='hello'||b.session!==clientSession||!/^[a-f0-9]{24}$/.test(b.hub)||c!==link)return
+    hubSession=b.hub;verified=true;lastReply=Date.now();clientProfile();return
+   }
+   if(!verified)return
+   if(m.t==='ping'){lastReply=Date.now();return}
+   if(m.t!=='command'||!await verify(m.body,m.sig))return
+   const b=JSON.parse(m.body)
+   if(c!==link||!verified||b.type!=='command'||b.hub!==hubSession||b.session!==clientSession||!/^[a-f0-9]{24}$/.test(b.nonce)||seen.has(b.nonce)||seen.size>=10000||!roomAdminOps.has(b.cmd?.op))return
+   seen.add(b.nonce)
+   let ok=false
+   try{
+    const next=structuredClone(s)
+    applyAdminCommand(next,b.cmd)
+    if(b.cmd.op!=='notice'){s=next;put('save',JSON.stringify(s));paint();toast('관리자가 농장에 변경 사항을 적용했어.')}
+    ok=true
+   }catch{}
+   send(c,{t:'ack',nonce:b.nonce,ok});clientProfile()
+  }catch{}
+ }
+ function accept(c){
+  const current=peer
+  let entry=null
+  c.on('error',()=>c.close())
+  c.on('close',()=>{if(entry&&users.get(entry.session)===entry){users.delete(entry.session);sync()}})
+  c.on('open',()=>{
+   if(peer!==current||!owner()||role!=='owner'||c.serialization!=='json')return c.close()
+   const deadline=setTimeout(()=>{if(!entry)c.close()},10000)
+   c.on('data',async m=>{
+    try{
+     if(peer!==current||!owner()||!m)return
+     if(m.t==='hello'&&!entry){
+      if(!/^[a-f0-9]{24}$/.test(m.session)||users.has(m.session)||users.size>=128)return c.close()
+      entry={session:m.session,c,last:Date.now(),p:null};users.set(entry.session,entry);clearTimeout(deadline)
+      const packet=await signed({type:'hello',session:entry.session,hub:hubSession})
+      if(peer===current&&users.get(entry.session)===entry)send(c,{t:'challenge',...packet})
+     }else if(entry&&users.get(entry.session)===entry){
+      if(m.t==='profile'){
+       const p=clean(m.p)
+       if(!p)return
+       entry.p=p;entry.last=Date.now();send(c,{t:'ping'});sync()
+      }else if(m.t==='ack'){
+       const w=waiting.get(m.nonce)
+       if(w?.entry!==entry)return
+       waiting.delete(m.nonce);clearTimeout(w.timer);m.ok===true?w.resolve():w.reject(Error('플레이어가 명령을 적용하지 못했어.'))
+      }
+     }
+    }catch{}
+   })
+  })
+ }
+ function start(){
+  if(!pages||!s.name||!window.Peer||!window.RTCPeerConnection)return
+  const mode=owner()?'owner':'client'
+  if(peer&&role!==mode){stop();nextTry=0}
+  if(peer||Date.now()<nextTry)return
+  nextTry=Date.now()+15000
+  role=mode;verified=false;clientSession=random();hubSession=random();seen.clear()
+  let p
+  try{p=peer=new Peer(mode==='owner'?hubId:hubId+'-p-'+random(),{secure:true,debug:0})}catch{peer=null;return}
+  const failed=()=>{if(peer===p){stop();nextTry=Date.now()+15000}}
+  p.on('error',failed);p.on('close',failed)
+  p.on('disconnected',failed)
+  p.on('connection',c=>{if(peer===p&&role==='owner')accept(c);else c.close()})
+  p.on('open',()=>{
+   if(peer!==p||role==='owner'){sync();return}
+   const c=link=p.connect(hubId,{reliable:true,serialization:'json'})
+   c.on('error',failed);c.on('close',failed);c.on('data',m=>void onClient(c,m))
+   c.on('open',()=>{if(link===c)send(c,{t:'hello',session:clientSession})})
+   setTimeout(()=>{if(peer===p&&!verified)failed()},12000)
+  })
+ }
+ function tick(){
+  if(peer&&role!==(owner()?'owner':'client')){stop();nextTry=0}
+  start()
+  if(role==='client'){
+   if(verified&&Date.now()-lastReply>20000){stop();nextTry=0;return}
+   clientProfile()
+  }else if(role==='owner'){
+   for(const e of users.values())if(Date.now()-e.last>20000){users.delete(e.session);e.c.close()}
+   sync()
+  }
+ }
+ function list(){
+  if(role!=='owner')return []
+  const same=new Set((coop?.adminUsers()||[]).map(p=>p.id.split('-').pop()))
+  return [...users.values()].filter(e=>e.p&&e.c.open).map(e=>({...e.p,id:'global-'+e.session,sameRoom:!!e.p.roomSession&&same.has(e.p.roomSession),admin:false}))
+ }
+ async function remote(o,ids){
+  if(!owner()||role!=='owner'||!roomAdminOps.has(o.op))throw Error('전체 접속자 관리 연결을 확인해 줘.')
+  const results=await Promise.allSettled(ids.map(async id=>{
+   const e=users.get(id.slice(7));if(!e?.p||!e.c.open)throw Error('플레이어가 나갔어.')
+   const nonce=random(),packet=await signed({type:'command',hub:hubSession,session:e.session,nonce,cmd:o})
+   return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{waiting.delete(nonce);reject(Error('응답 시간이 초과됐어.'))},8000)
+    waiting.set(nonce,{entry:e,timer,resolve,reject})
+    try{send(e.c,{t:'command',...packet})}catch(err){clearTimeout(timer);waiting.delete(nonce);reject(err)}
+   })
+  }))
+  const ok=results.filter(v=>v.status==='fulfilled').length
+  if(ok!==ids.length)throw Error('접속자 '+ok+'/'+ids.length+'명 적용 완료 · 나머지는 응답을 확인하지 못했어.')
+ }
+ setInterval(tick,3000);window.addEventListener('pagehide',stop)
+ return {list,remote,tick,stop,get ready(){return role==='owner'&&!!peer?.open}}
+}
+const directory=pages?adminDirectory():null
 function applyAdminCommand(s,o){
   const int=(v,min,max)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<min||n>max)throw Error('값을 확인해 줘.');return n}
   const end=()=>Date.now()+int(o.time,1,43200)*60000
@@ -5474,20 +5619,29 @@ function applyAdminCommand(s,o){
    default:throw Error('서버에서만 사용할 수 있어.')
   }
 }
-function soloAdminUsers(){return [{...R.labProfile(s),id:'solo',name:s.name,level:s.level,route:s.route,speed:s.speed,until:s.until,luck:s.luck,sameRoom:true,admin:true},...(coop?.adminUsers()||[])]}
+function soloAdminUsers(){
+ const world=directory?.list()||[],sessions=new Set(world.map(v=>v.roomSession).filter(Boolean)),nearby=(coop?.adminUsers()||[]).filter(v=>!sessions.has(v.roomSession))
+ return [{...R.labProfile(s),id:'solo',name:s.name,level:s.level,route:s.route,speed:s.speed,until:s.until,luck:s.luck,sameRoom:true,admin:true},...nearby,...world]
+}
 async function soloRequest(o){
  let result
  if((pages||soloProof)&&o.type==='code'&&!Object.hasOwn(R.codes,R.clean(o.code).replace(/\s/g,'').toUpperCase())){
-  if(await checkSoloCode(o.code)){soloAdmin=true;if(s.perks)s.perks.enabled=true;result={s,accessGranted:true}}
+  if(await checkSoloCode(o.code)){soloAdmin=true;if(s.perks)s.perks.enabled=true;directory?.tick();result={s,accessGranted:true}}
  }
  if(o.type==='draw'&&o.pass&&!soloAdmin)throw Error('관리자 전용이야.')
  if(o.type==='admin'){
   if(!soloAdmin)throw Error('관리자 인증이 필요해.')
-  let remote=[]
+  const targets=soloAdminUsers()
   const self=o.id==='solo'||o.id==='room'||o.id==='all'
-  if(o.id!=='solo'&&coop?.active())remote=o.id==='room'||o.id==='all'?coop.adminUsers().map(p=>p.id):[o.id]
-  if(!self&&!remote.length)throw Error('친구 방에 접속해 줘.')
-  if(remote.length){if(!roomAdminOps.has(o.op))throw Error('친구에게 사용할 수 없는 명령이야.');await coop.adminRemote(o,remote)}
+  const remote=targets.filter(p=>p.id!=='solo'&&(o.id==='all'||o.id==='room'&&p.sameRoom||p.id===o.id)).map(p=>p.id)
+  if(!self&&!remote.length)throw Error('플레이어가 접속을 종료했어.')
+  if(remote.length){
+   if(!roomAdminOps.has(o.op))throw Error('다른 플레이어에게 사용할 수 없는 명령이야.')
+   const nearby=remote.filter(id=>id.startsWith('peer-')),world=remote.filter(id=>id.startsWith('global-'))
+   const tasks=[...(nearby.length?[coop.adminRemote(o,nearby)]:[]),...(world.length?[directory.remote(o,world)]:[])]
+   const results=await Promise.allSettled(tasks),failed=results.find(v=>v.status==='rejected')
+   if(failed)throw failed.reason
+  }
   const before=structuredClone(s)
   if(self){if(o.op==='undo'){if(!soloUndo)throw Error('취소할 명령이 없어.');R.revert(s,soloUndo);soloUndo=null}else applyAdminCommand(s,o)}
   if(self&&o.op!=='undo')soloUndo=R.changes(before,s)
@@ -5934,11 +6088,11 @@ function adminScreen(reset=false){
  if(!net.admin)return
  const scroll=reset||menu!=='admin'?0:$('#main').scrollTop
  if(menu!=='admin'){A.forgeDraft=null;A.forgeItem=null;A.picker=false;A.scope=0;A.random=false;myTarget=net.id;A.levelDraft=null}
- const peerRoom=!!coop?.active(),multi=online||peerRoom
+ const peerRoom=!!coop?.active(),multi=online||pages
  const users=net.users||[]
- if(peerRoom&&A.scope===2)A.scope=1
+ if(pages&&A.scope===1&&!peerRoom)A.scope=2
  if(!multi){A.scope=0;myTarget=net.id;A.picker=false}
- if(!users.some(u=>u.id===myTarget)){myTarget=net.id;A.levelDraft=null;A.forgeDraft=null}
+ if(!users.some(u=>u.id===myTarget)){const oldSession=myTarget?.startsWith('peer-')?myTarget.split('-').pop():null;myTarget=(oldSession&&users.find(u=>u.roomSession===oldSession)?.id)||net.id;A.levelDraft=null;A.forgeDraft=null}
  const p=users.find(u=>u.id===myTarget),t=A.tab,one=A.scope===0
  A.stamp=adminStamp()
  let html=ab(s.fly?'비행 끄기':'비행 켜기　•　E 상승 / Q 하강','flight','gold')
@@ -5954,11 +6108,14 @@ function adminScreen(reset=false){
  }
  if(t!==8&&!(t===5&&A.move!==0)){
   if(multi){
-   if(peerRoom)html+=line(ab('한 명','scope:0',one?'purple':'blue'),ab('현재 방 전체','scope:1',A.scope===1?'purple':'blue'),ab('랜덤 1명','scope:3',A.random?'purple':'blue'))
+   if(pages){
+    html+=line(ab('한 명','scope:0',one?'purple':'blue'),...(peerRoom?[ab('현재 방 전체','scope:1',A.scope===1?'purple':'blue')]:[]),ab('모든 접속자','scope:2',A.scope===2?'purple':'blue'),ab('랜덤 1명','scope:3',A.random?'purple':'blue'))
+    html+=note(!soloRoomSigner?'전체 방 관리를 사용하려면 설정에서 기존 인증 파일을 다시 등록 후 코드를 입력해 줘.':directory?.ready?'전체 방 연결 중 · '+Math.max(0,users.length-1)+'명 접속':'전체 방 접속자 연결을 준비 중이에요.')
+   }
    else html+=segments(t===6?['한 명','랜덤 1명']:['한 명','현재 서버','모든 서버','랜덤 1명'],'scope',A.scope)
   }
   html+=note(!multi?'혼자 플레이 중 · 내 농장에만 적용돼요.':one?'대상을 선택한 뒤 아래에서 작업을 골라 주세요.':A.scope===1?'현재 방의 접속자 전체에게 적용돼요.':'이 서버의 모든 방에 접속한 플레이어에게 적용돼요.')
-  if(one&&multi&&A.picker&&!peerRoom){
+  if(one&&online&&A.picker){
    html+=peerRoom?ab('목록 닫기','list:2'):segments(['현재 서버','다른 서버','닫기'],'list',A.away?1:0)
    const group=users.filter(u=>A.away?!u.sameRoom:u.sameRoom)
    A.page=Math.min(A.page,Math.max(0,Math.ceil(group.length/4)-1))
@@ -5968,7 +6125,10 @@ function adminScreen(reset=false){
    return finish()
   }
   if(one){
-   if(peerRoom)html+=users.map(u=>profileCard(u,u.id===myTarget,'pick:'+u.id)).join('')
+   if(pages){
+    html+='<div class="globalPlayerList">'+users.map(u=>profileCard(u,u.id===myTarget,'pick:'+u.id).replace(' · Lv.',(u.id==='solo'?' · 나':u.sameRoom?' · 현재 방':' · 다른 방')+' · Lv.')).join('')+'</div>'
+    if(users.length===1)html+=note('다른 플레이어가 최신 게임에 접속하면 여기에 닉네임이 나타나요.')
+   }
    else if(p)html+=profileCard(p,true,multi?'picker':'self')
    if(multi&&!p)html+=ab('접속자 선택 · 이전 대상 없음','picker')
    if(!p)return finish()
@@ -5991,7 +6151,7 @@ function adminScreen(reset=false){
     html+=note('선택한 플레이어 관리')+field('mins','이용 제한 시간(분)',1,43200)
     html+=line(ab('시간 제한','ban','red'),ab('영구 제한','forever','red'),ab('닉네임 초기화','resetName','purple'))
    }
-   if(peerRoom)html+=note('친구 방 공지만 적용돼요. 이용 제한과 닉네임 초기화는 전용 서버에서만 가능해요.')
+   if(pages)html+=note('접속 중인 플레이어에게 공지를 보낼 수 있어요. 영구 이용 제한과 닉네임 초기화는 전용 서버에서만 가능해요.')
    else html+=note('이용 제한 목록')+(net.bans.map(v=>ab(esc(v.name||'농부')+'　·　'+(v.banned===Number.MAX_SAFE_INTEGER?'영구':Math.max(1,Math.ceil((v.banned-Date.now())/60000))+'분 남음')+'　·　해제','unban:'+v.id)).join('')||note('이용 제한 중인 플레이어가 없어요.'))
   }else html+=note('다른 플레이어에게 보내는 공지와 이용 제한은 멀티 서버에서 사용할 수 있어요.')
  }else if(t===3){
@@ -6342,7 +6502,7 @@ async function action(id){
  case 'pairPages':if(pages)pickOwnerFile();break
  case 'unpairPages':
   if(pages&&confirm('이 브라우저에서 관리자 기기 등록을 해제할까? 다시 등록하려면 개인 인증 파일이 필요해.')){
-   await deviceStore('delete');soloRoomSigner=null;soloAdmin=false;if(s.perks)s.perks.enabled=false;soloUndo=null;net.admin=false;net.canUndo=false;net.users=[];closePanel();toast('기기 등록을 해제했어.')
+   await deviceStore('delete');soloRoomSigner=null;soloAdmin=false;directory?.tick();if(s.perks)s.perks.enabled=false;soloUndo=null;net.admin=false;net.canUndo=false;net.users=[];closePanel();toast('기기 등록을 해제했어.')
   }
   break
  case 'login':await send({type:'auth',key:$('#key').value});show('admin');break
