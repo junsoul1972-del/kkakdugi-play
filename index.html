@@ -750,6 +750,49 @@ body.arena #panel #main #battle[data-state=won] .bossLoot{background:#151128f7;b
 #battle[data-state=won] #chain{display:none}
 #battle[data-state=danger] [data-do=block]{outline:3px solid #ffe479;outline-offset:2px}
 #battle[data-state=won] .raidAim{display:none}
+
+/* First-person raid navigation */
+#raidMap,#raidDistance,#walkHelp,#combatStick,body.arena #main #dashBtn{position:absolute;z-index:1}
+#raidMap{top:max(2.6vh,12px);left:2vw;width:clamp(100px,14vw,170px);pointer-events:none}
+#raidDistance,#walkHelp{border-radius:9px;padding:5px 10px;background:#111728d9;pointer-events:none}
+#raidDistance{color:#8effd9;left:50%;top:16%;transform:translateX(-50%);font-size:clamp(13px,1.9vh,18px);white-space:nowrap}
+#raidDistance.far{color:#ffd160}
+#walkHelp{left:2vw;bottom:4vh;font-size:15px}
+body.arena #main #dashBtn{right:3vw;bottom:4vh;padding:10px 14px;background:linear-gradient(#bc8afa,#7848cd);border:3px solid #1b102f;color:white;box-shadow:inset 0 2px #fff6,0 4px #1b102f;border-radius:16px;font-size:19px;text-shadow:0 2px #331254;touch-action:none;min-width:86px}
+body.arena #main #dashBtn.spent{background:#47465f}
+#dashBtn kbd{margin-left:8px;color:#221f36;text-shadow:none}
+#combatStick{display:none;touch-action:none;user-select:none}
+#battle[data-state=safe]{--signal:#87ffbd}
+#battle[data-state=safe] .vignette{box-shadow:inset 0 0 50px #24e08c47}
+#battle[data-state=won] :is(#raidMap,#walkHelp,#combatStick,#dashBtn,#raidDistance){visibility:hidden}
+@media(pointer:coarse),(max-width:925px){
+ #walkHelp,#dashBtn kbd{display:none}
+ #combatStick{display:grid;place-items:center;bottom:max(16px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left));width:clamp(96px,23vw,126px);aspect-ratio:1;background:#18264280;border:2px solid #ffffffa8;border-radius:50%;box-shadow:inset 0 0 0 9px #10172952,0 3px 9px #1116}
+ #combatStick b{display:block;width:47%;aspect-ratio:1;border-radius:50%;background:linear-gradient(#fff,#b8dcef);border:2px solid #3c3e61;box-shadow:0 3px 0 #1d1b3b73;pointer-events:none}
+ #battle .combatBar{width:100%;bottom:max(22px,env(safe-area-inset-bottom))}
+ #battle .combatKeys{justify-content:flex-end;padding-right:14px;gap:8px;pointer-events:none}
+ body.arena #main #battle .combatKeys button{pointer-events:auto;max-width:min(28vw,144px);font-size:18px;padding:4px;gap:4px;height:62px;touch-action:none}
+ body.arena #main #battle .combatKeys button[data-do=dark]{position:absolute;right:114px;bottom:74px;height:42px;font-size:12px}
+ body.arena #main #dashBtn{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 74px);right:14px;height:45px;min-width:85px;padding:2px 10px;font-size:17px}
+ #battle .charge{margin-bottom:94px;width:46%}
+ #raidMap{top:136px;width:94px}
+ #raidDistance{top:132px}
+}
+@media(max-height:540px){
+ #walkHelp{display:none}
+ #raidMap{width:min(22vh,100px);top:9px}
+ #raidDistance{top:82px;font-size:12px;padding:2px 8px}
+ #battle .combatBar{bottom:12px}
+ #battle .combatKeys{justify-content:flex-end;gap:6px;padding-right:10px}
+ body.arena #main #battle .combatKeys button{max-width:15vw;height:52px;font-size:15px}
+ body.arena #main #battle .combatKeys button[data-do=dark]{right:10px;bottom:114px;height:38px;max-width:100px}
+ #battle #cue{left:23%;width:43%;bottom:12px;font-size:15px}
+ #battle .charge{margin:0;width:40%;left:24%;bottom:0}
+ body.arena #main #dashBtn{right:10px;bottom:70px;height:39px;min-width:74px;padding:4px;font-size:15px}
+ #combatStick{width:min(26vh,105px)}
+ #battle .raidItem{width:31px}
+}
+@media(max-width:380px),(max-width:650px) and (max-height:500px){#battle .combatKeys .raidItem{display:none}}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1568,23 +1611,43 @@ const bosses=[
  {name:'서리 양배추',move:'얼음 이중타',hint:'강타 후 1.6초 뒤 한 번 더 방어해!',times:[3900,1600],guard:940,hp:3900},
  {name:'화산 고추',move:'불씨 흡수',hint:'방어를 놓치면 보스가 체력을 회복해!',times:[3500,2900,2300],guard:860,hp:7600}
 ]
+// X/Z are world coordinates. An attack targets the position at wind-up,
+ // never the player's new position at impact.
+const arena={inner:5.4,outer:10.4,reach:7.7,spawn:7.25,width:[2.15,1.75,1.38]}
+function arenaPoint(p){
+ if(Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)){
+  const d=Math.hypot(...p)
+  if(d>=arena.inner-.01&&d<=arena.outer+.01)return [p[0],p[1]]
+ }
+ return [0,arena.spawn]
+}
+function inBlast(kind,mark,point){
+ const [x,z]=arenaPoint(point),[u,v]=arenaPoint(mark),d=Math.hypot(u,v),w=arena.width[kind]
+ if(kind===1)return x*u+z*v>=0&&Math.abs(x*v-z*u)<=w*d
+ if(kind===2)return Math.abs(Math.hypot(x,z)-d)<=w
+ return Math.hypot(x-u,z-v)<=w
+}
 function raidStart(s,t){
  const kind=s.wins%bosses.length,b=bosses[kind]
  return {kind,phase:0,hp:b.hp,max:b.hp,n:1,end:t+60000,pulse:t+b.times[0],stun:0}
 }
 function raidTurn(r,team,player,block,t){
  const b=bosses[r.kind]
+ for(const v of team)if(!v.mark)v.mark=arenaPoint(v.place)
  if(t>=r.pulse){
   let absorb=false
   for(const v of team){
-   if(v.guard===r.pulse)r.hp-=Math.ceil(8*power(v.s,4))
-   else{v.stun=t+(1400+350*(team.length-1))/power(v.s,4);absorb=true}
+   const danger=inBlast(r.kind,v.mark,v.place)
+   v.outcome=!danger?'dodge':v.guard===r.pulse?'parry':'hit'
+   if(v.outcome==='parry')r.hp-=Math.ceil(8*power(v.s,4))
+   if(v.outcome==='hit'){v.stun=t+(1400+350*(team.length-1))/power(v.s,4);absorb=true}
+   v.mark=arenaPoint(v.place)
   }
   if(absorb&&r.kind===2&&r.hp>0)r.hp=Math.min(r.max,r.hp+Math.ceil(r.max*.04))
   r.phase=(r.phase+1)%b.times.length;r.pulse=t+b.times[r.phase]
  }
  if(block&&r.pulse-t<=b.guard)player.guard=r.pulse
- if(block!==null&&!block&&t>=(player.stun||0)&&t>=(player.hit||0)){
+ if(block!==null&&!block&&Math.hypot(...arenaPoint(player.place))<=arena.reach&&t>=(player.stun||0)&&t>=(player.hit||0)){
   player.hit=t+155;r.hp-=Math.ceil(12*power(player.s,3))
  }
  r.hp=Math.max(0,r.hp)
@@ -2051,7 +2114,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -5203,14 +5266,14 @@ function makeRaidArena(kind,loadout,dark){
  for(let i=0;i<32;i++){
   const a=i*Math.PI/16,x=Math.cos(a),z=Math.sin(a)
   const tile=box(world,rim,x*5.15,.002,z*5.15,i%4?.1:.25,.035,i%4?.28:.5,false);tile.rotation.y=-a+Math.PI/2
-  if(z<.3){
+  if(z<=1){
    const h=7+Math.sin(i*4.7)*4
    spire(world,stone,x*19,h*.5-2,z*19,4.8,h,4.8).rotation.z=x*.22
   }
  }
  for(const side of [-1,1]){
   for(let j=0;j<5;j++){
-   const p=group(world,side*(3.5+1.46*j),0,-8+j*2),h=5.6-j*.62
+   const p=group(world,side*(6+1.65*j),0,-11+j*2.25),h=5.6-j*.62
    box(p,stone,0,h/2,0,.85,h,.85)
    for(const y of [.4,h-.32,h])box(p,rim,0,y,0,1.04,.16,1.04)
    box(p,kind===1?0x1c73b8:0x981e37,0,h-1.56,.46,.64,2.26,.055)
@@ -5219,7 +5282,7 @@ function makeRaidArena(kind,loadout,dark){
   }
   for(let j=0;j<7;j++){
    const h=.6+Math.sin(j*4)**2*2
-   spire(world,j%2?stone:leaf,side*(3.9+j*.77),h*.5,-1.8-j*.46,.63,h,.63).rotation.z=-side*.28
+   spire(world,j%2?stone:leaf,side*(11.8+j*.55),h*.5,-1.8-j*.46,.63,h,.63).rotation.z=-side*.28
   }
  }
  // Concentric stone inlay with fine cracks, enamel and a gilded border.
@@ -5272,7 +5335,7 @@ function makeRaidArena(kind,loadout,dark){
  for(const side of [-1,1]){
   for(let j=0;j<4;j++){
    const height=4.55-j*.58
-   const x=side*(4.14+j*1.46),z=-7.25+j*2
+   const x=side*(6.82+j*1.65),z=-9.88+j*2.25
    const arch=box(world,stone,x,height,z,2.9,.35,.42)
    arch.rotation.set(0,-side*.94,-.22*side)
    const rail=box(world,rim,x,height+.17,z,2.94,.075,.45)
@@ -5283,7 +5346,7 @@ function makeRaidArena(kind,loadout,dark){
    ball(p,fireColor,0,0,0,.285,.36,.285,false)
    glow(p,fireColor,0,0,.3,2,.83)
   }
-  const x=side*3.48,z=2.5
+  const x=side*11.72,z=2.5
   disc(world,stone,x,.48,z,.44,.97,.44)
   disc(world,rim,x,.93,z,.51,.16,.51)
   for(let j=-1;j<=1;j++)spire(world,j===0?0xfff7bd:fireColor,x+j*.15,1.37,z,.17,j===0?1.02:.69,.18,false).rotation.z=-j*.28
@@ -5306,6 +5369,14 @@ function makeRaidArena(kind,loadout,dark){
   }
  }
  staticBatch()
+ for(let j=0;j<11;j++){
+  const a=(j-5)*.315
+  const x=12.65*Math.sin(a),z=12.65*Math.cos(a),h=4.2+.9*Math.cos(j*1.6)
+  box(world,stone,x,h/2,z,.93,h,.93).rotation.y=a
+  for(const y of [h-.3,h])box(world,rim,x,y,z,1.16,.15,1.16).rotation.y=a
+  ball(world,fireColor,x,h+.46,z,.26,.47,.26,false)
+  glow(world,fireColor,x,h+.46,z,2,.8)
+ }
  const dust=new Float32Array(210*3)
  for(let i=0;i<dust.length;i+=3){dust[i]=Math.sin(i*17)*11;dust[i+1]=i%31*.3;dust[i+2]=Math.cos(i*24.3)*7-2}
  const motes=new T.Points(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(dust,3)),new T.PointsMaterial({color:fire,size:.046,transparent:true,opacity:.85}))
@@ -5401,7 +5472,7 @@ function makeRaidArena(kind,loadout,dark){
  }
  ball(head,ink,0,-.49,1.175,.49,.197,.109)
  for(const d of [-1,1])spire(head,0xfff8ef,d*.28,-.475,1.29,.09,.225,.08).rotation.z=Math.PI
- const danger=ring(world,0xff4026,.035,2.85,.025)
+
  const ripple=ring(world,fire,.045,1,.015)
  // Staggered waves of roots, alternating frost shards and inward flying embers.
  const hazards=Array.from({length:16},(_,i)=>{
@@ -5424,12 +5495,79 @@ function makeRaidArena(kind,loadout,dark){
  const sword=GearArt.model(3,loadout[3],dark),shield=GearArt.model(4,loadout[4],dark)
  cam.add(sword,shield)
  const arc=mesh(cam,new T.TorusGeometry(1,.018,5,52,1.96),0xfff4b7,0,0,-1,1,1,1,false)
+ // The floor and radar use the exact radius or strip width used by raidTurn.
+ const wZone=Rules.arena.width[kind],target=group(world)
+ const paintZone=new T.MeshBasicMaterial({color:0xff273c,transparent:true,opacity:.44,depthWrite:false,side:T.DoubleSide})
+ const lineZone=new T.MeshBasicMaterial({color:0xffaf69,side:T.DoubleSide})
+ function patch(shape,mat,z=0,x=0){
+  const m=new T.Mesh(shape,mat);target.add(m);m.rotation.x=-Math.PI/2;m.position.set(x,mat===paintZone?.065:.085,z);return m
+ }
+ let fireRings=[]
+ if(kind===0){
+  patch(new T.CircleGeometry(wZone,64),paintZone)
+  patch(new T.RingGeometry(wZone-.086,wZone,64),lineZone)
+ }else if(kind===1){
+  patch(new T.PlaneGeometry(wZone*2,11.3),paintZone,5.65)
+  for(const d of [-1,1])patch(new T.PlaneGeometry(.085,11.3),lineZone,5.65,d*(wZone-.042))
+ }else{
+  fireRings=[patch(new T.RingGeometry(1,2,96),paintZone),patch(new T.RingGeometry(1,2,96),lineZone),patch(new T.RingGeometry(1,2,96),lineZone)]
+ }
+ // Lift a translucent boundary above the ground so the near edge is visible in first person.
+ const warningGeo=kind===1?new T.PlaneGeometry(11.25,1):new T.CylinderGeometry(1,1,1,72,1,true)
+ const edgeMat=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,
+  uniforms:{intensity:{value:0}},
+  vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec2 v;uniform float intensity;void main(){float f=1.-smoothstep(.52,.99,v.y);float a=step(.76,fract(v.x*24.+v.y*3.));float rim=step(.88,v.y)*step(v.y,.92);gl_FragColor=vec4(1.,.08+.27*a+.48*rim,.06,((.49+.38*a)*f+.9*rim)*intensity);}'
+ })
+ const edges=[]
+ for(const side of [-1,1]){
+  if(!kind&&side===1)break
+  const edge=new T.Mesh(warningGeo,edgeMat);target.add(edge);edges.push(edge)
+  edge.position.y=1.47;edge.scale.y=2.94
+  if(kind===1){edge.position.x=side*wZone;edge.position.z=5.62;edge.rotation.y=Math.PI/2}
+  if(kind===0)edge.scale.x=edge.scale.z=wZone
+ }
+ let lastRadius=-1,slamAt=[0,Rules.arena.spawn],avoided=false
+ function highlight(mark,wind,t){
+  target.visible=!!mark
+  if(!mark)return
+  const [x,z]=mark,d=Math.hypot(x,z)
+  if(!kind)target.position.set(x,0,z)
+  else if(kind===1)target.rotation.y=Math.atan2(x,z)
+  else if(lastRadius!==d){
+   lastRadius=d
+   const a=d-wZone,b=d+wZone
+   edges[0].scale.x=edges[0].scale.z=a;edges[1].scale.x=edges[1].scale.z=b
+   ;[[a,b],[a,a+.09],[b-.09,b]].forEach(([u,v],i)=>{
+    fireRings[i].geometry.dispose();fireRings[i].geometry=new T.RingGeometry(u,v,96)
+   })
+  }
+  edgeMat.uniforms.intensity.value=.44+wind*.56
+  paintZone.opacity=.27+wind*.35+.06*Math.sin(t*.014)
+  lineZone.color.setHex(wind>.5?0xffed98:0xff6848)
+ }
+ // Allied player positions are visual only. Each fighter has a separate telegraph.
+ const allies=Array.from({length:3},()=>{
+  const p=group(world)
+  box(p,0x24659e,0,.9,0,.65,.8,.43)
+  box(p,0xffd7b1,0,1.56,0,.56,.54,.55)
+  disc(p,0xffc95e,0,1.87,0,.49,.1,.49)
+  disc(p,0xc88334,0,1.97,0,.32,.18,.32)
+  for(const d of [-1,1]){
+   box(p,0x2b3045,d*.17,.32,0,.3,.61,.3)
+   box(p,0xf6eee5,d*.42,1,.12,.2,.52,.23)
+  }
+  ring(p,0x51ffff,.06,.6,.05)
+  return p
+ })
+ const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
  let previous=0,hit=-5000,slash=-5000,slam=-5000,guard=-5000,sign=1,dead=0
  return {
   strike(block){if(block)guard=performance.now();else{slash=performance.now();sign*=-1}},
   hurt(){hit=performance.now()},
-  pulse(guarded){slam=performance.now();parried=guarded},
+  pulse(guarded,mark,dodge){slam=performance.now();parried=guarded;slamAt=Rules.arenaPoint(mark);avoided=dodge},
   draw(renderer,t){
    const r=net.raid,active=r&&r.end>gameTime(),left=active?r.pulse-gameTime():99999
    const block=active&&r.guard===r.pulse
@@ -5440,8 +5578,22 @@ function makeRaidArena(kind,loadout,dark){
    const u=Math.max(0,Math.min(1,(t-slash)/206)),swing=Math.sin(u*Math.PI)
    const recoil=Math.max(0,1-(t-hit)/200),blast=Math.max(0,1-(t-slam)/440)
    const brace=block?1:Math.max(0,1-(t-guard)/290)
+   const {theta,radius,walk,step,burst}=pilot.advance(t)
+   const sx=Math.sin(theta),cz=Math.cos(theta)
    const aspect=innerWidth/innerHeight
-   if(cam.aspect!==aspect){cam.aspect=aspect;cam.updateProjectionMatrix()}
+   const viewAngle=aspect<1?Math.min(96,52+(1-aspect)*76):52
+   const fov=viewAngle+Math.max(0,7.2-radius)*4+(reduce?0:burst*6)
+   if(cam.aspect!==aspect||cam.fov!==fov){cam.aspect=aspect;cam.fov=fov;cam.updateProjectionMatrix()}
+   highlight(active&&!r.dead?r.mark:null,wind,t)
+   movementRing.material.color.setHex(radius>Rules.arena.reach?0xffdb6e:0x7debc6)
+   let ally=0
+   for(const p of net.party||[]){
+    if(!p.place||p.id===coop?.mine||ally>=3)continue
+    const pawn=allies[ally++],v=Rules.arenaPoint(p.place)
+    pawn.visible=Math.hypot(v[0]-sx*radius,v[1]-cz*radius)>1.45
+    pawn.position.set(v[0],0,v[1]);pawn.rotation.y=Math.atan2(-v[0],-v[1])
+   }
+   while(ally<3)allies[ally++].visible=false
    if(!reduce){
     gradient.uniforms.time.value=t*.001
     halo.rotation.z=t*.00016
@@ -5449,7 +5601,7 @@ function makeRaidArena(kind,loadout,dark){
    }
    const rage=active&&r.hp<=.35*r.max&&!r.dead
    const zoom=reduce?0:.21*recoil+.35*wind-.33*blast+fall*.48
-   const dist=Math.max(8.35,6.7/aspect)-zoom
+   const dist=radius+1.15-zoom*.42+wind*.24
    eyes.forEach((eye,i)=>{eye.scale.y=1+wind*.21-.22*recoil;eye.rotation.z=(i?1:-1)*(.22+(rage?.18:0))})
    shock.visible=blast>.01&&!reduce;shock.scale.setScalar(1+(1-blast)*3)
    sparks.material.opacity=reduce?0:recoil*.75
@@ -5457,8 +5609,13 @@ function makeRaidArena(kind,loadout,dark){
    const drift=reduce?0:sight.x
    lastPhase=active?r.phase||0:0
    impact=kind===1?(lastPhase%2?1:-1):0
-   cam.position.set(reduce?0:Math.sin(t*.092)*.057*blast+drift*.53,2.14+(reduce?0:sight.y*.19),dist)
-   cam.lookAt(0,2.62,0)
+   const shake=reduce?0:Math.sin(t*.092)*.057*blast*(avoided?.08:1)+drift*.28
+   cam.position.set(sx*dist+cz*shake,3.52+(reduce?0:sight.y*.17),cz*dist-sx*shake)
+   cam.lookAt(0,2.4-(reduce?0:.3*wind),0)
+   halo.position.set(-sx*1.95,2.85,-cz*1.95);halo.rotation.order='YXZ';halo.rotation.y=theta
+   aura.position.set(-sx*2,3,-cz*2);sparks.position.set(sx*1.98,2.55,cz*1.98)
+   flash.position.set(sx*3,3,cz*3);shock.rotation.y=theta
+   sun.position.set(5*cz+6*sx,9,6*cz-5*sx)
    boss.position.set(0,2.37+.09*Math.sin(t*.003)+.31*wind-fall*1.3,-.26*recoil+blast*.32)
    boss.rotation.set(.09*recoil-.12*wind,.065*Math.sin(.002*t),.05*recoil*sign+fall*.8)
    boss.scale.setScalar(1-.91*fall);shadow.scale.x=2.1*(1-.9*fall)
@@ -5472,10 +5629,10 @@ function makeRaidArena(kind,loadout,dark){
     boss.rotation.y+=wind*.19
     arms.forEach((arm,i)=>{arm.position.x=(i?1:-1)*(2-.88*wind);arm.position.z+=wind*1.16})
    }
-   head.rotation.y=drift*.21
+   boss.rotation.y+=theta;head.rotation.y=drift*.21
    flash.color.setHex(parried&&blast>.05?0x46dbff:rage?0xff7044:0xffdc87)
    flash.intensity=14*recoil+5*blast+3*wind
-   danger.visible=wind>0;danger.scale.setScalar(1+wind*1.8);danger.material.color.setHex(block?0x5efcff:0xff3914)
+
    ripple.visible=blast>0;ripple.scale.setScalar(2+6*(1-blast))
    const elapsed=(t-slam)/780
    hazards.forEach((m,i)=>{
@@ -5485,11 +5642,13 @@ function makeRaidArena(kind,loadout,dark){
     const side=i%2?1:-1,row=Math.floor(i/2)
     const lift=Math.sin(Math.PI*phase)
     if(kind===2){
-     const a=i*2.4+phase*1.3,r=(1-phase)*4.8
-     m.position.set(Math.sin(a)*r,1.8*phase+lift*(1+i%3),Math.cos(a)*r+1)
+     const a=i*Math.PI/8+phase*.16,r=Math.hypot(...slamAt)+(1-phase)*.65
+     m.position.set(Math.sin(a)*r,1.8*phase+lift*(1+i%3),Math.cos(a)*r)
      m.rotation.z=-a;m.scale.setScalar(lift)
     }else{
-     m.position.set(side*(1.1+.57*(row%4)),0,1.6+row*.59)
+     const a=Math.atan2(...slamAt),l=side*(.35+.35*(row%4)),f=1.4+row*1.29
+     if(kind===1)m.position.set(Math.sin(a)*f+Math.cos(a)*l,0,Math.cos(a)*f-Math.sin(a)*l)
+     else m.position.set(slamAt[0]+Math.cos(i*2.4)*1.85,0,slamAt[1]+Math.sin(i*2.4)*1.85)
      m.rotation.z=side*(kind===1?-.39:.32)
      m.scale.set(lift,lift*(kind===1?1.8:1.17),lift)
     }
@@ -5497,19 +5656,22 @@ function makeRaidArena(kind,loadout,dark){
    const v=(t-hit)/470
    chips.forEach((m,i)=>{m.visible=v>=0&&v<1;if(!m.visible)return
     const a=i*2.4,d=v*(2+i%5*.4)
-    m.position.set(Math.cos(a)*d,2.63+Math.sin(a)*d-2*v*v,1.6+v*(i%4))
+    m.position.set(cz*Math.cos(a)*d+sx*(1.6+v*(i%4)),2.63+Math.sin(a)*d-2*v*v,cz*(1.6+v*(i%4))-sx*Math.cos(a)*d)
     m.scale.set(.065,.28,.068).multiplyScalar(1-v);m.rotation.z=a-1.57
    })
    const dt=Math.min(.05,(t-previous)/1000);previous=t
    for(let i=1;i<dust.length;i+=3)dust[i]=(dust[i]+dt*(.36+(i%5)*.12))%9
    motes.geometry.attributes.position.needsUpdate=true
-   const w=Math.min(.94,aspect*.72),scale=Math.min(1,aspect*1.32)
+   const expand=Math.tan(fov*Math.PI/360)/Math.tan(52*Math.PI/360)
+   const w=Math.min(.94,aspect*.72)*expand,scale=Math.min(1,aspect*1.32)*expand
    sword.scale.setScalar(.228*scale);shield.scale.setScalar(.208*scale)
    sword.position.set(w*(.74-.64*swing),-.44+.15*swing,-1.15)
    sword.rotation.set(-.18,-.35,.32+(sign===1?1.05:-1.49)*swing)
    shield.position.set(w*(-.76+.56*brace),-.33+.24*brace,-1.06)
    shield.rotation.set(.1,.65-.57*brace,.19)
-   sword.position.x+=drift*.044;shield.position.x+=drift*.044
+   const sway=reduce?0:walk*Math.sin(step)*.028
+   sword.position.x+=drift*.044+sway;shield.position.x+=drift*.044-sway
+   sword.position.y=sword.position.y*expand+sway*.42;shield.position.y=shield.position.y*expand-sway*.42
    arc.visible=!reduce&&swing>.24;arc.rotation.z=-.4+u*2.3;arc.scale.setScalar(.46*swing)
    renderer.render(world,cam)
   },
@@ -5537,7 +5699,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -5563,7 +5725,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -5646,7 +5808,7 @@ function friendRoom(){
    const r=m.r
    if(!r||![0,1,2].includes(r.kind)||![r.hp,r.max,r.n,r.left,r.next,r.stunned].every(Number.isFinite)||r.max<1||r.n<1||r.n>4)return
    const now=Date.now(),pulse=now+r.next
-   raid=net.raid={kind:r.kind,phase:r.phase||0,hp:r.hp,max:r.max,n:r.n,end:now+r.left,pulse,stun:now+r.stunned,guard:r.blocked?pulse:null,dead:!!r.dead}
+   raid=net.raid={kind:r.kind,mark:r.mark?R.arenaPoint(r.mark):null,outcome:r.outcome,phase:r.phase||0,hp:r.hp,max:r.max,n:r.n,end:now+r.left,pulse,stun:now+r.stunned,guard:r.blocked?pulse:null,dead:!!r.dead}
    if(r.prize&&awaitingPrize){
     awaitingPrize=false
     const endingName=R.raidPrize(s,r.kind)
@@ -5692,7 +5854,7 @@ function friendRoom(){
    if(session.dead)return
    const u=players.get(id)||{}
    if(now<(u.last||0)+45)return
-   u.last=now
+   u.last=now;u.place=R.arenaPoint(m.place)
    u.s={equip:[0,0,0,...m.items],dark:!!m.dark,forged:{['3-'+m.items[0]]:m.levels[0],['4-'+m.items[1]]:m.levels[1]}}
    players.set(id,u)
    resolveRaid(u,!!m.block,now)
@@ -5706,7 +5868,7 @@ function friendRoom(){
    if(!session.hp){session.dead=true;session.end=now+12000}
    for(const v of people){
     const actor=players.get(v.id)
-    deliver(v.id,{t:'battle',r:{kind:session.kind,phase:session.phase,n,hp:session.hp,max,left:session.end-now,next:session.pulse-now,stunned:(actor?.stun||0)-now,blocked:actor?.guard===session.pulse,dead:session.dead,prize:session.dead&&!!actor}})
+    deliver(v.id,{t:'battle',r:{kind:session.kind,mark:actor?.mark,outcome:actor?.outcome,phase:session.phase,n,hp:session.hp,max,left:session.end-now,next:session.pulse-now,stunned:(actor?.stun||0)-now,blocked:actor?.guard===session.pulse,dead:session.dead,prize:session.dead&&!!actor}})
    }
  }
  function tick(){
@@ -5722,6 +5884,7 @@ function friendRoom(){
    if(v.p)people.push(v.p)
   }
   const now=Date.now()
+  if(players.has(0))players.get(0).place=raidPosition()
   if(session&&!session.dead&&now<session.end&&now>=session.pulse&&players.size)resolveRaid(players.values().next().value,null,now)
   for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people,shared:{...sharedUp}})
   refresh()
@@ -5737,9 +5900,13 @@ function friendRoom(){
    c.on('close',()=>{if(guests.get(id)===v){guests.delete(id);players.delete(id);cooldowns.delete(id);tick()}})
    c.on('data',m=>{
     if(guests.get(id)!==v)return
+    if(m?.t==='footwork'){
+     if(players.has(id))players.get(id).place=R.arenaPoint(m.place)
+     return
+    }
     if(m?.t==='move'){
      const p=clean(m.p,id)
-     if(p){v.p=p;v.seen=Date.now()}
+     if(p){v.p=p;v.seen=Date.now();if(players.has(id))players.get(id).place=p.place}
     }else if(v.p)handle(id,m)
    })
   })
@@ -5872,13 +6039,21 @@ function friendRoom(){
    tell({t:'help',to:n});s.helpTime=Date.now()+60000;put('save',JSON.stringify(s));msg('친구에게 일손을 보냈어!')
   }
  }
+ let lastMotion=0,lastPlace=null
+ function motion(place,t){
+  if(!active()||t-lastMotion<46)return
+  if(lastPlace&&Math.hypot(lastPlace[0]-place[0],lastPlace[1]-place[1])<.01)return
+  lastMotion=t;lastPlace=place
+  if(leader){if(players.has(0))players.get(0).place=place}
+  else transmit(host,{t:'footwork',place})
+ }
  function fight(block){
   if(raid?.dead&&raid.end>Date.now())return
   awaitingPrize=true
-  tell({t:'fight',block,items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
+  tell({t:'fight',block,place:raidPosition(),items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
- return {active,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
+ return {active,motion,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
 }
 
 const pages=document.documentElement.dataset.host==='static'||location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
@@ -6337,9 +6512,9 @@ function local(o){
  if(o.pulseOnly&&(!r||t>=r.end||r.dead))return {s,raid:r}
  if(!r||t>=r.end)r=offlineRaid=R.raidStart(s,t)
  if(r.dead)throw Error('보스가 쉬는 중이야.')
- const me={s,hit:r.hit,guard:r.guard,stun:r.stun}
+ const me={s,hit:r.hit,guard:r.guard,stun:r.stun,place:o.place,mark:r.mark,outcome:r.outcome}
  R.raidTurn(r,[me],me,o.pulseOnly?null:!!o.block,t)
- r.guard=me.guard;r.hit=me.hit;r.stun=me.stun
+ r.guard=me.guard;r.hit=me.hit;r.stun=me.stun;r.mark=me.mark;r.outcome=me.outcome
  let reward=''
  if(!r.hp){r.dead=true;r.end=t+12000;reward=R.raidPrize(s,r.kind)}
  return {s,raid:r,reward}
@@ -6352,7 +6527,7 @@ function send(o){
  const run=async()=>{
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  const firstSale=o.type==='work'&&o.k===4&&s.total===0
- let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
+ let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,place:raidPosition(),pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  if(result.error){if(result.error.includes('이용 제한')){job=null;openPanel('blocked','이용 제한','<p>'+esc(result.error)+'</p>');$('#close').hidden=true}throw Error(result.error)}
  if(result.token){token=result.token;put('token',token)}
@@ -6369,7 +6544,7 @@ function send(o){
   const next=[1,2,3,4,0][o.k]
   desired=o.k===4?R.next(s):R.units(s,next)?next:R.next(s)
  }else if(o.type==='create'||!s.name)desired=R.next(s)
- if(o.type!=='sync'||JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])!==prev){paint();prev=JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])}
+ if(o.type!=='raidMove'&&(o.type!=='sync'||JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])!==prev)){paint();prev=JSON.stringify([s.hand.n,s.raw.n,s.cut.n,s.mix.n,s.stock,s.coins,s.name,s.tickets,s.level,s.route,s.sky,s.luck,net.party,net.notice,s.fly,s.speed,s.equip,s.adminLuck,s.assist,s.until,s.region,s.hybrid,s.forged,s.eventOverride,s.samples,s.pollen,s.breeds,s.regionKeys])}
  if(typeof result.reward==='string'&&result.reward)ending(result.reward)
  if(firstSale&&s.total>0)toast('5/5  '+tr('첫 판매 성공!')+'  '+tr(result.msg||''))
  else if(result.msg)msg(result.msg)
@@ -6770,8 +6945,127 @@ function raidSound(type){
   }
  }catch{}
 }
+let pilot=null
+function raidPosition(){return pilot?pilot.point():[0,R.arena.spawn]}
+function startPilot(){
+ const keys=new Set(),stick=$('#combatStick'),knob=stick.firstElementChild,boost=$('#dashBtn')
+ const map=$('#raidMap'),ctx=map.getContext('2d'),readout=$('#raidDistance')
+ let lastMove=0,theta=0,radius=R.arena.spawn,axisX=0,axisY=0,touch=null,until=0,cool=0,dx=0,dy=0,previous=0,step=0,walk=0
+ const controller=new AbortController(),on=(target,name,fn)=>target.addEventListener(name,fn,{signal:controller.signal})
+ const down=(k,alt)=>Number(keys.has(k)||keys.has(alt))
+ function input(){
+  let x=axisX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft')
+  let y=axisY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown')
+  const length=Math.max(1,Math.hypot(x,y))
+  return [x/length,y/length]
+ }
+ function dash(){
+  const t=performance.now()
+  if(t<cool||net.raid?.stun>gameTime()||net.raid?.dead&&net.raid.end>gameTime())return
+  ;[dx,dy]=input()
+  if(Math.hypot(dx,dy)<.22){
+   const fire=net.raid?.kind===2
+   dx=fire?0:1;dy=fire?(radius>7.85?1:-1):0
+  }
+  const n=Math.hypot(dx,dy);dx/=n;dy/=n
+  until=t+172;cool=t+1400;raidSound('swing')
+ }
+ function reset(){keys.clear();axisX=axisY=0;touch=null;until=0;knob.style.transform=''}
+ on(window,'keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return
+  if(['KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code)){keys.add(e.code);e.preventDefault()}
+  if(e.code==='ShiftLeft'||e.code==='ShiftRight'){e.preventDefault();if(!e.repeat)dash()}
+ })
+ on(window,'keyup',e=>keys.delete(e.code))
+ on(window,'blur',reset);on(document,'visibilitychange',reset)
+ function steer(e){
+  if(e.pointerId!==touch)return
+  const b=stick.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=b.top+b.height/2-e.clientY
+  const d=Math.max(b.width*.31,Math.hypot(x,y))
+  axisX=x/d;axisY=y/d
+  knob.style.transform='translate('+axisX*b.width*.29+'px,'+(-axisY*b.width*.29)+'px)'
+ }
+ on(stick,'pointerdown',e=>{
+  if(touch!==null)return
+  e.preventDefault();touch=e.pointerId;stick.setPointerCapture(touch);steer(e)
+ })
+ on(stick,'pointermove',steer)
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])on(stick,event,e=>{
+  if(touch===e.pointerId){touch=null;axisX=axisY=0;knob.style.transform=''}
+ })
+ // A second finger does not reliably synthesize click while moving.
+ for(const control of $$('#battle [data-do="hit"],#battle [data-do="block"]')){
+  on(control,'pointerdown',e=>{
+   if(e.button!==0&&e.button!==2)return
+   e.preventDefault();fight(control.dataset.do==='block'||e.button===2)
+  })
+  on(control,'click',e=>{if(e.detail>0)e.stopPropagation()})
+  on(control,'contextmenu',e=>e.preventDefault())
+ }
+ on(boost,'pointerdown',e=>{e.preventDefault();dash()})
+ on(boost,'click',e=>{if(e.detail===0)dash()})
+ function point(){return [Math.sin(theta)*radius,Math.cos(theta)*radius]}
+ function radar(mark,kind,warning,inside){
+  const c=ctx,w=R.arena.width[kind],tau=Math.PI*2
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,240,240)
+  c.translate(120,120);c.scale(10,10)
+  function disk(x,z,r,color,stroke=false){
+   c.beginPath();c.arc(x,z,r,0,tau)
+   if(stroke){c.strokeStyle=color;c.lineWidth=.13;c.stroke()}else{c.fillStyle=color;c.fill()}
+  }
+  disk(0,0,11.8,'#101529de');disk(0,0,11.6,'#fff9',true)
+  disk(0,0,R.arena.reach,'#46e6b22e');disk(0,0,R.arena.reach,'#8bffd1a3',true)
+  if(mark){
+   const color=warning?'#ff4148d9':'#ff525678',a=Math.atan2(...mark)-theta,d=Math.hypot(...mark)
+   c.save();c.rotate(-a)
+   if(kind===0)disk(0,d,w,color)
+   else if(kind===1){c.fillStyle=color;c.fillRect(-w,0,2*w,11)}
+   else{c.lineWidth=w*2;c.strokeStyle=color;c.beginPath();c.arc(0,0,d,0,tau);c.stroke()}
+   c.restore()
+  }
+  disk(0,0,1.75,'#f6ae3e');disk(0,0,1.1,'#8f291a')
+  for(const p of net.party||[]){
+   if(!p.place||p.id===coop?.mine)continue
+   const a=Math.atan2(...p.place)-theta,d=Math.hypot(...p.place)
+   disk(Math.sin(a)*d,Math.cos(a)*d,.53,'#90c9ff')
+  }
+  disk(0,radius,1.23,'#0a1225');disk(0,radius,.92,inside?'#ffe258':'#40ffcf')
+  c.beginPath();c.moveTo(0,radius-2.65);c.lineTo(-.7,radius-1.35);c.lineTo(.7,radius-1.35);c.fillStyle='white';c.fill()
+ }
+ return {point,dispose(){controller.abort();reset()},
+  advance(t){
+   const r=net.raid,now=gameTime(),live=r&&!r.dead&&r.end>now
+   const dt=previous?Math.max(0,Math.min(.08,(t-previous)/1000)):0
+   const burst=Math.max(0,Math.min(t,until)-Math.max(previous,until-172))*.001
+   previous=t
+   let [x,y]=input()
+   const stop=live&&r.stun>now||r?.dead&&r.end>now
+   const speed=Math.max(0,dt-burst)*5.25
+   if(!stop){
+    theta+=(x*speed+dx*burst*18.6)/radius
+    radius=Math.max(R.arena.inner,Math.min(R.arena.outer,radius-y*speed-dy*burst*18.6))
+   }else until=0
+   walk+=(Number(!stop)*Math.hypot(x,y)-walk)*Math.min(1,dt*14);step+=dt*walk*11
+   if(live&&coop?.active())coop.motion(point(),t)
+   if(live&&online&&r.joined&&r.pulse-now<1600&&!raidUpdating&&t-lastMove>105){
+    lastMove=t;raidUpdating=true
+    send({type:'raidMove'}).catch(()=>{}).finally(()=>raidUpdating=false)
+   }
+   const mark=live?r.mark:null,inside=!!mark&&R.inBlast(r.kind,mark,point())
+   const warning=live&&r.pulse-now<=R.bosses[r.kind].guard
+   const inRange=radius<=R.arena.reach
+   const label=radius.toFixed(1)+' m  ·  '+(Locale.intl?(inRange?'✓':'↑'):(inRange?'공격 가능':'더 가까이!'))
+   if(readout.textContent!==label){readout.textContent=label;readout.classList.toggle('far',!inRange)}
+   const cooldown=t<cool?((cool-t)/1000).toFixed(1)+'s':Locale.intl?'➤➤':'대시'
+   if(boost.firstElementChild.textContent!==cooldown)boost.firstElementChild.textContent=cooldown
+   boost.classList.toggle('spent',t<cool)
+   radar(mark,r?.kind||0,warning,inside)
+   return {theta,radius,walk,step,burst:Math.max(0,(until-t)/172),inside}
+  }}
+}
 let raidView=null,raidKey='',raidFrame=null,lastStrike=0,raidUpdating=false
 function leaveArena(){
+ pilot?.dispose();pilot=null
  document.body.classList.remove('arena')
  raidView?.dispose();raidView=null;raidFrame=null;raidKey=''
 }
@@ -6782,6 +7076,9 @@ function bossScreen(){
  <div class="raidVitals"><div id="raid"><b></b></div><div id="bossHp"></div></div>
  <div class="raidAim" aria-hidden="true">✛</div><div id="impacts"></div>
  <div id="loot"></div>
+ <canvas id="raidMap" width="240" height="240" aria-label="보스 공격 범위와 내 위치"></canvas>
+ <div id="raidDistance"></div><div id="walkHelp">WASD 이동　Shift 대시</div>
+ <div id="combatStick" aria-label="이동"><b></b></div><button id="dashBtn"><span>대시</span><kbd>Shift</kbd></button>
  <div id="parryNote"></div><div id="chain"></div><div class="combatBar"><div id="pattern"></div><div id="cue" role="status"></div>
  <div class="charge"><i></i></div>
  <div class="combatKeys">
@@ -6790,11 +7087,14 @@ function bossScreen(){
  <button data-do="hit">${gearPic(3,s.equip[3],'raidItem')}<span>${tr('공격')}<small>×${s.equip[3]===22?'∞':String(R.strength(s,3)*(s.dark&&s.equip[3]===21?2:1))}</small></span><kbd>SPACE</kbd></button>
  </div></div></div>`)
  document.body.classList.add('arena')
- $('#bigBoss').oncontextmenu=e=>{e.preventDefault();fight(true)}
+ pilot?.dispose();pilot=startPilot()
+ if(Locale.intl)$('#walkHelp').textContent='WASD ↕↔　Shift ➤➤'
+
  updateRaid()
 }
 function updateRaid(){
  if(menu!=='boss')return
+ if(!raidView)pilot?.advance(performance.now())
  const r=net.raid,t=gameTime(),live=r&&r.end>t,kind=live?r.kind:s.wins%3,b=R.bosses[kind],id=23+kind
  const key=[kind,s.equip[3],s.equip[4],s.dark].join('-'),el=$('#battle')
  if(raidKey!==key||!el.dataset.ready){
@@ -6802,13 +7102,14 @@ function updateRaid(){
   try{if(!document.body.classList.contains('noGL'))raidView=makeRaidArena(kind,s.equip,s.dark)}catch(err){console.error(err)}
   if(!raidView)$('#bigBoss').innerHTML=bossFace(kind)
   $('#mtitle').innerHTML='<i>'+icon('boss')+'</i>'+b.name+' 토벌전'
-  $('#pattern').textContent=tr(b.hint)
+  $('#pattern').textContent=Locale.intl?tr(b.hint):['붉은 원 밖으로 피하세요','얼음 길에서 옆으로 피하세요','불의 고리를 앞뒤로 피하세요'][kind]
   Locale.translate($('#mtitle'))
   $('#loot').innerHTML='<div class="bossLoot">'+gearPic(3,id,'mini')+'<span>승리 보상 · 무료권 3장<br>'+R.series[id]+' 검과 방패 ×'+numP(id)+'<br><small>장비는 첫 승리 때 지급</small></span>'+gearPic(4,id,'mini')+'</div>'
   Locale.translate($('#loot'))
  }
  const before=raidFrame,remain=live?Math.max(0,r.pulse-t):b.times[0],blocked=live&&r.guard===r.pulse
- const state=!live?'idle':r.dead?'won':blocked?'guard':remain<=b.guard?'danger':r.stun>t?'stun':'fight'
+ const safe=live&&r.mark&&!R.inBlast(kind,r.mark,raidPosition())
+ const state=!live?'idle':r.dead?'won':safe&&remain<=b.guard?'safe':blocked?'guard':remain<=b.guard?'danger':r.stun>t?'stun':'fight'
  if(live){
   const damage=(before?.lost??(r.max-r.hp))-(r.max-r.hp)
   if(damage<0){
@@ -6821,26 +7122,27 @@ function updateRaid(){
    $('#impacts').append(number);setTimeout(()=>number.remove(),640)
   }
   if(before&&r.pulse-before.pulse>500){
-   raidView?.pulse(before.blocked);raidSound(before.blocked?'parry':'impact')
+   const dodged=r.outcome==='dodge',parried=r.outcome==='parry'
+   raidView?.pulse(parried,before.mark,dodged);raidSound(dodged?'swing':parried?'parry':'impact')
    const note=$('#parryNote')
-   note.textContent=before.blocked?tr('반격! 공격을 이어 가자'):tr('잠시 기절!')
-   note.style.color=before.blocked?'#9dffff':'#ff967b'
+   note.textContent=dodged?(Locale.intl?'↝ ✓':'회피 성공!'):parried?tr('반격! 공격을 이어 가자'):tr('잠시 기절!')
+   note.style.color=dodged?'#8bffc4':parried?'#9dffff':'#ff967b'
    note.animate([{opacity:1,transform:'translate(-50%,0)'},{opacity:0,transform:'translate(-50%,-30px)'}],{duration:840,fill:'both'})
   }
   if(t-Number($('#chain').dataset.time)>900)$('#chain').textContent=''
   if(state==='won'&&before?.state!=='won')raidSound('win')
-  raidFrame={lost:r.max-r.hp,pulse:r.pulse,blocked,state,last:Number($('#chain').dataset.time),streak:Number($('#chain').dataset.count)||0}
+  raidFrame={mark:r.mark,lost:r.max-r.hp,pulse:r.pulse,blocked,state,last:Number($('#chain').dataset.time),streak:Number($('#chain').dataset.count)||0}
  }else raidFrame=null
  el.dataset.state=state
  const hp=live?r.hp:b.hp,max=live?r.max:b.hp
  $('#raid b').style.width=100*hp/max+'%'
  $('#bossHp').textContent=live?r.n+'명 · '+hp+' / '+max+' · '+Math.ceil((r.end-t)/1000)+'초':'60초 협동전 · 참가할수록 강해져!'
- $('#cue').textContent=!live?'공격으로 도전 시작':r.dead?'격파! 가방에서 장비 확인':blocked?'방어 준비 완료':state==='danger'?b.move+' · 지금 방어!':state==='stun'?'잠시 기절!':b.move+'까지 '+(remain/1000).toFixed(1)+'초'
+ $('#cue').textContent=!live?'공격으로 도전 시작':r.dead?'격파! 가방에서 장비 확인':state==='safe'?(Locale.intl?'✓':'안전 지대 · 위치 유지'):blocked?'방어 준비 완료':state==='danger'?(Locale.intl?tr(b.move)+' · '+(kind===2?'↕':'↔')+' / F':b.move+(kind===2?' · 앞뒤로 회피!':' · 옆으로 회피!')):state==='stun'?'잠시 기절!':b.move+'까지 '+(remain/1000).toFixed(1)+'초'
  $('.charge i').style.width=(live&&!r.dead?Math.max(0,1-remain/b.times[r.phase||0])*100:0)+'%'
  Locale.translate($('#bossHp'));Locale.translate($('#cue'))
  if(live&&!r.dead&&remain===0&&!busy&&!raidUpdating&&!coop?.active()&&(!online||r.joined)){
   raidUpdating=true
-  send({type:'boss',pulseOnly:true}).catch(e=>msg(e.message)).finally(()=>raidUpdating=false)
+  send({type:'boss',pulseOnly:true,place:raidPosition()}).catch(e=>msg(e.message)).finally(()=>raidUpdating=false)
  }
 }
 async function fight(block){
@@ -6849,12 +7151,25 @@ async function fight(block){
  if(r&&r.end>now){
   if(r.dead||!block&&r.stun>now||block&&r.guard===r.pulse)return
  }
+ if(block&&(!r||now>=r.end||r.pulse-now>R.bosses[r.kind].guard)){
+  const note=$('#parryNote')
+  if(note){
+   note.textContent=(!r||now>=r.end)?tr('공격으로 도전 시작'):'공격 예고가 뜨면 방어!'
+   note.style.color='#fff1ad'
+   note.animate([{opacity:1,transform:'translate(-50%,0)'},{opacity:0,transform:'translate(-50%,-20px)'}],{duration:860,fill:'both'})
+  }
+  return
+ }
  if(!block&&performance.now()-lastStrike<155)return
+ if(!block&&Math.hypot(...raidPosition())>R.arena.reach){
+  lastStrike=performance.now()
+  $('#raidDistance')?.animate([{scale:'1.16'},{scale:'1'}],{duration:220});raidView?.strike(false);raidSound('swing');return
+ }
  if(!block)lastStrike=performance.now()
  raidView?.strike(block);raidSound(block?'block':'swing')
  if(coop?.active()){coop.fight(block);return}
  busy=true
- try{await send({type:'boss',block});updateRaid()}catch(e){msg(e.message)}finally{busy=false}
+ try{await send({type:'boss',block,place:raidPosition()});updateRaid()}catch(e){msg(e.message)}finally{busy=false}
 }
 // Web counterpart of Client.client.luau's adminPanel.
 const A={tab:0,scope:0,picker:false,away:false,page:0,random:false,kind:0,tier:0,level:0,move:0,weather:5,eventMinutes:5,labAmount:1,forgeSlot:0,forgeItem:null,forgeDraft:null,
