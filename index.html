@@ -827,6 +827,23 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
 
 #members .partyWeapons{display:flex;gap:6px;margin-top:5px}
 #members .partyWeapons .gearArt.mini{display:block;width:44px;margin:0 0 3px}
+
+/* Keep short notices clear of tools and faces on touch screens. */
+@media(pointer:coarse),(max-width:700px){
+ .walking:not(.working) #hud #toast,.walking:not(.working) #hud #tutorial{
+  top:auto;bottom:calc(var(--foot,12px) + 13px);left:50%;width:max-content;
+  max-width:min(480px,calc(100vw - 228px));padding:7px 13px;
+  border:1px solid #fff4;border-radius:16px;background:#20172cda;box-shadow:0 3px 8px #180e2824;
+  font-size:14px;text-align:center;line-height:1.2;white-space:normal;overflow-wrap:anywhere;
+  text-shadow:0 1px 1px #191324;-webkit-text-stroke:0;pointer-events:none
+ }
+ #hud #toast:empty,#hud:has(#toast:not(:empty)) #tutorial{display:none}
+ .walking:not(.working) #hud:has(#focus:not([hidden])) :is(#toast,#tutorial){bottom:calc(var(--foot,12px) + 97px)}
+}
+@media(max-width:540px){
+ .walking:not(.working) #hud :is(#tutorial,#toast){max-width:calc(100vw - 40px);bottom:calc(var(--foot,12px) + 128px)}
+ .walking:not(.working) #hud:has(#focus:not([hidden])) :is(#toast,#tutorial){bottom:calc(var(--foot,12px) + 155px)}
+}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -1391,6 +1408,21 @@ const GearArt=(()=>{
    g.setIndex(b.indices);root.add(new T.Mesh(g,mat))
   }
  }
+ // Add the raised enamel to the outward face too. Keep the solid blade,
+ // shaft and grip single-sided in the batch to prevent coplanar surfaces.
+ function reverseInlay(tool){
+  tool.updateMatrixWorld(true)
+  const reverse=new T.Group()
+  reverse.scale.z=-1
+  tool.traverse(m=>{
+   if(!m.isMesh||m.matrixWorld.elements[14]<.065)return
+   const copy=new T.Mesh(m.geometry,m.material)
+   copy.matrixAutoUpdate=false
+   copy.matrix.copy(m.matrixWorld)
+   reverse.add(copy)
+  })
+  tool.add(reverse)
+ }
  function companion(parent,index){
   const root=local(parent),body=local(root),head=local(body,0,1.63,0),tail=local(body,.305,1.23,-.22)
   const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][index%4]
@@ -1418,7 +1450,7 @@ const GearArt=(()=>{
   band(body,accent,1.175,.361,.333,.075)
   tile(tail,accent,.065,-.34,0,.145,.72,.066,.19)
   tile(tail,coat,.112,-.595,0,.15,.047,.07,.19)
-  const hat=local(head,0,.21,-.028);hat.rotation.x=-.155
+  const hat=local(head,0,.21,-.028),eyes=local(head,0,.007,0);hat.rotation.x=-.155
   band(hat,hide,0,.664,.655,.059)
   band(hat,0xf5a536,.12,.25,.677,.224)
   band(hat,0xffdb73,.037,.595,.68,.039)
@@ -1430,8 +1462,8 @@ const GearArt=(()=>{
   }
   oval(hat,0x5ebc45,0,.411,0,.071,.212,.044)
   for(const d of [-1,1]){
-   oval(head,ink,d*.176,.007,.386,.052,.079,.034)
-   oval(head,0xffffff,d*.176-.014,.035,.417,.017,.019,.011)
+   oval(eyes,ink,d*.176,0,.386,.052,.079,.034)
+   oval(eyes,0xffffff,d*.176-.014,.028,.417,.017,.019,.011)
    oval(head,0xff897d,d*.273,-.071,.329,.067,.038,.021).rotation.y=d*.62
    oval(head,hide,d*.186,.119,.365,.064,.019,.018,d*.16)
    oval(hat,d===1?0xa4da39:0x359947,d*.126,.382,0,.088,.191,.053,-d*.87)
@@ -1453,25 +1485,114 @@ const GearArt=(()=>{
    band(arm,coat,-.155,.168,.17,.111)
    band(arm,gold,-.195,.172,.172,.022)
    band(arm,edge,-.24,.174,.166,.071)
-   band(arm,navy,-.331,.137,.125,.127)
-   band(arm,gold,-.39,.134,.135,.033)
+   band(arm,navy,-.327,.137,.125,.125)
+   band(arm,gold,-.382,.132,.128,.032)
+   oval(arm,navy,0,-.329,0,.119,.102,.118)
    const hand=local(arm);hands.push(hand)
    oval(hand,cream,0,-.506,0,.137,.158,.147)
    for(let k=-1;k<=1;k++)oval(hand,cream,k*.059,-.577,.06,.051,.094,.072)
    oval(hand,cream,-d*.106,-.486,.079,.065,.096,.069,d*.47)
   }
   // Pack only the rigid geometry of the torso. Keep each joint independent.
+  head.remove(eyes,hat)
   for(const limb of [head,tail,...arms])body.remove(limb)
   hands.forEach((hand,i)=>arms[i].remove(hand))
-  for(const part of [body,head,tail,...arms,...legs,...hands])packPart(part,true)
+  for(const part of [body,head,eyes,hat,tail,...arms,...legs,...hands])packPart(part,true)
+  head.add(eyes,hat)
   hands.forEach((hand,i)=>arms[i].add(hand))
   body.add(head,tail,...arms)
   const slots=arms.map(a=>local(a,0,-.526,0)),keys=[]
   const workSlots=slots.map(a=>local(a)),combat=slots.map(a=>local(a))
-  let stride=0,task=-1
+  // Work in the character's local frame so the grip stays on the food even
+  // when the torso leans or another player approaches from a different side.
+  const down=new T.Vector3(0,-1,0),reach=new T.Vector3(),target=new T.Vector3()
+  const pole=new T.Vector3(),bend=new T.Vector3(),vec=new T.Vector3()
+  const inverse=new T.Quaternion(),orientation=new T.Quaternion(),rot=new T.Euler()
+  const forearms=arms.map((arm,i)=>{
+   const part=local(body)
+   oval(part,navy,0,-.125,0,.125,.205,.125)
+   band(part,edge,-.136,.137,.123,.122)
+   band(part,gold,-.203,.126,.125,.032)
+   band(part,hide,-.252,.119,.104,.062)
+   packPart(part,true)
+   part.visible=false;return part
+  })
+  function reachFor(i,x,y,z,rx,ry,rz){
+   const upper=arms[i],lower=forearms[i],wrist=slots[i],side=i?1:-1
+   target.set(x,y-root.position.y,z).sub(body.position).applyQuaternion(inverse)
+   reach.subVectors(target,upper.position)
+   const distance=Math.max(.001,reach.length())
+   reach.divideScalar(distance)
+   pole.set(side,-.68,-.35)
+   pole.addScaledVector(reach,-pole.dot(reach)).normalize()
+   const half=distance*.5,span=Math.max(.368,half+.012)
+   bend.copy(upper.position).addScaledVector(reach,half).addScaledVector(pole,Math.sqrt(span*span-half*half))
+   lower.position.copy(bend)
+   upper.quaternion.setFromUnitVectors(down,vec.subVectors(bend,upper.position).normalize())
+   lower.quaternion.setFromUnitVectors(down,vec.subVectors(target,bend).normalize())
+   upper.scale.y=span/.337
+   lower.scale.y=span/.335
+   wrist.position.copy(target)
+   wrist.quaternion.copy(inverse).multiply(orientation.setFromEuler(rot.set(rx,ry,rz,'XYZ')))
+  }
+  function perform(w){
+   const {u,pulse,progress,lift,side}=w
+   hat.rotation.x+=.052*pulse-.08*lift
+   hat.rotation.z=.032*side*pulse
+   const wave=Math.sin(u*tau)*side
+   if(task===0){
+    const pull=.13*pulse+.2*progress+.41*lift
+    body.rotation.x=.48-.54*pull
+    body.position.z=-body.rotation.x*.6
+    body.position.y=-.135+.22*pull
+    head.rotation.x=.14-.23*pull
+    inverse.copy(body.quaternion).invert()
+    reachFor(0,-.303+.057*pull,.772+pull,.39,1.91-.58*pull,-.18,-.36-.38*lift)
+    reachFor(1,.097+.06*wave,.55+.31*progress+.11*pulse+.47*lift,.708,-.36,.2,.51)
+   }else if(task===2){
+    const strike=w.chop
+    const portion=w.portion??1
+    body.rotation.x=.047+.058*strike
+    body.position.z=-.05
+    head.rotation.x=.113+.071*strike
+    head.rotation.y=-.11+.17*progress
+    inverse.copy(body.quaternion).invert()
+    // The edge of each knife has a different distance from its grip.
+    const width=[.98,.82,1.11,.8][statsKnife%4]*.324
+    reachFor(0,-.175,1.331+width+.305*(1-strike),.465+.055*strike,0,Math.PI/2,Math.PI/2-.48*(1-strike))
+    reachFor(1,.064+.36*portion*(1-progress),1.686,.995,-.51,-.08,.29)
+   }else if(task===3){
+    body.rotation.x=.24+.094*pulse
+    body.position.z=-.053
+    head.rotation.x=.185
+    head.rotation.y=wave*.115
+    inverse.copy(body.quaternion).invert()
+    for(let i=0;i<2;i++){
+     const d=i?1:-1
+     reachFor(i,d*(.36-.164*pulse)+wave*.081,1.102-.105*pulse+d*.128*wave,.685+.21*pulse+d*.105*wave,.32+.27*pulse+d*wave*.17,-d*(.31+.23*pulse),-.12*d+.17*wave)
+    }
+   }
+  }
+  const idleGrip={pulse:0,u:1,progress:0,lift:0,side:1,chop:0}
+  let stride=0,task=-1,statsKnife=0
   function equip(stats,job=-1){
-   task=job
    const working=job===0||job===2||job===3
+   if(job!==task){
+    for(let i=0;i<2;i++){
+     const wrist=slots[i],hand=hands[i]
+     forearms[i].visible=working
+     if(working){
+      body.add(wrist);wrist.add(hand)
+      hand.position.y=.526
+     }else{
+      arms[i].add(hand,wrist)
+      hand.position.y=0;wrist.position.set(0,-.526,0)
+      wrist.rotation.set(0,0,0);arms[i].scale.y=1
+     }
+    }
+   }
+   task=job
+   root.position.y=task===2?.32:0
    for(let i=0;i<2;i++){
     const raw=stats?.equip?.[3+i],id=Number.isInteger(raw)&&palettes[raw]?raw:0
     const dark=id===21&&stats?.dark===true,key=id*2+Number(dark)
@@ -1495,6 +1616,7 @@ const GearArt=(()=>{
      const tag=kind*100+n
      if(keys[2+i]!==tag){
       const tool=model(kind,n)
+      if(kind<2)reverseInlay(tool)
       packPart(tool);dispose(grip);grip.clear();grip.add(tool);keys[2+i]=tag
       tool.name=['farmTool','knife','glove'][kind]+'-'+n
       tool.scale.setScalar([.35,.324,.169][kind])
@@ -1503,7 +1625,8 @@ const GearArt=(()=>{
        tool.rotation.x=1.36
        tool.position.z=.076
       }else{
-       tool.rotation.set(.38,-.14,kind===1?.21:.57)
+       if(kind===1)statsKnife=n
+       else tool.rotation.set(.38,-.14,.57)
        if(kind===0&&n===20)tool.position.set(-.096,.118,.197)
       }
      }
@@ -1521,6 +1644,10 @@ const GearArt=(()=>{
   function pose(t,pace,travel,still=false,cut=0,block=0,work=null){
    stride+=travel*3.15
    const swing=still?0:Math.sin(stride)*pace,breath=still?0:Math.sin(t*.0036+index)
+   const blink=(t+index*863)%3870
+   eyes.scale.y=still?1:1-.925*Math.max(0,1-Math.abs(blink-1792)/79)
+   hat.rotation.x=-.155+.027*Math.abs(swing)
+   hat.rotation.z=.028*swing
    body.position.y=.069*Math.abs(swing)+breath*.015
    head.rotation.set(.04*swing,breath*.068,breath*.034)
    tail.rotation.x=.52+pace*.65+breath*.08
@@ -1533,40 +1660,10 @@ const GearArt=(()=>{
    body.rotation.x=0
    body.position.z=0
    arms[0].rotation.z=-.17;arms[1].rotation.z=.17
-   if(work){
-    const {pulse,lift,side,progress,u}=work
-    if(task===0){
-     const pull=.32*pulse+.28*progress+.59*lift
-     body.rotation.x=.43-.43*pull
-     body.position.z=-body.rotation.x*.76
-     body.position.y=-.106+.21*pull
-     arms[0].rotation.x=-.93-pull
-     arms[1].rotation.x=-1.08-pull
-     arms[0].rotation.y=.39;arms[1].rotation.y=-.38
-     head.rotation.x=.16-.27*pull
-    }else if(task===2){
-     const strike=Math.sin(Math.PI*u)
-     arms[0].rotation.x=-2.64+.53*strike
-     arms[1].rotation.x=-2.25
-     arms[1].rotation.y=-.14
-     arms[0].rotation.y=.23
-     head.rotation.x=.29+.055*strike
-    }else if(task===3){
-     body.rotation.x=.29+.075*pulse;body.position.z=-.08
-     for(let i=0;i<2;i++){
-      const d=i?1:-1
-      arms[i].rotation.x=-1.22+.34*pulse*d*side
-      arms[i].rotation.y=-d*(.21+.46*pulse)+.28*side*Math.sin(u*Math.PI*2)
-     }
-     head.rotation.x=.21
-    }
-   }
+   if(task===0||task===2||task===3){perform(work||idleGrip);return}
    slots[0].rotation.z=-cut*1.56
    slots[1].rotation.y=block*.2
    slots.forEach((socket,i)=>socket.rotation.x=-arms[i].rotation.x+(i?.09:.15*swing+.85*cut))
-   if(work&&task===0)slots[0].rotation.x+=2.07-.61*work.pulse-1.4*work.lift
-   if(work&&task===2)slots[0].rotation.x+=.17+1.21*work.pulse
-   if(work&&task===3)for(const socket of slots)socket.rotation.x+=.28+.35*work.pulse
   }
   pose(0,0,0)
   return {root,equip,pose}
@@ -4780,32 +4877,8 @@ function beginWork(k){
   idleBoard.visible=boardRadish.visible=false;base.position.set(-1.9,1.325,-.4)
   const cuttingBoard=idleBoard.children[0].clone();cuttingBoard.position.y=-1.325;base.add(cuttingBoard)
   // The feed end stays on the board. Only the section past the blade separates.
-  w.feed=group(base,0,.222,0)
   const flesh=cropStyle?.root??0xfffce6
-  const profile=[[.001,0],[.2,0],[.208,.006],[.21,.065],[.21,.7],[.205,.85],[.198,.92],[.179,.974],[.15,.994],[.1,1],[.001,1]]
-  const skin=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),48),tint=[]
-  const pos=skin.attributes.position
-  for(let i=0;i<pos.count;i++){
-   const y=pos.getY(i)
-   const c=new T.Color(y<.002?0xfffbea:flesh)
-   c.lerp(new T.Color(cropStyle?.leaf??0xb3e442),smooth((y-.72)/.34)*.76)
-   tint.push(c.r,c.g,c.b)
-  }
-  skin.setAttribute('color',new T.Float32BufferAttribute(tint,3))
-  const food=new T.Mesh(skin,porcelain);food.rotation.z=Math.PI/2;w.feed.add(food)
-  for(let j=0;j<10;j++){
-   const a=1.4+j*2.35
-   round(w.feed,-.15-j*.065,.209*Math.sin(a),.209*Math.cos(a),.013,.013,.075,0xe5d8a5,-a+1.57,0,0)
-  }
-  for(let j=0;j<3;j++){
-   const a=j*2.094+.4
-   round(w.feed,-.993,.071*Math.sin(a),.071*Math.cos(a),.068,.078,.077,0x81bc39)
-  }
-  bake(w.feed);skin.dispose();w.feed.children[0].material=porcelain
-  const endFace=group(w.feed)
-  for(const r of [.128,.182])shape(endFace,geos.pith??=new T.TorusGeometry(1,.019,5,36),.001,0,0,r,r,r,0xf3e3b7,0,Math.PI/2)
-  for(let i=0;i<2;i++)box(endFace,.003,0,0,.003,.39,.004,i%2?0xf2dfac:0xe8d5a8,i*Math.PI/2)
-  bake(endFace)
+  w.feed=boardFeed(base,.222,flesh)
   w.cast=round(base,0,.012,0,1,.007,.375,0xc2823d)
   w.cuts=0;w.strokeStart=0
   const boardCuts=arrangeCuts(16)
@@ -5140,21 +5213,77 @@ for(let i=0;i<coords.length;i+=3){coords[i]=(rnd()-.5)*38;coords[i+1]=rnd()*18;c
 drops.setAttribute('position',new T.BufferAttribute(coords,3))
 const snow=new T.Points(drops,new T.PointsMaterial({size:.1,color:0xffffff}));scene.add(snow);snow.visible=false
 
+function boardFeed(base,height,flesh){
+  const feed=group(base,0,height,0)
+  const profile=[[.001,0],[.2,0],[.208,.006],[.21,.065],[.21,.7],[.205,.85],[.198,.92],[.179,.974],[.15,.994],[.1,1],[.001,1]]
+  const skin=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),touchDevice?32:48),tint=[]
+  const pos=skin.attributes.position
+  for(let i=0;i<pos.count;i++){
+   const y=pos.getY(i)
+   const c=new T.Color(y<.002?0xfffbea:flesh)
+   c.lerp(new T.Color(cropStyle?.leaf??0xb3e442),smooth((y-.72)/.34)*.76)
+   tint.push(c.r,c.g,c.b)
+  }
+  skin.setAttribute('color',new T.Float32BufferAttribute(tint,3))
+  const food=new T.Mesh(skin,porcelain);food.rotation.z=Math.PI/2;feed.add(food)
+  for(let j=0;j<10;j++){
+   const a=1.4+j*2.35
+   round(feed,-.15-j*.065,.209*Math.sin(a),.209*Math.cos(a),.013,.013,.075,0xe5d8a5,-a+1.57,0,0)
+  }
+  for(let j=0;j<3;j++){
+   const a=j*2.094+.4
+   round(feed,-.993,.071*Math.sin(a),.071*Math.cos(a),.068,.078,.077,0x81bc39)
+  }
+  bake(feed);skin.dispose();feed.children[0].material=porcelain
+  const endFace=group(feed)
+  for(const r of [.128,.182])shape(endFace,geos.pith??=new T.TorusGeometry(1,.019,5,36),.001,0,0,r,r,r,0xf3e3b7,0,Math.PI/2)
+  for(let i=0;i<2;i++)box(endFace,.003,0,0,.003,.39,.004,i%2?0xf2dfac:0xe8d5a8,i*Math.PI/2)
+  bake(endFace)
+  return feed
+}
 // The observer only animates poses. No crops or inventory are changed here.
-let observerRoot
+let observerRoot,observerFeed,observerStep,hasRaw=false
 function peerProps(parent){
  const rig=group(parent),soil=group(rig),board=group(rig),tub=group(rig)
  if(!observerRoot){
   observerRoot=mu(new T.Group(),0,0,0,.42,false,true)
   bake(observerRoot);observerRoot.children[0].material=porcelain
  }
+ if(!observerStep){
+  observerStep=new T.Group()
+  for(const d of [-1,1]){
+   box(observerStep,d*.366,.133,0,.118,.258,.642,0x764122)
+   for(const z of [-.226,.226])ball(observerStep,d*.366,.318,z,.047,.012,.047,0x704324)
+  }
+  for(let j=-1;j<=1;j++)box(observerStep,0,.268,j*.236,.987,.099,.227,j?0xbf7336:0xe39c4e)
+  box(observerStep,0,.132,0,.769,.075,.093,0x804125)
+  bake(observerStep)
+ }
+ const stool=observerStep.clone();rig.add(stool)
  const root=observerRoot.clone();soil.add(root)
  const dirt=Array.from({length:6},(_,i)=>ball(soil,0,0,0,.075,.076,.08,i%2?0xb16d32:0x67331a))
- const feed=cyl(board,0,0,0,.135,.135,.8,0xfff3cd,16);feed.rotation.z=Math.PI/2
- const cuts=Array.from({length:6},()=>box(board,0,0,0,.116,.155,.19,0xfff7d8))
- const cubes=Array.from({length:14},()=>box(tub,0,0,0,.212,.186,.203,0xffefd6))
- const colors=Array.from({length:9},(_,i)=>mats['mix'+i]??=new T.MeshLambertMaterial({color:new T.Color(0xffefd6).lerp(new T.Color(0xe93c13),i/8)}))
- return {rig,soil,board,tub,root,dirt,feed,cuts,cubes,colors}
+ if(!observerFeed)observerFeed=boardFeed(new T.Group(),0,0xfffce6)
+ const feed=observerFeed.clone()
+ board.add(feed);feed.rotation.y=Math.PI
+ const shadeMaterial=mats.peerShade??=new T.MeshBasicMaterial({color:0x712b17,transparent:true,opacity:.22,depthWrite:false})
+ const footprint=new T.Mesh(geos.peerPatch??=new T.CircleGeometry(1,24),shadeMaterial)
+ footprint.rotation.x=-Math.PI/2;board.add(footprint)
+ const cuts=[8,4,2,5,0,6,1,9].map((idx,i)=>{
+  const m=new T.Mesh(cutModels[idx],mats[0xfff7dc]??=new T.MeshPhongMaterial({color:0xfff7dc,shininess:26}))
+  board.add(m)
+  const radius=.093/cutModels[idx].userData.radius
+  m.scale.set(radius,i%2?.136:.155,radius)
+  return m
+ })
+ const crumbs=Array.from({length:4},()=>ball(board,0,0,0,.032,.021,.029,0xfff6c9))
+ const splashes=Array.from({length:5},(_,i)=>ball(tub,0,0,0,.039,.063,.036,i%2?0xf84a13:0xbd250f))
+ const mound=group(soil)
+ for(let i=0;i<10;i++){
+  const a=i*2.4,r=.27+.019*(i%3)
+  ball(mound,Math.sin(a)*r,.021,Math.cos(a)*r,.27,.155,.25,i%2?0x955330:0x784021)
+ }
+ bake(mound)
+ return {rig,soil,board,tub,stool,root,dirt,feed,cuts,crumbs,splashes,mound,footprint}
 }
 function remoteWork(id,action){
  const a=partyGroup.children.find(q=>q.userData.id===id)?.userData
@@ -5176,7 +5305,7 @@ function remoteWork(id,action){
  }
  const v=a.anim
  if(v.done||step<v.step)return
- if(step>v.step||done){v.hit=now;v.step=step}
+ if(step>v.step||done){v.hit=now;v.step=step;v.start=v.amount}
  v.target=amount
  if(done){v.done=true;v.until=now+(k===0?540:k===2?285:420)}
  moving=1
@@ -5184,43 +5313,73 @@ function remoteWork(id,action){
 function peerFrame(a,time,dt){
  const v=a.anim,k=v.k
  const fx=a.props??=peerProps(a.hero.root.parent)
- const {soil,board,tub,root,dirt,feed,cuts,cubes,colors}=fx
+ const {soil,board,tub,root,dirt,feed,cuts,crumbs,splashes}=fx
  fx.rig.visible=true;fx.rig.rotation.y=a.hero.root.rotation.y
- soil.visible=k===0;board.visible=k===2;tub.visible=k===3
+ soil.visible=k===0;fx.stool.visible=board.visible=k===2;tub.visible=k===3&&v.seat===0
  const age=Math.max(0,time-v.hit)
  const u=Math.min(1,age/(k===0?262:k===2?149:394))
  const pulse=Math.sin(Math.PI*u),lift=v.done?smooth(age/258):0
+ const chop=u<.38?smooth(u/.38):1-smooth((u-.38)/.62)
  v.amount+=(v.target-v.amount)*(1-Math.exp(-dt*15))
+ if(Math.abs(v.amount-v.target)<.001)v.amount=v.target
  const progress=v.amount
+ const portion=v.total===3?.59:v.total===2?.89:1
  if(k===0){
-  soil.position.set(0,0,.73)
+  soil.position.set(0,.045,.73)
   root.position.y=.17+.31*progress+.11*pulse+.47*lift
-  root.rotation.z=.21*pulse*(v.step%2?1:-1)
+  root.rotation.y=.16*pulse+.37*lift
+  root.rotation.z=.16*pulse*(v.step%2?1:-1)-.128*lift
   for(let i=0;i<dirt.length;i++){
    const m=dirt[i],w=v.done?age/448:u
    m.visible=w<1
-   const r=.17+.39*w
+   const r=.14+(.32+.10*(i%3))*w
+   m.scale.setScalar((.06+.016*(i%3))*(1-smooth((w-.6)/.4)))
    m.position.set(r*Math.sin(i*2.4),.06+(v.done?.73:.34)*4*w*(1-w),r*Math.cos(i*2.4))
   }
  }else if(k===2){
-  board.position.set(0,1.468,1.04)
-  const n=Math.min(6,Math.floor(progress*6+.45)),width=.89-.128*n
-  feed.scale.y=width;feed.position.x=-.262+width*.5
-  for(let i=0;i<6;i++){
-   const m=cuts[i];m.visible=i<n
-   m.position.set(-.394-.122*i,-.055+(i===n-1?.102*pulse:0),.05*Math.sin(i*4))
-   m.rotation.set(.09*i,.08*Math.sin(i),i===n-1?pulse*.54:0)
+  const slide=smooth((age-56)/108)
+  board.position.set(-.175,1.498,1.04)
+  board.scale.set(portion,1,1)
+  const sliced=(v.start??0)+(v.target-(v.start??0))*slide
+  const n=age<56?Math.max(0,v.step-1):v.step
+  feed.scale.set(Math.max(.04,.837*(1-sliced)),.8,.8)
+  feed.position.x=-.081*(1-chop)
+  feed.visible=fx.footprint.visible=!(v.done&&age>56)
+  fx.footprint.position.set(feed.position.x+feed.scale.x*.5,-.168,0)
+  fx.footprint.scale.set(.56*feed.scale.x,.139,1)
+  for(let i=0;i<8;i++){
+   const m=cuts[i],latest=i===(n-1)%8
+   m.visible=i<n
+   const x=-.165-.212*(i%4),z=i<4?-.124:.129
+   const arc=latest?4*slide*(1-slide):0
+   m.position.set(latest?x*slide:x,-.17+.5*m.scale.y+.147*arc,latest?z*slide:z)
+   m.rotation.set(.48*arc,.15*Math.sin(i*2.4),arc*.62)
   }
- }else{
-  tub.position.set(0,.895,1.13)
-  for(let i=0;i<cubes.length;i++){
-   const m=cubes[i],r=.148*Math.sqrt(i+.5),angle=i*2.4+progress*4+pulse*.45
-   m.position.set(r*Math.cos(angle),.05+.03*Math.cos(i*5)+pulse*(.07+.135*Math.sin(i*4)),Math.sin(angle)*r)
-   m.rotation.set(.36*i+pulse*.48,angle,.14*i)
-   m.material=colors[Math.min(8,Math.round(progress*(8+i%3)))]
+  for(let i=0;i<crumbs.length;i++){
+   const m=crumbs[i],f=(age-56)/154
+   m.visible=f>=0&&f<1
+   if(m.visible)m.position.set(-f*(.09+.055*i),.18*4*f*(1-f),f*(i-1.5)*.118)
+  }
+ }else if(tub.visible){
+  tub.position.set(0,0,1.43)
+  if(!fx.food)fx.food=foodBatch(tub,1)
+  const wave=v.fold
+  if(fx.lastMix!==progress||wave>.001||fx.stirring){
+   fx.food.place(0,.522,0,.373,progress*4+.32*wave,.79*wave)
+   fx.food.update(progress)
+   fx.lastMix=progress;fx.stirring=wave>.001
+  }
+  for(let i=0;i<splashes.length;i++){
+   const m=splashes[i],f=(age-64-i*10)/252
+   m.visible=progress>.18&&f>0&&f<1
+   if(m.visible){
+    const angle=v.step+i*2.4,r=.28+.45*f
+    m.position.set(r*Math.sin(angle),.90+(.225+.07*(i%3))*4*f*(1-f),r*Math.cos(angle))
+    m.rotation.z=f*5
+   }
   }
  }
- a.hero.pose(time,0,0,false,0,0,{pulse,lift,u,progress,side:v.step%2?1:-1})
+ a.hero.pose(time,0,0,false,0,0,{pulse,lift,u,progress,chop,portion,side:v.step%2?1:-1})
 }
 function friends(list,id){
  let others=list.filter(p=>p.id!==id)
@@ -5229,6 +5388,8 @@ function friends(list,id){
  if(key!==friendKey){
   friendKey=key
   for(const a of partyGroup.children){
+   a.userData.props?.food?.dispose()
+   a.userData.props?.mound.children[0].geometry.dispose()
    GearArt.dispose(a.userData.hero.root)
    a.children[0].geometry.dispose()
    const tag=a.children[1];tag.material.map.dispose();tag.material.dispose();tag.geometry.dispose()
@@ -5239,7 +5400,7 @@ function friends(list,id){
    shadow(q,0,.04,0,1.25,.86)
    q.userData.id=p.id
    q.userData.job=p.job
-   q.userData.paint=board(q,0,2.88,0,2.9,.79,(b,w,h)=>{
+   q.userData.paint=board(q,0,2.805,0,2.72,.69,(b,w,h)=>{
     b.clearRect(0,0,w,h)
     const displayName=p.name.length>24?p.name.slice(0,23)+'…':p.name
     lettering(b,displayName,w/2,h*.33,Math.min(145,928/displayName.length),'#fff')
@@ -5443,30 +5604,54 @@ function motion(dt,t,walkDt){
   lacquer.emissive.setHSL((t*.00023+.28)%1,.95,.28)
  }
  showers(t)
+ let cutters=0,mixers=0,pullers=0,leadMix=null
+ for(const q of partyGroup.children){
+  const v=q.userData.anim
+  if(!v)continue
+  if(v.done&&t>=v.until){remoteWork(q.userData.id,null);continue}
+  v.seat=v.k===2?cutters++:v.k===3?mixers++:pullers++
+  if(v.k===3){
+   leadMix??=v
+   if(leadMix===v)v.fold=0
+   leadMix.fold=Math.max(leadMix.fold,Math.sin(Math.PI*Math.min(1,Math.max(0,t-v.hit)/394)))
+  }
+ }
+ boardRadish.visible=hasRaw&&!cutters&&work?.k!==2
  for(let i=0;i<partyGroup.children.length;i++){
   let a=partyGroup.children[i];temp.set(...actors[i])
   const state=a.userData
-  if(state.anim?.done&&t>=state.anim.until)remoteWork(state.id,null)
+  const v=state.anim
   const task=state.anim?.k
   let yaw
-  if(task===0)yaw=-Math.PI/2
+  if(task===0){
+   yaw=-Math.PI/2
+   if(v.seat&&actors.slice(0,i).some((p,j)=>partyGroup.children[j].userData.anim?.k===0&&Math.hypot(p[0]-temp.x,p[2]-temp.z)<1.25))temp.z+=v.seat===1?1.52:-1.52
+  }
   if(task===2||task===3){
    const station=task===2?idleBoard:bowl
-   const len=task===2?1.07:1.38
-   yaw=Math.atan2(station.position.x-temp.x,station.position.z-temp.z)
-   temp.x=station.position.x-len*Math.sin(yaw)
-   temp.z=station.position.z-len*Math.cos(yaw)
+   const len=task===2?(cutters>1?1.325:1.118):1.43
+   v.total=task===2?cutters:mixers
+   if(task===2){
+    yaw=v.seat===1?0:Math.PI
+    temp.x=station.position.x+(v.total<3?0:v.seat===1?0:v.seat===0?-.76:.66)
+    temp.z=station.position.z-len*Math.cos(yaw)
+   }else{
+    yaw=Math.PI+[0,1.68,-1.68][v.seat]
+    temp.x=station.position.x-len*Math.sin(yaw)
+    temp.z=station.position.z-len*Math.cos(yaw)
+   }
   }
   const distance=a.position.distanceTo(current)
   a.visible=!fp||distance>1.26&&distance<(touchDevice?42:85)&&!(work&&work.k===task&&distance<2.5)
   if(state.props)state.props.rig.visible=false
   const tag=a.children[1]
   if(tag){
-   tag.visible=!fp||distance>2.25
+   tag.position.y=2.805+state.hero.root.position.y
+   tag.visible=!fp||distance>2.25&&distance<28
    tag.quaternion.copy(cam.quaternion)
-   tag.scale.setScalar(fp?Math.min(.95,distance*.132):1)
+   tag.scale.setScalar(fp?Math.min(.92,distance*(touchDevice?.113:.124)):1)
   }
-  const gap=a.position.distanceTo(temp),blend=gap>14?1:1-Math.exp(-9*dt)
+  const gap=a.position.distanceTo(temp),blend=gap>14?1:1-Math.exp(-(v?16:9)*dt)
   if(gap>.01){
    const rig=state.hero.root
    yaw??=Math.atan2(temp.x-a.position.x,temp.z-a.position.z)
@@ -5599,7 +5784,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
 },sync(s,cap){
  relocate(s.route);plant(s.stock,cap,s.level[0]+1);fieldSign();marker.position.set(edge-Math.min(2.18,wide),0,4.69-deep);marker.rotation.y=1.11;marker.scale.setScalar(.76);marker.visible=!survey
  pile.visible=s.raw.n>0
- boardRadish.visible=s.raw.n>0&&work?.k!==2
+ hasRaw=s.raw.n>0;boardRadish.visible=hasRaw&&work?.k!==2
  const carry=Rules.carried(s)
  carriedRadish.visible=carry===1
  chopped.visible=carry===3
