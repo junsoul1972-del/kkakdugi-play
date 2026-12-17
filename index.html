@@ -1401,7 +1401,11 @@ const GearArt=(()=>{
    for(let i=0;i<a.position.count;i++){
     v.fromBufferAttribute(a.position,i).applyMatrix4(xf);pos.push(v.x,v.y,v.z)
     v.fromBufferAttribute(a.normal,i).applyNormalMatrix(normal);norm.push(v.x,v.y,v.z)
-    if(paint)m.material.color.toArray(colors,colors.length)
+    if(paint){
+     const color=m.material.color
+     const light=.87+.13*v.y+.05*v.z
+     colors.push(color.r*light,color.g*light,color.b*light)
+    }
    }
    for(let i=0;i<(idx?idx.count:a.position.count);i++){
     const j=flip?i+(i%3===0?0:i%3===1?1:-1):i
@@ -1435,63 +1439,163 @@ const GearArt=(()=>{
   tool.add(reverse)
  }
  function companion(parent,index){
-  const root=local(parent),body=local(root),head=local(body,0,1.63,0),tail=local(body,.305,1.23,-.22)
+  const root=local(parent),body=local(root),head=local(body,0,1.904,0),tail=local(body,.219,1.477,-.209)
   const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][index%4]
   const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[],hands=[]
   function part(p,geo,c,x,y,z,w,h,d,rz=0){
    const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}))
    m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.z=rz;p.add(m);return m
   }
-  const oval=(p,c,...args)=>part(p,new T.SphereGeometry(1,p===head?32:16,p===head?20:10),c,...args)
-  const tile=(p,c,...args)=>part(p,rounded(1,1,1,.24,2),c,...args)
+  const oval=(p,c,...args)=>part(p,new T.SphereGeometry(1,p===head?20:12,p===head?14:8),c,...args)
+  const tile=(p,c,...args)=>part(p,rounded(1,1,1,.24,1),c,...args)
   const band=(p,c,y,top,bottom,h,z=0)=>part(p,new T.CylinderGeometry(top,bottom,h,32),c,0,y,z,1,1,.94)
   const line=(p,c,points,w)=>part(p,new T.TubeGeometry(new T.CatmullRomCurve3(points.map(a=>new T.Vector3(...a))),10,w,6,false),c,0,0,0,1,1,1)
-  // Porcelain radish cheeks, embroidered coat and cross collar.
-  oval(head,cream,0,0,0,.467,.431,.414)
-  line(head,ink,[[-.058,-.08,.407],[0,-.11,.406],[.058,-.08,.407]],.013)
-  band(body,coat,.93,.293,.373,.595)
-  band(body,edge,.659,.37,.377,.045)
-  band(body,hide,.822,.357,.367,.131)
-  tile(body,gold,0,.822,.349,.142,.101,.045)
-  tile(body,navy,0,.822,.373,.082,.055,.015)
-  tile(body,navy,0,.988,-.312,.54,.538,.2)
-  tile(body,hide,0,1.105,-.404,.57,.235,.108)
-  oval(body,cream,0,.932,-.462,.082,.096,.026)
-  band(body,accent,1.247,.351,.378,.128)
-  band(body,accent,1.175,.361,.333,.075)
-  tile(tail,accent,.065,-.34,0,.145,.72,.066,.19)
-  tile(tail,coat,.112,-.595,0,.15,.047,.07,.19)
-  const hat=local(head,0,.21,-.028),eyes=local(head,0,.007,0);hat.rotation.x=-.155
-  band(hat,hide,0,.664,.655,.059)
-  band(hat,0xf5a536,.12,.25,.677,.224)
-  band(hat,0xffdb73,.037,.595,.68,.039)
-  band(hat,coat,.212,.262,.356,.074)
-  band(hat,edge,.252,.253,.272,.022)
-  for(let i=0;i<20;i++){
-   const rib=local(hat);rib.rotation.y=tau*i/20
-   tile(rib,0xffcd64,0,.116,.488,.016,.015,.31).rotation.x=.48
+  // A face shaped around the cheekbones, with a rounded jaw and an inset hairline.
+  const skin=[0xffc095,0xcd845c,0xffcea5,0xe8a077][index],shade=[0xc66045,0x964933,0xdf7a5c,0xaf493a][index]
+  const hair=[0x482435,0x241e32,0x813629,0x28324c][index],shine=[0x783945,0x433048,0xb3542b,0x405173][index]
+  const iris=[0x29846d,0xa45a27,0x395e98,0x846440][index]
+  function profile(parent,c,rings,n=24){
+   const points=[],idx=[]
+   for(let j=0;j<rings.length;j++){
+    const [y,w,r,z=0]=rings[j]
+    for(let i=0;i<n;i++){
+     const a=tau*i/n,k=j*n+i,l=j*n+(i+1)%n
+     points.push(Math.sin(a)*w,y,z+Math.cos(a)*r)
+     if(j)idx.push(k-n,l-n,k,l-n,l,k)
+    }
+   }
+   const geom=new T.BufferGeometry()
+   geom.setAttribute('position',new T.Float32BufferAttribute(points,3));geom.setIndex(idx);geom.computeVertexNormals()
+   return part(parent,geom,c,0,0,0,1,1,1)
   }
-  oval(hat,0x5ebc45,0,.411,0,.071,.212,.044)
+  function lock(parent,c,a,b,end,width){
+   const path=new T.QuadraticBezierCurve3(...[a,b,end].map(v=>new T.Vector3(...v)))
+   const g=new T.TubeGeometry(path,6,width,8,false),p=g.attributes.position
+   for(let i=0;i<=6;i++){
+    const center=path.getPointAt(i/6)
+    for(let j=0;j<=8;j++){
+     const k=i*9+j,s=[.65,.95,1,.95,.74,.42,.025][i]
+     p.setXYZ(k,center.x+(p.getX(k)-center.x)*s,center.y+(p.getY(k)-center.y)*s,center.z+(p.getZ(k)-center.z)*s)
+    }
+   }
+   g.computeVertexNormals()
+   part(parent,g,c,0,0,0,1,1,1)
+  }
+  profile(head,skin,[[-.321,.001,.001,.094],[-.301,.108,.126,.082],[-.236,.215,.207,.046],[-.145,.292,.272,.012],[-.072,.33,.303],[.044,.344,.318],[.158,.338,.307],[.265,.265,.227],[.333,.103,.106],[.35,.001,.001]],32)
+  const eyes=local(head,0,-.046,0)
+  oval(head,skin,0,-.115,.294,.044,.039,.041)
+  oval(head,shade,0,-.13,.303,.028,.014,.024)
+  line(head,0x772f30,[[-.07,-.18,.264],[-.027,-.196,.266],[.035,-.194,.266],[.078,-.173,.264]],.009)
+  oval(head,hair,0,.093,-.092,.378,.335,.332)
   for(const d of [-1,1]){
-   oval(eyes,ink,d*.176,0,.386,.052,.079,.034)
-   oval(eyes,0xffffff,d*.176-.014,.028,.417,.017,.019,.011)
-   oval(head,0xff897d,d*.273,-.071,.329,.067,.038,.021).rotation.y=d*.62
-   oval(head,hide,d*.186,.119,.365,.064,.019,.018,d*.16)
-   oval(hat,d===1?0xa4da39:0x359947,d*.126,.382,0,.088,.191,.053,-d*.87)
-   tile(body,cream,d*.09,1.066,.294,.066,.325,.036,-d*.83)
-   tile(body,gold,d*.246,1.106,-.461,.047,.142,.023)
-   oval(body,edge,d*.04,1.031,-.463,.032,.062,.018,-d*.72)
-   const leg=local(root,d*.177,.663,0),arm=local(body,d*.381,1.12,0)
+   const eye=local(eyes,d*.136,0,.281);eye.rotation.y=d*.35
+   oval(eye,0xfff6de,0,0,0,.071,.073,.023)
+   oval(eye,ink,-d*.006,0,.014,.055,.069,.022)
+   oval(eye,iris,-d*.006,-.009,.021,.049,.055,.019)
+   oval(eye,ink,-d*.006,.005,.034,.033,.046,.013)
+   oval(eye,0xffffff,-.021,.028,.046,.014,.016,.006)
+   line(eye,ink,[[-d*.061,.011,.014],[0,.073,.013],[d*.061,.051,.009],[d*.081,.059,0]],.011)
+   line(head,hair,[[d*.077,.064,.316],[d*.16,.094,.287],[d*.221,.073,.239]],.013)
+   oval(head,shade,d*.216,-.115,.227,.049,.018,.009).rotation.y=d*.71
+   for(let j=0;j<3;j++)oval(head,0xa95337,d*(.169+.019*j),-.103+.014*(j%2),.257-.014*j,.005,.005,.005)
+   oval(head,skin,d*.332,-.081,0,.059,.085,.053)
+   oval(head,shade,d*.356,-.082,.033,.026,.05,.016)
+   oval(head,gold,d*.356,-.146,.034,.018,.022,.019)
+   lock(head,hair,[d*.226,.235,.122],[d*.361,.14,.149],[d*.3,-.155,.126],.071)
+   for(let j=0;j<4;j++){
+    const x=d*(.132+.061*j)
+    lock(head,j===2?shine:hair,[x,.186,-.165],[x*1.24,-.064,-.327+j*.056],[x*1.27,-.226-.051*(j%2),-.222+.045*j],.094)
+   }
+   if(index===2)for(let j=0;j<4;j++)oval(head,j%2?hair:shine,d*(.316+.023*Math.sin(j*2)),-.167-j*.087,-.117,.074-.008*j,.096,.075)
+  }
+  const sweep=index%2?-1:1
+  for(let i=0;i<7;i++){
+   const x=(i-3)*.089,side=i<4?-1:1,y=[.018,.103,.062,.034,.13,.085,-.02][i]
+   lock(head,i%3===2?shine:hair,[sweep*x*.51,.326,.167],[sweep*(x-.012),.223,.382-.095*Math.abs(i-3)/3],[sweep*(x+side*.044),y,.352-1.32*x*x],.084)
+  }
+  const hat=local(head,0,.244,-.035)
+  // Woven brim, work cap, head scarf and watch cap.
+  if(index===0){
+   profile(hat,0xeab058,[[-.048,.49,.48],[-.029,.518,.508],[.012,.503,.493],[.135,.338,.33],[.19,.293,.29],[.235,.19,.19],[.24,.001,.001]])
+   band(hat,hide,-.026,.52,.509,.026)
+   for(let j=0;j<16;j++){
+    const rib=local(hat);rib.rotation.y=tau*j/16
+    tile(rib,0xffca71,0,.073,.418,.011,.011,.191).rotation.x=.625
+   }
+  }else if(index===1){
+   oval(hat,coat,0,.035,0,.421,.246,.416)
+   oval(hat,navy,0,-.025,.318,.361,.037,.266).rotation.x=.092
+   oval(hat,coat,0,-.014,.318,.36,.036,.268).rotation.x=.092
+   oval(hat,edge,0,.247,0,.044,.019,.044)
+  }else if(index===2){
+   oval(hat,coat,0,.048,-.038,.413,.224,.398)
+   for(const d of [-1,1])lock(hat,edge,[.313,0,-.14],[.49,d*.114,-.168],[.482,d*.173,-.26],.055)
+  }else{
+   profile(hat,coat,[[-.027,.397,.376],[.106,.389,.358],[.232,.28,.26],[.316,.12,.106],[.337,.001,.001]])
+   oval(hat,accent,0,.354,0,.088,.082,.089)
+  }
+  const brim=index===0?.043:.025,rim=index===0?.477:.44
+  band(hat,coat,brim,rim-.01,rim,.083)
+  band(hat,edge,brim-.032,rim+.002,rim+.002,.013)
+  oval(hat,hide,0,brim+.014,rim*.94,.086,.086,.018)
+  oval(hat,gold,0,brim+.014,rim*.94+.012,.076,.076,.015)
+  oval(hat,cream,0,brim+.001,rim*.94+.029,.031,.04,.012)
+  for(const d of [-1,1])oval(hat,0x59a933,d*.02,brim+.046,rim*.94+.028,.013,.027,.01,-d*.83)
+  // Fitted work jacket, apron, leather harness and brass fasteners.
+  profile(body,coat,[[.76,.001,.001],[.77,.322,.237],[.81,.355,.261],[.98,.299,.215],[1.26,.339,.235],[1.394,.38,.225],[1.47,.298,.18],[1.51,.135,.135],[1.52,.001,.001]])
+  band(body,skin,1.566,.127,.132,.193)
+  tile(body,navy,0,1.155,.213,.451,.584,.074)
+  tile(body,coat,0,1.183,.261,.303,.136,.038)
+  tile(body,edge,0,1.237,.283,.309,.022,.015)
+  tile(body,hide,0,.794,.24,.507,.256,.053)
+  tile(body,navy,0,.801,.255,.486,.243,.06)
+  band(body,hide,.979,.32,.338,.122).scale.z=.835
+  tile(body,gold,0,.979,.286,.134,.11,.038)
+  tile(body,ink,0,.979,.309,.083,.066,.017)
+  tile(body,0x462a22,.312,.937,.106,.18,.219,.193)
+  tile(body,hide,.312,.988,.192,.194,.117,.062)
+  oval(body,gold,.312,.966,.232,.025,.024,.011)
+  tile(body,hide,0,1.209,-.266,.54,.576,.237)
+  tile(body,coat,0,1.164,-.365,.488,.405,.137)
+  tile(body,0x512823,0,1.371,-.386,.544,.212,.139)
+  oval(body,cream,0,1.14,-.44,.074,.088,.025)
+  for(const d of [-1,1]){
+   tile(body,hide,d*.218,1.371,.201,.075,.261,.088,-d*.28)
+   tile(body,0x9f6240,d*.254,1.462,.096,.079,.095,.242,-d*.17)
+   tile(body,gold,d*.196,1.305,.237,.093,.073,.047)
+   tile(body,ink,d*.196,1.305,.264,.056,.032,.013)
+   tile(body,hide,d*.177,1.237,-.449,.054,.411,.032)
+   tile(body,gold,d*.177,1.212,-.47,.061,.067,.021)
+   oval(body,edge,d*.04,1.233,-.458,.032,.061,.018,-d*.72)
+   for(let j=0;j<5;j++)tile(body,0xf2c787,d*.173,.722+.037*j,.287,.009,.02,.01)
+  }
+  band(body,accent,1.513,.227,.276,.123)
+  line(body,accent,[[-.235,1.535,.04],[-.152,1.483,.19],[.06,1.45,.251],[.22,1.505,.12]],.046)
+  line(body,edge,[[-.235,1.511,.067],[-.152,1.449,.194],[.06,1.416,.251],[.228,1.479,.122]],.011)
+  oval(body,gold,-.176,1.159,.262,.021,.021,.01)
+  oval(body,gold,.176,1.159,.262,.021,.021,.01)
+  oval(body,accent,.22,1.472,-.142,.109,.09,.102)
+  tile(tail,accent,.071,-.34,0,.141,.695,.069,.198)
+  tile(tail,coat,.123,-.606,0,.15,.043,.071,.198)
+  const calves=[]
+  for(const d of [-1,1]){
+   const leg=local(root,d*.157,.844,0),arm=local(body,d*.365,1.382,0)
    legs.push(leg);arms.push(arm)
-   oval(leg,navy,0,-.197,0,.17,.271,.177)
-   band(leg,hide,-.398,.155,.14,.21)
-   band(leg,gold,-.329,.167,.168,.045)
-   band(leg,hide,-.371,.168,.158,.047)
-   tile(leg,hide,0,-.504,.048,.316,.218,.439)
-   tile(leg,ink,0,-.593,.05,.326,.088,.456)
-   tile(leg,accent,0,-.443,.207,.238,.034,.047)
-   for(const side of [-1,1])tile(leg,gold,side*.099,-.444,.233,.026,.043,.016)
+   oval(leg,navy,0,-.196,0,.152,.296,.166)
+   tile(leg,hide,0,-.335,.142,.17,.134,.057)
+   tile(leg,0x9b6541,0,-.335,.173,.125,.09,.018)
+   const shin=local(leg,0,-.374,0)
+   calves.push(shin)
+   oval(shin,navy,0,-.073,0,.132,.168,.141)
+   band(shin,hide,-.248,.145,.126,.228)
+   band(shin,0x4c2b25,-.161,.156,.148,.073)
+   band(shin,gold,-.137,.154,.155,.019)
+   tile(shin,hide,0,-.345,.058,.268,.187,.399)
+   oval(shin,hide,0,-.345,.166,.137,.092,.139)
+   tile(shin,ink,0,-.424,.078,.284,.087,.45)
+   for(let j=0;j<3;j++)tile(shin,0xe1b679,0,-.219-.031*j,.134+.026*j,.135,.014,.032,j%2?.139:-.139)
    arm.rotation.z=d*.17
+   oval(arm,coat,0,-.049,0,.164,.176,.171)
    oval(arm,coat,0,-.152,0,.166,.239,.174)
    band(arm,coat,-.155,.168,.17,.111)
    band(arm,gold,-.195,.172,.172,.022)
@@ -1500,6 +1604,7 @@ const GearArt=(()=>{
    band(arm,gold,-.382,.132,.128,.032)
    oval(arm,navy,0,-.329,0,.119,.102,.118)
    const hand=local(arm);hands.push(hand)
+   hand.scale.setScalar(.91);hand.position.y=-.043
    oval(hand,cream,0,-.506,0,.137,.158,.147)
    for(let k=-1;k<=1;k++)oval(hand,cream,k*.059,-.577,.06,.051,.094,.072)
    oval(hand,cream,-d*.106,-.486,.079,.065,.096,.069,d*.47)
@@ -1507,8 +1612,10 @@ const GearArt=(()=>{
   // Pack only the rigid geometry of the torso. Keep each joint independent.
   head.remove(eyes,hat)
   for(const limb of [head,tail,...arms])body.remove(limb)
+  calves.forEach((shin,i)=>legs[i].remove(shin))
   hands.forEach((hand,i)=>arms[i].remove(hand))
-  for(const part of [body,head,eyes,hat,tail,...arms,...legs,...hands])packPart(part,true)
+  for(const part of [body,head,eyes,hat,tail,...arms,...legs,...calves,...hands])packPart(part,true)
+  calves.forEach((shin,i)=>legs[i].add(shin))
   head.add(eyes,hat)
   hands.forEach((hand,i)=>arms[i].add(hand))
   body.add(head,tail,...arms)
@@ -1526,7 +1633,7 @@ const GearArt=(()=>{
    band(part,gold,-.203,.126,.125,.032)
    band(part,hide,-.252,.119,.104,.062)
    packPart(part,true)
-   part.visible=false;return part
+   return part
   })
   function reachFor(i,x,y,z,rx,ry,rz){
    const upper=arms[i],lower=forearms[i],wrist=slots[i],side=i?1:-1
@@ -1584,24 +1691,13 @@ const GearArt=(()=>{
     }
    }
   }
+  for(let i=0;i<2;i++){
+   body.add(slots[i]);slots[i].add(hands[i]);hands[i].position.y=.481
+  }
   const idleGrip={pulse:0,u:1,progress:0,lift:0,side:1,chop:0}
   let stride=0,task=-1,statsKnife=0
   function equip(stats,job=-1){
    const working=job===0||job===2||job===3
-   if(job!==task){
-    for(let i=0;i<2;i++){
-     const wrist=slots[i],hand=hands[i]
-     forearms[i].visible=working
-     if(working){
-      body.add(wrist);wrist.add(hand)
-      hand.position.y=.526
-     }else{
-      arms[i].add(hand,wrist)
-      hand.position.y=0;wrist.position.set(0,-.526,0)
-      wrist.rotation.set(0,0,0);arms[i].scale.y=1
-     }
-    }
-   }
    task=job
    root.position.y=task===2?.32:0
    for(let i=0;i<2;i++){
@@ -1612,7 +1708,7 @@ const GearArt=(()=>{
     if(socket.parent!==mount){
      mount.add(socket)
      if(working){
-      socket.position.set(i?.08:-.29,i?.926:.694,i?-.59:-.51)
+      socket.position.set(i?.08:-.29,i?1.126:.844,i?-.59:-.51)
       socket.rotation.set(0,Math.PI,i?0:-.65)
       socket.scale.setScalar(.88)
      }else{
@@ -1652,32 +1748,47 @@ const GearArt=(()=>{
     gear.rotation.set(i?0:.12,i?.39:-.25,i?-.08:.48,'YXZ')
    }
   }
-  function pose(t,pace,travel,still=false,cut=0,block=0,work=null){
-   stride+=travel*3.15
+  function pose(t,pace,travel,still=false,cut=0,block=0,work=null,look=null){
+   stride+=Math.min(.24,travel)*3.83
+   const forward=look?.forward??1,side=look?.side??0
    const swing=still?0:Math.sin(stride)*pace,breath=still?0:Math.sin(t*.0036+index)
    const blink=(t+index*863)%3870
    eyes.scale.y=still?1:1-.925*Math.max(0,1-Math.abs(blink-1792)/79)
-   hat.rotation.x=-.155+.027*Math.abs(swing)
+   hat.rotation.x=-.087+.027*Math.abs(swing)
    hat.rotation.z=.028*swing
    body.position.y=.069*Math.abs(swing)+breath*.015
    head.rotation.set(.04*swing,breath*.068,breath*.034)
    tail.rotation.x=.52+pace*.65+breath*.08
-   legs[0].rotation.x=swing*.66;legs[1].rotation.x=-swing*.66
-   arms[0].rotation.x=-1.09-swing*.42+breath*.04;arms[1].rotation.x=-1.03+swing*.37
-   arms[0].rotation.y=-cut*.85
-   arms[0].rotation.x-=cut*.49
-   arms[1].rotation.y=-block*.59
-   arms[1].rotation.x-=block*.62
+   for(let i=0;i<2;i++){
+    const phase=stride+i*Math.PI,load=still?0:pace
+    const kick=Math.max(0,Math.cos(phase))*load
+    legs[i].rotation.x=-Math.sin(phase)*.48*load*forward-.43*kick
+    legs[i].rotation.z=Math.sin(phase)*.29*load*side+(i?1:-1)*.126*Math.abs(side)*load
+    legs[i].rotation.y=.25*side*load
+    calves[i].rotation.x=.075+kick*.98
+    legs[i].position.y=.844-.067*load*Math.sin(phase)**2
+   }
+   body.rotation.y=-.105*swing
+   body.rotation.z=.034*swing
    body.rotation.x=0
    body.position.z=0
-   arms[0].rotation.z=-.17;arms[1].rotation.z=.17
    if(task===0||task===2||task===3){perform(work||idleGrip);return}
-   slots[0].rotation.z=-cut*1.56
-   slots[1].rotation.y=block*.2
-   slots.forEach((socket,i)=>socket.rotation.x=-arms[i].rotation.x+(i?.09:.15*swing+.85*cut))
+   if(look){
+    head.rotation.y+=look.turn
+    head.rotation.x+=look.pitch
+   }
+   body.rotation.x=.095*pace*forward+.114*cut
+   body.rotation.z-=side*pace*.091
+   body.rotation.y+=.41*cut-.16*block
+   inverse.copy(body.quaternion).invert()
+   const rest=look&&!look.raid?1:0
+   reachFor(0,-.48+.44*cut,1.209-.245*rest+.114*swing+.078*cut,.546-.23*rest+.16*swing+.308*cut,
+    .085+.28*rest+cut*1.13,-.12-.14*cut,.08-1.67*cut)
+   reachFor(1,.43-.36*block,1.21-.194*rest-.079*swing+.302*block,.543-.242*rest-.145*swing+.212*block,
+    .068+.201*rest,-.26*block,-.06+.09*swing)
   }
   pose(0,0,0)
-  return {root,equip,pose}
+  return {root,equip,pose,style:index}
  }
  return {companion,showcase,model,palette,family,portrait,dispose,rounded,finish}
 })()
@@ -2245,6 +2356,10 @@ function challenge(s,k){
  return {k,n,t:Date.now(),hits:k===0?Math.ceil(1/tapGain):cuts,tapGain,drain,beats,window,period,width:Math.min(1,window/period),beat:1350}
 }
 // Cosmetic snapshots never grant progress or inventory.
+function facing(v){
+ if(!Array.isArray(v)||v.length!==2||!v.every(Number.isFinite))return null
+ return [Math.atan2(Math.sin(v[0]),Math.cos(v[0])),Math.max(-1.5,Math.min(1.5,v[1]))]
+}
 function workPose(v){
  if(!v||![0,2,3].includes(v.k)||!Number.isSafeInteger(v.run)||v.run<0||!Number.isInteger(v.step)||v.step<0||v.step>1e7||!Number.isFinite(v.amount))return null
  return {k:v.k,run:v.run,step:v.step,amount:Math.max(0,Math.min(1,v.amount)),done:v.done===true}
@@ -2475,7 +2590,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -4352,6 +4467,7 @@ function pose(i){
 }
 const places=Array.from({length:79},(_,i)=>pose(i))
 // One soft contact shadow per customer on the level part of the path.
+let peerShade
 const queueShade=(()=>{
  const tile=document.createElement('canvas');tile.width=tile.height=64
  const ctx=tile.getContext('2d'),fade=ctx.createRadialGradient(32,32,1,32,32,32)
@@ -4359,6 +4475,7 @@ const queueShade=(()=>{
  ctx.fillStyle=fade;ctx.fillRect(0,0,64,64)
  const shade=new T.InstancedMesh(new T.PlaneGeometry(1.36,1.02).rotateX(-Math.PI/2),
   new T.MeshBasicMaterial({map:new T.CanvasTexture(tile),transparent:true,depthWrite:false}),31)
+ peerShade=shade.material
  shade.frustumCulled=false;scene.add(shade)
  const mat=new T.Matrix4(),pos=new T.Vector3()
  return function(t){
@@ -5395,7 +5512,7 @@ function peerFrame(a,time,dt){
 function friends(list,id){
  let others=list.filter(p=>p.id!==id)
  actors=others.map((p,i)=>p.pos||[[-2.6,3.2,5.3][i],0,[4.8,4.53,4.4][i]])
- const key=JSON.stringify(others.map(p=>[p.id,p.name]))
+ const key=JSON.stringify(others.map(p=>[p.id,p.name,p.seat]))
  if(key!==friendKey){
   friendKey=key
   for(const a of partyGroup.children){
@@ -5408,22 +5525,41 @@ function friends(list,id){
   partyGroup.clear()
   others.forEach((p,i)=>{
    const q=group(partyGroup,...actors[i])
-   shadow(q,0,.04,0,1.25,.86)
+   const contact=new T.Mesh(new T.PlaneGeometry(1.42,1.12).rotateX(-Math.PI/2),peerShade)
+   contact.position.y=.047;q.add(contact)
    q.userData.id=p.id
    q.userData.job=p.job
-   q.userData.paint=board(q,0,2.805,0,2.72,.69,(b,w,h)=>{
+   q.userData.labelTask=-1
+   const slot=p.seat??p.id
+   const tint=['#6cffe0','#a5d8ff','#ffb682','#eabaff'][Number.isInteger(slot)?slot:i]||'#ffeb42'
+   q.userData.paint=board(q,0,2.855,0,2.78,.736,(b,w,h)=>{
     b.clearRect(0,0,w,h)
-    const displayName=p.name.length>24?p.name.slice(0,23)+'…':p.name
-    lettering(b,displayName,w/2,h*.33,Math.min(145,928/displayName.length),'#fff')
-    lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][q.userData.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')
+    const k=q.userData.labelTask,nick=Array.from(p.name).slice(0,15).join('')
+    const size=Math.min(122,1310/Math.max(1,Array.from(nick).length))
+    b.font=size+'px Jua, sans-serif'
+    const width=Math.min(w-12,Math.max(270,b.measureText(nick).width+150))
+    const y=k<0?144:84
+    b.fillStyle='rgba(24,22,37,.86)';b.beginPath();b.roundRect((w-width)/2,y-74,width,146,66);b.fill()
+    b.fillStyle=tint;b.beginPath();b.arc((w-width)/2+51,y,21,0,Math.PI*2);b.fill()
+    b.textAlign='center';b.textBaseline='middle';b.fillStyle='#fffbee'
+    b.fillText(nick,w*.5+22,y+5,width-125)
+    if(k>=0){
+     const text=Locale.tr(['수확','운반','썰기','무치기','판매'][k])
+     lettering(b,text,w/2,211,Math.min(92,970/Math.max(1,text.length)),tint,'#242032')
+    }
    })
-   q.userData.hero=GearArt.companion(q,i)
+   const seat=p.seat??p.id
+   q.userData.hero=GearArt.companion(q,Number.isInteger(seat)&&seat>=0&&seat<4?seat:i)
+   q.userData.gaze={turn:0,pitch:0,forward:1,side:0}
+   q.userData.pace=0
+   q.userData.hero.root.rotation.y=p.facing?.[0]??0
   })
  }
  others.forEach((p,i)=>{
   const a=partyGroup.children[i].userData
-  if(a.job!==p.job){a.job=p.job;a.paint()}
+  a.job=p.job
   a.stats=p.stats
+  a.facing=p.facing
   if(p.action||a.anim)remoteWork(p.id,p.action)
   a.hero.equip(p.stats,a.anim?.k??(p.working?p.job:-1))
  })
@@ -5630,6 +5766,8 @@ function motion(dt,t,walkDt){
  boardRadish.visible=hasRaw&&!cutters&&work?.k!==2
  for(let i=0;i<partyGroup.children.length;i++){
   let a=partyGroup.children[i];temp.set(...actors[i])
+  a.children[0].position.y=.047-a.position.y
+  a.children[0].visible=a.position.y<4
   const state=a.userData
   const v=state.anim
   const task=state.anim?.k
@@ -5657,18 +5795,29 @@ function motion(dt,t,walkDt){
   if(state.props)state.props.rig.visible=false
   const tag=a.children[1]
   if(tag){
-   tag.position.y=2.805+state.hero.root.position.y
+   if(state.labelTask!==(task??-1)){state.labelTask=task??-1;state.paint()}
+   tag.position.y=(v?2.855:2.744)+state.hero.root.position.y
    tag.visible=!fp||distance>2.25&&distance<28
    tag.quaternion.copy(cam.quaternion)
    tag.scale.setScalar(fp?Math.min(.92,distance*(touchDevice?.113:.124)):1)
   }
   const gap=a.position.distanceTo(temp),blend=gap>14?1:1-Math.exp(-(v?16:9)*dt)
-  if(gap>.01){
-   const rig=state.hero.root
-   yaw??=Math.atan2(temp.x-a.position.x,temp.z-a.position.z)
-   rig.rotation.y+=Math.atan2(Math.sin(yaw-rig.rotation.y),Math.cos(yaw-rig.rotation.y))*Math.min(1,dt*14)
-   a.position.lerp(temp,blend);moving=1
+  const rig=state.hero.root,gaze=state.gaze
+  const heading=state.facing?.[0]??Math.atan2(temp.x-a.position.x,temp.z-a.position.z)
+  const delta=heading-rig.rotation.y
+  const relative=Math.atan2(Math.sin(delta),Math.cos(delta))
+  const turn=Math.min(1,dt*10)
+  if(!v&&(state.facing||gap>.01))rig.rotation.y+=relative*turn
+  gaze.turn+=(Math.max(-.64,Math.min(.64,relative))*(state.facing?1:0)-gaze.turn)*turn
+  gaze.pitch+=(Math.max(-.54,Math.min(.54,(state.facing?.[1]||0)*.72))-gaze.pitch)*turn
+  if(gap>.01&&!v){
+   const dx=temp.x-a.position.x,dz=temp.z-a.position.z
+   const sin=Math.sin(rig.rotation.y),cos=Math.cos(rig.rotation.y)
+   gaze.forward+=((dx*sin+dz*cos)/gap-gaze.forward)*turn
+   gaze.side+=((dx*cos-dz*sin)/gap-gaze.side)*turn
   }
+  state.pace+=((gap<14?Math.min(1,gap*1.4):0)-state.pace)*Math.min(1,dt*9)
+  if(gap>.01){a.position.lerp(temp,blend);moving=1}
   if(!a.visible)continue
   if(touchDevice&&fp&&distance>4){
    const vx=a.position.x-current.x,vz=a.position.z-current.z
@@ -5677,7 +5826,7 @@ function motion(dt,t,walkDt){
   if(task!=null){
    state.hero.root.rotation.y=yaw
    peerFrame(state,t,dt)
-  }else state.hero.pose(t,Math.min(1,gap*2),gap*blend)
+  }else state.hero.pose(t,state.pace,gap>.01&&gap<14?gap*blend:0,calmSky.matches,0,0,null,gaze)
  }
  if(fp){
  let player=walk.step(walkDt,{wide,deep,hot,speed,fly:flight,spots,which,paused:!!window.workPending,canEnter:k=>k>=0&&window.canEnterZone?.(k)})
@@ -5784,7 +5933,7 @@ return {sale,region,glovePreview,sensitivity(g){lookGain=g},warp(n){
 },atField(){
  return fp&&zoneAt(walk.pos.x,walk.pos.z,walk.pos.alt)===0
 },zone(){return fp?zoneAt(walk.pos.x,walk.pos.z,walk.pos.alt):-1
-},ready(){return fp&&walk.goal?.station===which&&walk.ready()},face:walk.face,unlock:walk.unlock,goal(){return walk.goal},position(){return [walk.pos.x,walk.pos.alt||0,walk.pos.z].map(n=>Math.round(n*10)/10)},friends,remoteWork,punch: strike,progress(value){if(work)work.progress=Math.min(1,value)},finish(){if(work){work.finish=performance.now();work.progress=1}},effects(s){
+},ready(){return fp&&walk.goal?.station===which&&walk.ready()},face:walk.face,unlock:walk.unlock,goal(){return walk.goal},facing(){return [Math.round((Math.PI-walk.pos.yaw)*100)/100,Math.round(-walk.pos.pitch*100)/100]},position(){return [walk.pos.x,walk.pos.alt||0,walk.pos.z].map(n=>Math.round(n*10)/10)},friends,remoteWork,punch: strike,progress(value){if(work)work.progress=Math.min(1,value)},finish(){if(work){work.finish=performance.now();work.progress=1}},effects(s){
  inventory=s.equip;wearGloves(inventory[2]||0)
  const perks=Rules.benefits(s)
  farmTheme=perks.theme||0;dressValley(farmTheme);rainbowGear=!!perks.rainbow
@@ -6406,7 +6555,7 @@ function makeRaidArena(kind,loadout,dark){
  function companion(i){
   const p=group(world)
   p.userData.hero=GearArt.companion(p,i)
-  ring(p,[0x8bffe1,0xa5ccff,0xffba68][i],.06,.6,.044)
+  ring(p,[0x8bffe1,0xa5ccff,0xffba68,0xd3a5ff][i],.06,.6,.044)
   return p
  }
  const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
@@ -6443,13 +6592,21 @@ function makeRaidArena(kind,loadout,dark){
    let ally=0
    for(const p of net.party||[]){
     if(!p.place||p.id===(coop?.active()?coop.mine:net.id)||ally>=3)continue
-    const pawn=allies[ally]??=companion(ally),v=Rules.arenaPoint(p.place)
+    const slot=p.seat??p.id
+    const style=Number.isInteger(slot)&&slot>=0&&slot<4?slot:ally
+    if(allies[ally]&&allies[ally].userData.style!==style){
+     const old=allies[ally]
+     GearArt.dispose(old.userData.hero.root);world.remove(old);allies[ally]=null
+    }
+    const pawn=allies[ally]??=companion(style),v=Rules.arenaPoint(p.place)
+    pawn.userData.style=style
     const a=pawn.userData,pos=pawn.position
     ally++
     const gap=Math.hypot(v[0]-pos.x,v[1]-pos.z)
     const snap=a.id!==p.id||gap>3||reduce
     const blend=snap?1:1-Math.exp(-Math.min(120,t-previous)/54)
-    pos.x+=(v[0]-pos.x)*blend;pos.z+=(v[1]-pos.z)*blend
+    const dx=v[0]-pos.x,dz=v[1]-pos.z
+    pos.x+=dx*blend;pos.z+=dz*blend
     pawn.rotation.y=Math.atan2(-pos.x,-pos.z)
     pawn.visible=Math.hypot(pos.x-sx*radius,pos.z-cz*radius)>1.65
     if(a.id!==p.id){a.cutAt=-1000;a.block=0}
@@ -6459,7 +6616,12 @@ function makeRaidArena(kind,loadout,dark){
     const cut=Math.sin(Math.PI*Math.min(1,(t-a.cutAt)/238))
     a.id=p.id
     a.hero.equip(p.stats)
-    if(pawn.visible)a.hero.pose(t,snap?0:Math.min(1,gap*4),snap?0:gap*blend,reduce,reduce?0:cut,a.block)
+    const gait=a.gait??={raid:true,turn:0,pitch:-.11,forward:1,side:0}
+    if(gap>.01){
+     const sin=Math.sin(pawn.rotation.y),cos=Math.cos(pawn.rotation.y)
+     gait.forward=(dx*sin+dz*cos)/gap;gait.side=(dx*cos-dz*sin)/gap
+    }
+    if(pawn.visible)a.hero.pose(t,snap?0:Math.min(1,gap*4),snap?0:gap*blend,reduce,reduce?0:cut,a.block,null,gait)
    }
    const inParty=ally>0
    while(ally<allies.length)allies[ally++].visible=false
@@ -6600,7 +6762,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6626,7 +6788,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,action:R.workPose(p.action),working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,facing:R.facing(p.facing),action:R.workPose(p.action),working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -7463,7 +7625,7 @@ function send(o){
  const run=async()=>{
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  const firstSale=o.type==='work'&&o.k===4&&s.total===0
- let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,workPose:workPose(),place:raidPosition(),pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
+ let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,facing:farm.facing?.(),workPose:workPose(),place:raidPosition(),pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  if(result.error){if(result.error.includes('이용 제한')){job=null;openPanel('blocked','이용 제한','<p>'+esc(result.error)+'</p>');$('#close').hidden=true}throw Error(result.error)}
  if(result.token){token=result.token;put('token',token)}
