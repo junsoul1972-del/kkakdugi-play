@@ -1354,7 +1354,148 @@ const GearArt=(()=>{
   }
   frame(begin)
  }
- return {showcase,model,palette,family,portrait,dispose,rounded,finish}
+ // Freeze the decorations of each articulated part into one draw per finish.
+ // Mirrored blades require reversed winding after the transform is baked.
+ function packPart(root,paint=false){
+  root.updateWorldMatrix(true,true)
+  const inv=root.matrixWorld.clone().invert(),batches=new Map(),v=new T.Vector3()
+  const surface=paint?new T.MeshPhongMaterial({vertexColors:true,shininess:19,specular:0x262234}):null
+  root.traverse(m=>{
+   if(!m.isMesh)return
+   const mat=surface||m.material,xf=new T.Matrix4().multiplyMatrices(inv,m.matrixWorld)
+   const normal=new T.Matrix3().getNormalMatrix(xf),flip=xf.determinant()<0
+   if(!batches.has(mat))batches.set(mat,{pos:[],norm:[],colors:[],indices:[]})
+   const {pos,norm,colors,indices}=batches.get(mat),offset=pos.length/3
+   const g=m.geometry,a=g.attributes,idx=g.index
+   for(let i=0;i<a.position.count;i++){
+    v.fromBufferAttribute(a.position,i).applyMatrix4(xf);pos.push(v.x,v.y,v.z)
+    v.fromBufferAttribute(a.normal,i).applyNormalMatrix(normal);norm.push(v.x,v.y,v.z)
+    if(paint)m.material.color.toArray(colors,colors.length)
+   }
+   for(let i=0;i<(idx?idx.count:a.position.count);i++){
+    const j=flip?i+(i%3===0?0:i%3===1?1:-1):i
+    indices.push(offset+(idx?idx.getX(j):j))
+   }
+   g.dispose()
+   if(paint)m.material.dispose()
+  })
+  root.clear()
+  for(const [mat,b] of batches){
+   const g=new T.BufferGeometry()
+   g.setAttribute('position',new T.Float32BufferAttribute(b.pos,3))
+   g.setAttribute('normal',new T.Float32BufferAttribute(b.norm,3))
+   if(paint)g.setAttribute('color',new T.Float32BufferAttribute(b.colors,3))
+   g.setIndex(b.indices);root.add(new T.Mesh(g,mat))
+  }
+ }
+ function companion(parent,index){
+  const root=local(parent),body=local(root),head=local(body,0,1.63,0),tail=local(body,.305,1.23,-.22)
+  const [coat,edge,accent]=[[0x097672,0x52dfbb,0xff9051],[0x35469a,0x76c8ff,0xffbc42],[0xb83742,0xff9661,0x86efb2],[0x663495,0xc5a0ff,0xffb644]][index%4]
+  const ink=0x201a2b,navy=0x202c48,cream=0xfff0cf,gold=0xffc049,hide=0x713b28,arms=[],legs=[]
+  function part(p,geo,c,x,y,z,w,h,d,rz=0){
+   const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}))
+   m.position.set(x,y,z);m.scale.set(w,h,d);m.rotation.z=rz;p.add(m);return m
+  }
+  const oval=(p,c,...args)=>part(p,new T.SphereGeometry(1,p===head?32:16,p===head?20:10),c,...args)
+  const tile=(p,c,...args)=>part(p,rounded(1,1,1,.24,2),c,...args)
+  const band=(p,c,y,top,bottom,h,z=0)=>part(p,new T.CylinderGeometry(top,bottom,h,32),c,0,y,z,1,1,.94)
+  const line=(p,c,points,w)=>part(p,new T.TubeGeometry(new T.CatmullRomCurve3(points.map(a=>new T.Vector3(...a))),10,w,6,false),c,0,0,0,1,1,1)
+  // Porcelain radish cheeks, embroidered coat and cross collar.
+  oval(head,cream,0,0,0,.467,.431,.414)
+  line(head,ink,[[-.058,-.08,.407],[0,-.11,.406],[.058,-.08,.407]],.013)
+  band(body,coat,.93,.293,.373,.595)
+  band(body,edge,.659,.37,.377,.045)
+  band(body,hide,.822,.357,.367,.131)
+  tile(body,gold,0,.822,.349,.142,.101,.045)
+  tile(body,navy,0,.822,.373,.082,.055,.015)
+  tile(body,navy,0,.988,-.312,.54,.538,.2)
+  tile(body,hide,0,1.105,-.404,.57,.235,.108)
+  oval(body,cream,0,.932,-.462,.082,.096,.026)
+  band(body,accent,1.247,.351,.378,.128)
+  band(body,accent,1.175,.361,.333,.075)
+  tile(tail,accent,.065,-.34,0,.145,.72,.066,.19)
+  tile(tail,coat,.112,-.595,0,.15,.047,.07,.19)
+  const hat=local(head,0,.21,-.028);hat.rotation.x=-.155
+  band(hat,hide,0,.664,.655,.059)
+  band(hat,0xf5a536,.12,.25,.677,.224)
+  band(hat,0xffdb73,.037,.595,.68,.039)
+  band(hat,coat,.212,.262,.356,.074)
+  band(hat,edge,.252,.253,.272,.022)
+  for(let i=0;i<20;i++){
+   const rib=local(hat);rib.rotation.y=tau*i/20
+   tile(rib,0xffcd64,0,.116,.488,.016,.015,.31).rotation.x=.48
+  }
+  oval(hat,0x5ebc45,0,.411,0,.071,.212,.044)
+  for(const d of [-1,1]){
+   oval(head,ink,d*.176,.007,.386,.052,.079,.034)
+   oval(head,0xffffff,d*.176-.014,.035,.417,.017,.019,.011)
+   oval(head,0xff897d,d*.273,-.071,.329,.067,.038,.021).rotation.y=d*.62
+   oval(head,hide,d*.186,.119,.365,.064,.019,.018,d*.16)
+   oval(hat,d===1?0xa4da39:0x359947,d*.126,.382,0,.088,.191,.053,-d*.87)
+   tile(body,cream,d*.09,1.066,.294,.066,.325,.036,-d*.83)
+   tile(body,gold,d*.246,1.106,-.461,.047,.142,.023)
+   oval(body,edge,d*.04,1.031,-.463,.032,.062,.018,-d*.72)
+   const leg=local(root,d*.177,.663,0),arm=local(body,d*.381,1.12,0)
+   legs.push(leg);arms.push(arm)
+   oval(leg,navy,0,-.197,0,.17,.271,.177)
+   band(leg,hide,-.398,.155,.14,.21)
+   band(leg,gold,-.329,.167,.168,.045)
+   band(leg,hide,-.371,.168,.158,.047)
+   tile(leg,hide,0,-.504,.048,.316,.218,.439)
+   tile(leg,ink,0,-.593,.05,.326,.088,.456)
+   tile(leg,accent,0,-.443,.207,.238,.034,.047)
+   for(const side of [-1,1])tile(leg,gold,side*.099,-.444,.233,.026,.043,.016)
+   arm.rotation.z=d*.17
+   oval(arm,coat,0,-.152,0,.166,.239,.174)
+   band(arm,coat,-.155,.168,.17,.111)
+   band(arm,gold,-.195,.172,.172,.022)
+   band(arm,edge,-.24,.174,.166,.071)
+   band(arm,navy,-.331,.137,.125,.127)
+   band(arm,gold,-.39,.134,.135,.033)
+   oval(arm,cream,0,-.506,0,.137,.158,.147)
+   for(let k=-1;k<=1;k++)oval(arm,cream,k*.059,-.577,.06,.051,.094,.072)
+   oval(arm,cream,-d*.106,-.486,.079,.065,.096,.069,d*.47)
+  }
+  // Pack only the rigid geometry of the torso. Keep each joint independent.
+  for(const limb of [head,tail,...arms])body.remove(limb)
+  for(const part of [body,head,tail,...arms,...legs])packPart(part,true)
+  body.add(head,tail,...arms)
+  const slots=arms.map(a=>local(a,0,-.526,0)),keys=[]
+  let stride=0
+  function equip(stats){
+   for(let i=0;i<2;i++){
+    const raw=stats?.equip?.[3+i],id=Number.isInteger(raw)&&palettes[raw]?raw:0
+    const dark=id===21&&stats?.dark===true,key=id*2+Number(dark)
+    if(keys[i]===key)continue
+    const socket=slots[i],gear=model(3+i,id,dark)
+    packPart(gear)
+    dispose(socket);socket.clear();socket.add(gear);keys[i]=key
+    gear.name=(i?'shield':'sword')+'-'+id+(dark?'-dark':'')
+    gear.scale.setScalar(i?.286:.34)
+    gear.position.set(i?.075:0,i?0:.035,i?.14:0)
+    gear.rotation.set(i?0:.12,i?.39:-.25,i?-.08:.48,'YXZ')
+   }
+  }
+  function pose(t,pace,travel,still=false,cut=0,block=0){
+   stride+=travel*3.15
+   const swing=still?0:Math.sin(stride)*pace,breath=still?0:Math.sin(t*.0036+index)
+   body.position.y=.069*Math.abs(swing)+breath*.015
+   head.rotation.set(.04*swing,breath*.068,breath*.034)
+   tail.rotation.x=.52+pace*.65+breath*.08
+   legs[0].rotation.x=swing*.66;legs[1].rotation.x=-swing*.66
+   arms[0].rotation.x=-1.09-swing*.42+breath*.04;arms[1].rotation.x=-1.03+swing*.37
+   arms[0].rotation.y=-cut*.85
+   arms[0].rotation.x-=cut*.49
+   arms[1].rotation.y=-block*.59
+   arms[1].rotation.x-=block*.62
+   slots[0].rotation.z=-cut*1.56
+   slots[1].rotation.y=block*.2
+   slots.forEach((socket,i)=>socket.rotation.x=-arms[i].rotation.x+(i?.09:.15*swing+.85*cut))
+  }
+  pose(0,0,0)
+  return {root,equip,pose}
+ }
+ return {companion,showcase,model,palette,family,portrait,dispose,rounded,finish}
 })()
 
 
@@ -4882,21 +5023,34 @@ const snow=new T.Points(drops,new T.PointsMaterial({size:.1,color:0xffffff}));sc
 function friends(list,id){
  let others=list.filter(p=>p.id!==id)
  actors=others.map((p,i)=>p.pos||[[-2.6,3.2,5.3][i],0,[4.8,4.53,4.4][i]])
- let key=others.map(a=>a.name+a.job).join()
- if(key===friendKey)return;friendKey=key
- partyGroup.traverse(m=>{if(m.isMesh){m.geometry.dispose();if(m.material.map){m.material.map.dispose();m.material.dispose()}}})
- partyGroup.clear()
+ const key=JSON.stringify(others.map(p=>[p.id,p.name]))
+ if(key!==friendKey){
+  friendKey=key
+  for(const a of partyGroup.children){
+   GearArt.dispose(a.userData.hero.root)
+   a.children[0].geometry.dispose()
+   const tag=a.children[1];tag.material.map.dispose();tag.material.dispose();tag.geometry.dispose()
+  }
+  partyGroup.clear()
+  others.forEach((p,i)=>{
+   const q=group(partyGroup,...actors[i])
+   shadow(q,0,.04,0,1.25,.86)
+   q.userData.job=p.job
+   q.userData.paint=board(q,0,2.88,0,2.9,.79,(b,w,h)=>{
+    b.clearRect(0,0,w,h)
+    const displayName=p.name.length>24?p.name.slice(0,23)+'…':p.name
+    lettering(b,displayName,w/2,h*.33,Math.min(145,928/displayName.length),'#fff')
+    lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][q.userData.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')
+   })
+   q.userData.hero=GearArt.companion(q,i)
+  })
+ }
  others.forEach((p,i)=>{
- let q=group(partyGroup,[-2.6,3.2,5.3][i],0,[4.8,4.53,4.4][i])
- let skin=0xffd6ad,shirt=[0x42b6fa,0xff7f3b,0xa964ea][i]
- shadow(q,0,.04,0,1.25,.86)
- for(let k of [-1,1]){box(q,k*.16,.32,0,.29,.62,.39,0x30406b);box(q,k*.47,.88,0,.24,.61,.38,shirt);box(q,k*.47,.52,0,.25,.17,.37,skin)}
- box(q,0,.88,0,.68,.65,.44,shirt);box(q,0,1.53,0,.75,.68,.7,skin)
- for(let k of [-1,1])box(q,k*.15,1.56,.352,.06,.11,.038,0x3f2020)
- box(q,0,1.38,.36,.12,.035,.02,0x642620)
- cyl(q,0,1.9,0,.63,.64,.1,0xffbb2b);cyl(q,0,2.04,0,.32,.41,.23,0xffda60)
- bake(q);board(q,0,2.57,0,2.9,.79,(b,w,h)=>{const displayName=p.name.length>24?p.name.slice(0,23)+'…':p.name;lettering(b,displayName,w/2,h*.33,Math.min(145,928/displayName.length),'#fff');lettering(b,Locale.tr(['수확','운반','썰기','무치기','판매'][p.job]),w/2,h*.79,Locale.intl?78:98,'#ffeb42')})
- });moving=1
+  const a=partyGroup.children[i].userData
+  if(a.job!==p.job){a.job=p.job;a.paint()}
+  a.hero.equip(p.stats)
+ })
+ moving=1
 }
 // Reuse the same field capacity, paths and processing stations across regions.
 const skies=[0x72d7ff,0xffc282,0x86bcf5,0x15143c],mists=[0xace8ff,0xffd18b,0xdfedff,0x423377]
@@ -5093,7 +5247,13 @@ function motion(dt,t,walkDt){
    tag.quaternion.copy(cam.quaternion)
    tag.scale.setScalar(fp?Math.min(.95,distance*.132):1)
   }
-  if(a.position.distanceToSquared(temp)>.001){a.position.lerp(temp,dt*5);a.rotation.z=.04*Math.sin(t*.015);moving=1}else a.rotation.z=0
+  const gap=a.position.distanceTo(temp),blend=gap>14?1:1-Math.exp(-9*dt)
+  if(gap>.01){
+   const yaw=Math.atan2(temp.x-a.position.x,temp.z-a.position.z),rig=a.userData.hero.root
+   rig.rotation.y+=Math.atan2(Math.sin(yaw-rig.rotation.y),Math.cos(yaw-rig.rotation.y))*Math.min(1,dt*14)
+   a.position.lerp(temp,blend);moving=1
+  }
+  a.userData.hero.pose(t,Math.min(1,gap*2),gap*blend)
  }
  if(fp){
  let player=walk.step(walkDt,{wide,deep,hot,speed,fly:flight,spots,which,paused:!!window.workPending,canEnter:k=>k>=0&&window.canEnterZone?.(k)})
@@ -5820,50 +5980,9 @@ function makeRaidArena(kind,loadout,dark){
  // Build companions only when someone actually joins the arena.
  const allies=[]
  function companion(i){
-  const p=group(world),coat=[0x129d86,0x5867d9,0xe65940][i],trim=[0x8bffe1,0xa5ccff,0xffba68][i]
-  const ink=0x222139,ivory=0xffefcf,gold=0xffb945
-  const orb=(p,c,...a)=>mesh(p,shape('seed',()=>new T.SphereGeometry(1,12,8)),c,...a)
-  const torso=group(p),legs=[],arms=[]
-  orb(torso,coat,0,.9,0,.4,.45,.32)
-  box(torso,0x304061,0,.85,.241,.51,.54,.16)
-  orb(torso,ivory,0,1.58,0,.48,.43,.43)
-  disc(torso,trim,0,1.23,0,.405,.14,.39)
-  const scarf=group(torso,.14,1.23,-.33)
-  box(scarf,trim,0,-.28,0,.2,.61,.065)
-  box(scarf,coat,0,-.51,0,.21,.06,.07)
-  for(const d of [-1,1]){
-   orb(torso,ink,d*.17,1.58,.397,.045,.083,.032)
-   orb(torso,0xff827a,d*.28,1.49,.337,.069,.037,.024)
-   orb(torso,0x76b92d,d*.051,1.01,.34,.035,.079,.02).rotation.z=-d*.74
-   const leg=group(p,d*.18,.62,0),arm=group(torso,d*.38,1.08,0)
-   legs.push(leg);arms.push(arm)
-   box(leg,ink,0,-.21,0,.26,.49,.27)
-   box(leg,coat,0,-.46,.05,.31,.25,.42)
-   box(leg,ink,0,-.55,.05,.32,.09,.43)
-   orb(arm,coat,0,-.16,0,.155,.26,.15)
-   disc(arm,trim,0,-.31,0,.15,.09,.15)
-   orb(arm,ivory,0,-.46,0,.145,.165,.15)
-  }
-  orb(torso,ivory,0,.864,.337,.098,.114,.034)
-  orb(torso,ink,0,1.48,.42,.055,.022,.012)
-  const hat=group(torso,0,1.82,0)
-  hat.rotation.x=-.12
-  disc(hat,0xb4662b,0,0,0,.65,.055,.65)
-  spire(hat,gold,0,.16,0,.75,.31,.75)
-  disc(hat,coat,0,.18,0,.36,.09,.36)
-  for(const d of [-1,1])orb(hat,d<0?0x6ec32d:0x338f45,d*.094,.371,0,.085,.163,.05).rotation.z=-d*.83
-  const sword=group(arms[0],0,-.46,0)
-  sword.rotation.x=1.15
-  disc(sword,ink,0,0,0,.051,.45,.051)
-  box(sword,gold,0,.2,0,.41,.09,.14)
-  jewel(sword,trim,0,.64,0,.135,.51,.066)
-  const buckler=group(arms[1],.075,-.49,.06)
-  buckler.rotation.x=1.05
-  orb(buckler,gold,0,0,0,.35,.35,.094)
-  orb(buckler,coat,0,0,.049,.302,.302,.078)
-  jewel(buckler,trim,0,0,.14,.1,.19,.046)
-  ring(p,trim,.06,.6,.044)
-  p.userData={torso,scarf,legs,arms,stride:0}
+  const p=group(world)
+  p.userData.hero=GearArt.companion(p,i)
+  ring(p,[0x8bffe1,0xa5ccff,0xffba68][i],.06,.6,.044)
   return p
  }
  const movementRing=ring(world,0x7debc6,.05,Rules.arena.reach,.007)
@@ -5899,7 +6018,7 @@ function makeRaidArena(kind,loadout,dark){
    movementRing.material.color.setHex(radius>Rules.arena.reach?0xffdb6e:0x7debc6)
    let ally=0
    for(const p of net.party||[]){
-    if(!p.place||p.id===coop?.mine||ally>=3)continue
+    if(!p.place||p.id===(coop?.active()?coop.mine:net.id)||ally>=3)continue
     const pawn=allies[ally]??=companion(ally),v=Rules.arenaPoint(p.place)
     const a=pawn.userData,pos=pawn.position
     ally++
@@ -5909,13 +6028,14 @@ function makeRaidArena(kind,loadout,dark){
     pos.x+=(v[0]-pos.x)*blend;pos.z+=(v[1]-pos.z)*blend
     pawn.rotation.y=Math.atan2(-pos.x,-pos.z)
     pawn.visible=Math.hypot(pos.x-sx*radius,pos.z-cz*radius)>1.65
+    if(a.id!==p.id){a.cutAt=-1000;a.block=0}
+    else if(p.hit&&p.hit!==a.lastHit)a.cutAt=t
+    a.lastHit=p.hit
+    a.block+=((p.blocking?1:0)-a.block)*Math.min(1,(t-previous)*.016)
+    const cut=Math.sin(Math.PI*Math.min(1,(t-a.cutAt)/238))
     a.id=p.id
-    if(!snap)a.stride+=gap*blend*3.4
-    const pace=snap?0:Math.min(1,gap*4),swing=Math.sin(a.stride)*pace
-    a.torso.position.y=Math.abs(swing)*.079+(reduce?0:Math.sin(t*.004+ally)*.018)
-    a.scarf.rotation.x=.27+pace*.75
-    a.legs[0].rotation.x=swing*.65;a.legs[1].rotation.x=-swing*.65
-    a.arms[0].rotation.x=-1.18-swing*.36;a.arms[1].rotation.x=-1.05+swing*.36
+    a.hero.equip(p.stats)
+    if(pawn.visible)a.hero.pose(t,snap?0:Math.min(1,gap*4),snap?0:gap*blend,reduce,reduce?0:cut,a.block)
    }
    const inParty=ally>0
    while(ally<allies.length)allies[ally++].visible=false
@@ -6053,7 +6173,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6071,7 +6191,7 @@ function friendRoom(){
   f.pollen=whole(q.pollen,0,Number.MAX_SAFE_INTEGER);f.samples=ints(q.samples,R.strains.length,Number.MAX_SAFE_INTEGER)
   const e=q.eventOverride
   if(e&&Number.isInteger(e.kind)&&R.festivals[e.kind]&&Number.isSafeInteger(e.end)&&e.end>Date.now()-60000&&e.end<Date.now()+3660000)f.eventOverride={kind:e.kind,end:e.end,key:'special'+e.kind+'-'+e.end}
-  return {...R.labProfile(f),level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
+  return {...R.labProfile(f),dark:q.dark===true,level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
  }
  function clean(p,id){
   try{
@@ -6079,7 +6199,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -6240,6 +6360,11 @@ function friendRoom(){
   const now=Date.now()
   if(players.has(0))players.get(0).place=raidPosition()
   if(session&&!session.dead&&now<session.end&&now>=session.pulse&&players.size)resolveRaid(players.values().next().value,null,now)
+  for(const p of people){
+   const member=players.get(p.id)
+   p.hit=member?.hit||0
+   p.blocking=!!member?.guard&&member.guard===session?.pulse
+  }
   for(const [id,v] of guests)if(v.p)transmit(v.c,{t:'world',id,people,shared:{...sharedUp}})
   refresh()
  }
@@ -7379,7 +7504,7 @@ function startPilot(){
   }
   disk(0,0,1.75,'#f6ae3e');disk(0,0,1.1,'#8f291a')
   for(const p of net.party||[]){
-   if(!p.place||p.id===coop?.mine)continue
+   if(!p.place||p.id===(coop?.active()?coop.mine:net.id))continue
    const a=Math.atan2(...p.place)-theta,d=Math.hypot(...p.place)
    disk(Math.sin(a)*d,Math.cos(a)*d,.53,'#90c9ff')
   }
