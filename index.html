@@ -877,6 +877,8 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
 #main .cityMap button{position:relative;font-size:clamp(19px,5vw,30px);padding:0;min-height:0;aspect-ratio:1;background:linear-gradient(145deg,#cbf487,#82cd75);border:0;box-shadow:inset 0 -4px #30504544;border-radius:8px;color:#306747}
 #main .cityMap .lane{background:#ffe8aa;color:#ad8552}#main .cityMap .unlinked{filter:grayscale(1)}#main .cityMap button.chosen{background:#ffde6c;filter:none}
 .cityMap small{position:absolute;bottom:0;right:0;background:#302541;color:white;border-radius:6px;padding:2px}
+
+.adFront{display:flex;align-items:center;gap:8px;margin:10px 0}.adFront .adField{flex:1;min-width:0;flex-wrap:wrap}.adFront .adField input{max-width:100%}.adFront .adBtn{flex:0 0 auto;min-width:66px;width:auto}#main .cityMap .adBtn{margin:0;text-shadow:none;min-width:0}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -2157,8 +2159,8 @@ function zoning(f,i,b){
 }
 function settle(f){
  const c=city(f)
- f.profit=(1+c.profit)*(1+firms.reduce((v,a,i)=>v+(f.firms>>i&1?a[2]/100:0),0))*(1+f.skills[0]*.5)
- f.work=(1+c.work)*(1+f.skills[1]*.2)
+ f.profit=(1+c.profit)*(1+firms.reduce((v,a,i)=>v+(f.firms>>i&1?a[2]/100:0),0))
+ f.work=(1+c.work)
 }
 const knownFrontiers=new WeakSet()
 function validFrontier(f){
@@ -2184,6 +2186,7 @@ const gemBoost=(s,k,id=s.equip[k])=>{
  return a?(1+a[0]*.75)*(1+a[1]*.12):1
 }
 const ascended=(s,k)=>s.frontier?.items?.[k+'-'+s.equip[k]]?.[0]||0
+const divinity=(s,i)=>s.rebirth>=20?s.frontier?.skills?.[i]||0:0
 const divineCost=(f,i)=>2e27*20**f.skills[i]
 const beyondCost=a=>1e23*1000**(a?.[0]||0)
 function expand(s,o,check,pay){
@@ -2258,8 +2261,8 @@ const empireOpen=s=>!!(s.empire?.open||s.won||s.coins>=1e15)
 const empireCost=(s,k)=>({rank:1e18,market:1e15,work:2e15}[k])*3**(s.empire?.[k]||0)
 const rebirthCost=s=>1e18*3**(s.rebirth||0)
 const rebirthProfit=s=>2**(s.rebirth||0)
-const empireProfit=s=>(1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5)*rebirthProfit(s)*(s.frontier?.profit||1)
-const empireWork=s=>(1+(s.empire?.work||0)*.15)*(s.frontier?.work||1)
+const empireProfit=s=>(1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5)*rebirthProfit(s)*(s.frontier?.profit||1)*(1+divinity(s,0)*.5)
+const empireWork=s=>(1+(s.empire?.work||0)*.15)*(s.frontier?.work||1)*(1+divinity(s,1)*.2)
 const empireGoal=s=>1e18*4**(s.empire?.contract||0)
 const empirePacks={normal:[100,1e15],ultra:[100,1e17],hyper:[100,5e17]}
 function festival(s,now=Date.now()){
@@ -2270,12 +2273,46 @@ function festival(s,now=Date.now()){
  return {kind,next:(slot+1)%3,end:start+(live?120000:300000),key:'rotation'+slot}
 }
 function labProfile(s){
- return {bag:s.bag,equip:s.equip,forged:s.forged,total:s.total,regionKeys:s.regionKeys,region:s.region,hybrid:s.hybrid,breeds:s.breeds,pollen:s.pollen,samples:s.samples,eventOverride:s.eventOverride}
+ return {rebirth:s.rebirth,frontier:s.frontier,bag:s.bag,equip:s.equip,forged:s.forged,total:s.total,regionKeys:s.regionKeys,region:s.region,hybrid:s.hybrid,breeds:s.breeds,pollen:s.pollen,samples:s.samples,eventOverride:s.eventOverride}
 }
 function canVisit(s,k){
  return Number.isInteger(k)&&!!regions[k]&&(s.total>=regions[k].need||s.regionKeys.includes(k))
 }
+function manageFrontier(s,{mode,slot:i,item,value:v}){
+ const int=(x,max)=>Number.isSafeInteger(x)&&x>=0&&x<=max
+ if(!int(v,Number.MAX_SAFE_INTEGER)||!int(i,24))throw Error('0 이상의 안전한 정수를 입력해 줘.')
+ frontierInit(s)
+ const f=s.frontier
+ if(mode==='rebirth'&&v<=240){
+  s.rebirth=v;s.rebirthRewardPatch=1
+ }else if(mode==='gems'&&i<3&&v<=1e12)f.gems[i]=v
+ else if(mode==='depth'&&i<3&&v<=1e8){f.depth[i]=v;if(v)f.gates|=1<<i}
+ else if(['beyond','gem'].includes(mode)&&i<5&&v<=(mode==='gem'?10:5)){
+  const id=item===-1?s.equip[i]:item
+  if(!int(id,powers.length-1)||!s.bag[i].includes(id)||id===22)throw Error('보유한 장비를 선택해 줘.')
+  const key=i+'-'+id,a=f.items[key]||[0,0]
+  a[mode==='gem'?1:0]=v
+  if(a[0]||a[1])f.items[key]=a
+  else delete f.items[key]
+ }else if(['planets','firms','gates'].includes(mode)&&i<(mode==='gates'?3:4)&&v<=1){
+  if(v)f[mode]|=1<<i
+  else{f[mode]&=~(1<<i);if(mode==='planets'&&f.planet===i)f.planet=-1}
+ }else if(mode==='planet'&&v<=4){
+  f.planet=v-1;if(v)f.planets|=1<<(v-1)
+ }else if(mode==='tile'&&i!==12&&int(item,4)&&v<=5){
+  f.tiles[i]=!item||!v?0:item===1?1:item+10*(v-1)
+ }else if(mode==='skill'&&i<3&&v<=10){
+  if(s.rebirth<20&&v)throw Error('신의 경지는 환생 20회부터 설정할 수 있어.')
+  f.skills[i]=v
+  for(let j=0;j<3;j++)f.skills[j]=j<i?Math.max(f.skills[j],v):Math.min(f.skills[j],v)
+ }else if(mode==='boss'&&v<=3)f.boss=v-1
+ else if(mode==='loot'&&i<3&&v===1){
+  for(const k of [3,4])if(!s.bag[k].includes(27+i))s.bag[k].push(27+i)
+ }else throw Error('선택한 항목의 입력 범위를 확인해 줘.')
+ settle(f)
+}
 function adminFarm(s,o){
+ if(o.op==='setFrontier')return manageFrontier(s,o)
  if(o.op==='setForge'){
   const {slot,item,value}=o
   if(!Number.isInteger(slot)||!tools[slot]||!Number.isInteger(value)||value<0||value>15)throw Error('강화 단계는 0~15 사이의 정수야.')
@@ -2320,7 +2357,7 @@ function strength(s,k,id=s.equip[k]){
 function benefits(s){return s.perks?.enabled?s.perks:{}}
 function drawLuck(s,now=Date.now()){
  const b=benefits(s)
- return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])*(1+(s.frontier?.skills?.[2]||0)*.3)
+ return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])*(1+divinity(s,2)*.3)
 }
 function managePerk(s,key,value){
  const p=s.perks??={}
@@ -2659,7 +2696,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {planets,firms,gates,blocks,city,zoning,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {validFrontier,planets,firms,gates,blocks,city,zoning,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -6921,6 +6958,7 @@ function friendRoom(){
   f.pollen=whole(q.pollen,0,Number.MAX_SAFE_INTEGER);f.samples=ints(q.samples,R.strains.length,Number.MAX_SAFE_INTEGER)
   const e=q.eventOverride
   if(e&&Number.isInteger(e.kind)&&R.festivals[e.kind]&&Number.isSafeInteger(e.end)&&e.end>Date.now()-60000&&e.end<Date.now()+3660000)f.eventOverride={kind:e.kind,end:e.end,key:'special'+e.kind+'-'+e.end}
+  if(q.frontier&&R.validFrontier(q.frontier))f.frontier=q.frontier
   return {...R.labProfile(f),rebirth:whole(q.rebirth,0,240),dark:q.dark===true,level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
  }
  function clean(p,id){
@@ -7334,7 +7372,7 @@ function switchProgress(friend){
   const next=loadSlot('friendSave')
   s=next||R.fresh(personalProgress.name)
   s.name=personalProgress.name
-  s.rebirth=personalProgress.rebirth
+  s.rebirth=s.roomRebirth??personalProgress.rebirth
  }else{
   s=personalProgress||R.fresh(s.name);personalProgress=null
  }
@@ -7476,7 +7514,7 @@ const bytes=hex=>Uint8Array.from(hex.match(/../g),v=>parseInt(v,16))
 const hexOf=v=>Array.from(new Uint8Array(v),x=>x.toString(16).padStart(2,'0')).join('')
 const b64url=v=>btoa(String.fromCharCode(...v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 let soloRoomSigner=null
-const roomAdminOps=new Set(['grantPass','tickets','coins','raw','cut','mix','route','level','item','setForge','setRegion','lab','festival','weather','luck','speed','mutation','notice'])
+const roomAdminOps=new Set(['grantPass','tickets','coins','raw','cut','mix','route','level','item','setForge','setRegion','setFrontier','lab','festival','weather','luck','speed','mutation','notice'])
 const encode=text=>new TextEncoder().encode(text)
 function deviceStore(mode,value){
  return new Promise((resolve,reject)=>{
@@ -7688,7 +7726,10 @@ function applyAdminCommand(s,o){
    case 'route':s.route=int(o.value,0,10);break
    case 'level':{let k=int(o.slot,0,4);s.level[k]=int(o.value,1,k===1?100000:36)-1;if(k===0){s.stock=R.cap(s);s.regrow=0}break}
    case 'item':{let k=int(o.slot,0,4),id=int(o.value,0,22);if(id===21&&k<3)throw Error('보스 장비를 선택해 줘.');if(!s.bag[k].includes(id))s.bag[k].push(id);s.equip[k]=id;break}
-   case 'setForge':case 'setRegion':R.adminFarm(s,o);break
+   case 'setFrontier':case 'setForge':case 'setRegion':
+    R.adminFarm(s,o)
+    if(friendSaveActive&&o.op==='setFrontier'&&o.mode==='rebirth')s.roomRebirth=s.rebirth
+    break
    case 'lab':R.labCommand(s,o);break
    case 'festival':R.eventCommand(s,o);break
    case 'weather':s.skyEnd=end();s.sky=int(o.value,0,4);break
@@ -8532,7 +8573,7 @@ async function fight(block){
 // Web counterpart of Client.client.luau's adminPanel.
 const A={tab:0,scope:0,picker:false,away:false,page:0,random:false,kind:0,tier:0,level:0,move:0,weather:5,eventMinutes:5,labAmount:1,forgeSlot:0,forgeItem:null,forgeDraft:null,
  amount:5,text:'',multiplier:5,hours:0,minutes:10,seconds:0,speed:2,mins:10,levelDraft:null,stamp:'',pending:false}
-const adminTabs=['자원','장비','공지','혜택','행운','이동','농장 강화','날씨','???','연구소','이벤트','장비 강화','지역']
+const adminTabs=['자원','장비','공지','혜택','행운','이동','농장 강화','날씨','???','연구소','이벤트','장비 강화','지역','개척 관리']
 const ab=(text,action,color='blue')=>'<button type="button" class="adBtn ad-'+color+'" data-ac="'+action+'">'+text+'</button>'
 const line=(...buttons)=>'<div class="adLine">'+buttons.join('')+'</div>'
 const segments=(names,key,index=-1)=>line(...names.map((v,i)=>ab(v,key+':'+i,i===index?'purple':'blue')))
@@ -8543,7 +8584,62 @@ function profileCard(p,selected,action){
  const face='<span class="adFace" style="--shirt:'+color+'"><svg viewBox="0 0 54 54"><path d="M3 54V46Q27 32 51 46V54" fill="'+color+'"/><rect x="11" y="9" width="32" height="32" rx="8" fill="#ffcf87" stroke="#432342" stroke-width="2"/><path d="M8 17V9L15 4H38L46 10V18H20L16 23V17Z" fill="'+color+'" stroke="#292139" stroke-width="2"/><path d="M20 23v3m14-3v3m-13 5q6 6 12 0" fill="none" stroke="#2d1930" stroke-width="3" stroke-linecap="round"/></svg></span>'
  return ab(face+'<span class="adName">'+esc(p.name)+'<small>@'+esc(p.name)+' · Lv.'+(1+p.level.reduce((a,b)=>a+b,0))+'</small></span><span>'+(selected?(A.random?'랜덤 당첨':action==='picker'?'대상 변경 ›':'선택됨'):'선택')+'</span>',action,selected?(A.random?'gold':'purple'):'blue').replace('adBtn','adBtn adProfile')
 }
-function adminStamp(){return JSON.stringify([net.users?.map(v=>[v.id,v.name,v.level,v.sameRoom,v.route,v.speed,v.until,v.luck,v.admin,v.eventOverride,v.hybrid,v.breeds,v.pollen,v.samples,v.region,v.regionKeys,v.total,v.equip,v.bag,v.forged]),net.bans,s.fly,s.adminLuck,s.sky])}
+function adminStamp(){return JSON.stringify([net.users?.map(v=>[v.id,v.name,v.level,v.sameRoom,v.route,v.speed,v.until,v.luck,v.admin,v.eventOverride,v.hybrid,v.breeds,v.pollen,v.samples,v.region,v.regionKeys,v.total,v.equip,v.bag,v.forged,v.rebirth,v.frontier]),net.bans,s.fly,s.adminLuck,s.sky])}
+function adminFront(players){
+ const one=players.length===1,p=players[0],f=p?.frontier
+ const tab=A.frontTab||0
+ let h=segments(['환생','보석·차원','초월·각인','행성·기업','왕국','월드 보스','신의 경지'],'frontTab',tab)
+ if(!players.length||players.some(u=>!u.frontier))return h+note('대상 정보를 새로고침해 주세요.')+ab('새로고침','reload')
+ const range=fn=>{
+  const values=players.map(u=>fn(u.frontier,u)),l=Math.min(...values),r=Math.max(...values)
+  return l===r?l:l+' ~ '+r
+ }
+ const set=(label,mode,slot,value,item=0,color='green')=>ab(label,'frontSet:'+ [mode,slot,value,item].join(','),color)
+ const input=(title,mode,slot,max,read,item=0)=>{
+  const key='front_'+mode+slot
+  A[key]=one?read(f,p):''
+  return '<div class="adFront">'+field(key,title+' · 현재 '+range(read)+' ('+0+'~'+max+')',0,max)+set('적용',mode,slot,key,item)+'</div>'
+ }
+ const toggle=(label,mode,i)=>note(label+' · '+players.filter(u=>u.frontier[mode]>>i&1).length+'/'+players.length+'명 보유')+
+  line(set('지급',mode,i,1),set('회수',mode,i,0,0,'red'))
+ if(!tab){
+  h+=note('환생 보상과 초기화 없이 횟수만 변경해요. 12회부터 개척, 20회부터 신의 경지가 열려요. 친구 방에서는 해당 방 기록에만 적용돼요.')
+  h+=input('환생 횟수','rebirth',0,240,(_,u)=>u.rebirth)
+ }else if(tab===1){
+  h+=note('입력한 개수로 변경해요. 탐험 층수를 올리면 해당 차원문도 열려요.')
+  R.gates.forEach(([name,gem],i)=>h+=input(gem,'gems',i,1e12,v=>v.gems[i]))
+  R.gates.forEach(([name],i)=>h+=toggle(name,'gates',i)+input('완료 층수','depth',i,1e8,v=>v.depth[i]))
+ }else if(tab===2){
+  const k=A.forgeSlot
+  h+=segments(R.tools,'forgeSlot',k)
+  const ids=p.bag[k].filter(id=>id!==22&&players.every(u=>u.bag[k].includes(id)))
+  if(!one&&players.every(u=>u.equip[k]!==22))ids.unshift(-1)
+  if(!ids.length)return h+note('공통으로 보유한 장비가 없어요.')
+  if(!ids.includes(A.forgeItem))A.forgeItem=one&&ids.includes(p.equip[k])?p.equip[k]:ids[0]
+  const id=A.forgeItem
+  h+='<select class="adSelect" id="adForgeItem" aria-label="초월·각인 장비">'+ids.map(n=>'<option value="'+n+'" '+(id===n?'selected':'')+'>'+(n===-1?'각자 장착 중인 장비':baseName(k,n))+(one&&p.equip[k]===n?' (장착)':'')+'</option>').join('')+'</select>'
+  const tier=j=>(v,u)=>v.items[k+'-'+(id<0?u.equip[k]:id)]?.[j]||0
+  h+=note('기본 강화는 그대로 유지해요. +15 미만도 조정할 수 있어요.')+input('초월 단계','beyond',k,5,tier(0),id)+input('각인 단계','gem',k,10,tier(1),id)
+ }else if(tab===3){
+  h+=note(one?'현재 재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'재배를 선택하면 해당 행성도 지급해요.')+set('기본 품종 복귀','planet',0,0)
+  R.planets.forEach((v,i)=>h+=toggle(v.name+' · '+v.crop,'planets',i)+set(v.crop+' 재배','planet',0,i+1,0,'purple'))
+  R.firms.forEach(([name],i)=>h+=toggle(name,'firms',i))
+ }else if(tab===4){
+  const i=A.frontLot??7,b=A.frontBuilding??2
+  h+=note(one?'주민 '+R.city(f).pop+'명 · 칸을 선택해 건물을 바꾸세요.':'선택한 좌표의 건물이 모든 대상에게 변경돼요.')
+  h+='<div class="cityMap">'+f.tiles.map((v,n)=>ab(one?['·','╋','🏠','🏪','⚒️','🏰'][v%10]:n+1,'frontLot:'+n,n===i?'gold':'blue').replace('adBtn',n===i?'adBtn chosen':'adBtn')).join('')+'</div>'
+  if(i===12)return h+note('왕성은 변경할 수 없어요.')
+  h+=note((i+1)+'번 칸'+(one?' · '+R.blocks[f.tiles[i]%10]:''))+segments(R.blocks.slice(0,5),'frontBuilding',b)
+  h+=b<2?set(b?'도로 설치':'철거','tile',i,b,b):input('건물 단계 (0은 철거)','tile',i,5,v=>v.tiles[i]?Math.floor(v.tiles[i]/10)+1:0,b)
+ }else if(tab===5){
+  h+=note('다음 전투의 보스를 선택하거나 전용 검과 방패를 지급해요. 진행 중인 전투는 유지돼요.')+set('일반 보스로 복귀','boss',0,0)
+  R.bosses.slice(3).forEach((v,i)=>h+=note(v.name+' · 선택 '+players.filter(u=>u.frontier.boss===i).length+'명')+line(set('토벌 선택','boss',0,i+1),set('검·방패 지급','loot',i,1,0,'gold')))
+ }else{
+  h+=note('환생 20회부터 활성화돼요. 선행 특성이 부족하면 함께 올리고, 선행 특성을 낮추면 후속 특성도 내려가요.')
+  ;['풍요','숙련','축복'].forEach((v,i)=>h+=input(v,'skill',i,10,a=>a.skills[i]))
+ }
+ return h
+}
 function adminBenefits(){
  const p=R.benefits(s)
  const toggle=(key,title)=>ab(title+' · '+(p[key]?'켜짐':'꺼짐'),'benefit:'+key,p[key]?'green':'blue')
@@ -8714,6 +8810,8 @@ function adminScreen(reset=false){
   html+='<div class="adForge">'+(item===-1?'':gearPic(k,item,'mini'))+'<div>현재 '+range(item)+'<div id="adPower"></div></div></div>'
   html+=field('forgeDraft','목표 강화 단계',0,15)+segments(['+0','−1','+1','+5','+10','+15'],'forgeStep')
   html+=ab('강화 단계 적용','setForge','green')+note('판매금과 재료 소모 없이 즉시 적용돼요. +0으로 초기화할 수 있어요.')
+ }else if(t===13){
+  html+=adminFront(one?[p]:users.filter(v=>A.scope===2||v.sameRoom))
  }else if(t===12){
   html+=note(one?'현재 '+R.regions[p.region].name+' · 누적 판매 '+num(p.total)+'개':'선택한 대상의 농장에 적용돼요.')
   html+=ab('모든 지역 영구 해금','openRegions','purple')
@@ -8778,6 +8876,7 @@ async function adminClick(key){
  const choose=id=>{myTarget=id;A.scope=0;A.picker=A.random=false;A.levelDraft=null}
  const draw=()=>adminScreen()
  if(['tab','pick','scope','forgeSlot','undo','reload'].includes(cmd)){A.forgeDraft=null;A.forgeItem=null}
+ if(['frontTab','frontLot','frontBuilding'].includes(cmd)){A[cmd]=n;return draw()}
  if(cmd==='forgeSlot'){A.forgeSlot=n;return draw()}
  if(cmd==='forgeStep'){
   const v=Number(A.forgeDraft)||0
@@ -8844,6 +8943,13 @@ async function adminClick(key){
     req.seconds=h*3600+m*60+sec
    }
    break
+  case 'frontSet':{
+   const [mode,slot,val,item]=arg.split(',')
+   const el=val.startsWith('front_')?document.getElementById('ad-'+val):null
+   if(el&&(el.value===''||!el.checkValidity()))return msg('범위 안의 정수를 입력해 줘.')
+   Object.assign(req,{op:'setFrontier',mode,slot:+slot,item:+item,value:Number(el?el.value:val)})
+   break
+  }
   case 'setForge':req.slot=A.forgeSlot;req.item=A.forgeItem;req.value=Number(A.forgeDraft);break
   case 'openRegions':case 'unlockRegion':case 'visitRegion':
    req.op='setRegion';req.mode=cmd==='openRegions'?'all':cmd==='visitRegion'?'visit':'unlock';req.slot=n;break
