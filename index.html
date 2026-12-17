@@ -1518,7 +1518,7 @@ const GearArt=(()=>{
     gear.rotation.set(i?0:.12,i?.39:-.25,i?-.08:.48,'YXZ')
    }
   }
-  function pose(t,pace,travel,still=false,cut=0,block=0){
+  function pose(t,pace,travel,still=false,cut=0,block=0,work=null){
    stride+=travel*3.15
    const swing=still?0:Math.sin(stride)*pace,breath=still?0:Math.sin(t*.0036+index)
    body.position.y=.069*Math.abs(swing)+breath*.015
@@ -1530,19 +1530,43 @@ const GearArt=(()=>{
    arms[0].rotation.x-=cut*.49
    arms[1].rotation.y=-block*.59
    arms[1].rotation.x-=block*.62
-   if(task>=0&&!still){
-    const cycle=Math.sin(t*(task===2?.017:.008))
-    if(task===3){
-     arms[0].rotation.y=.3+.24*cycle;arms[1].rotation.y=-.3+.24*cycle
-     arms[0].rotation.x+=cycle*.22;arms[1].rotation.x-=cycle*.22
-    }else if(task===0||task===2){
-     arms[0].rotation.x-=cycle*.46
-     cut=.47*(1-cycle)
+   body.rotation.x=0
+   body.position.z=0
+   arms[0].rotation.z=-.17;arms[1].rotation.z=.17
+   if(work){
+    const {pulse,lift,side,progress,u}=work
+    if(task===0){
+     const pull=.32*pulse+.28*progress+.59*lift
+     body.rotation.x=.43-.43*pull
+     body.position.z=-body.rotation.x*.76
+     body.position.y=-.106+.21*pull
+     arms[0].rotation.x=-.93-pull
+     arms[1].rotation.x=-1.08-pull
+     arms[0].rotation.y=.39;arms[1].rotation.y=-.38
+     head.rotation.x=.16-.27*pull
+    }else if(task===2){
+     const strike=Math.sin(Math.PI*u)
+     arms[0].rotation.x=-2.64+.53*strike
+     arms[1].rotation.x=-2.25
+     arms[1].rotation.y=-.14
+     arms[0].rotation.y=.23
+     head.rotation.x=.29+.055*strike
+    }else if(task===3){
+     body.rotation.x=.29+.075*pulse;body.position.z=-.08
+     for(let i=0;i<2;i++){
+      const d=i?1:-1
+      arms[i].rotation.x=-1.22+.34*pulse*d*side
+      arms[i].rotation.y=-d*(.21+.46*pulse)+.28*side*Math.sin(u*Math.PI*2)
+     }
+     head.rotation.x=.21
     }
    }
    slots[0].rotation.z=-cut*1.56
    slots[1].rotation.y=block*.2
    slots.forEach((socket,i)=>socket.rotation.x=-arms[i].rotation.x+(i?.09:.15*swing+.85*cut))
+   if(work&&task===0)slots[0].rotation.x+=2.07-.61*work.pulse-1.4*work.lift
+   if(work&&task===2)slots[0].rotation.x+=.17+1.21*work.pulse
+   if(work&&task===3)for(const socket of slots)socket.rotation.x+=.28+.35*work.pulse
   }
   pose(0,0,0)
   return {root,equip,pose}
@@ -2112,6 +2136,11 @@ function challenge(s,k){
  const beats=special?1:Math.max(2,Math.ceil((8-2*easy+.72*load)/(relief*(1+.55*gear))))
  return {k,n,t:Date.now(),hits:k===0?Math.ceil(1/tapGain):cuts,tapGain,drain,beats,window,period,width:Math.min(1,window/period),beat:1350}
 }
+// Cosmetic snapshots never grant progress or inventory.
+function workPose(v){
+ if(!v||![0,2,3].includes(v.k)||!Number.isSafeInteger(v.run)||v.run<0||!Number.isInteger(v.step)||v.step<0||v.step>1e7||!Number.isFinite(v.amount))return null
+ return {k:v.k,run:v.run,step:v.step,amount:Math.max(0,Math.min(1,v.amount)),done:v.done===true}
+}
 function advance(j,t){
  if(j.k===0)j.amount=Math.max(0,j.amount-Math.max(0,t-j.last)*j.drain/1000)
  if(j.k===3&&t>j.beat+j.window){
@@ -2338,7 +2367,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -2624,12 +2653,13 @@ const farm=(()=>{
 const T=THREE,canvas=$('#world'),scene=new T.Scene(),cam=new T.PerspectiveCamera(43,1,.05,125)
 let renderer
 try{renderer=new T.WebGLRenderer({canvas,antialias:!touchDevice,alpha:true,powerPreference:"high-performance"})}catch(e){document.body.classList.add('noGL');return {sync(){},view(){},flash(){},aim(){},sound(){},quality(){},ready(){return false}}}
-renderer.setPixelRatio(Math.min(devicePixelRatio,touchDevice?1.2:1.6))
+const phoneRatio=()=>Math.min(devicePixelRatio,1.2,Math.sqrt(550000/Math.max(1,innerWidth*innerHeight)))
+renderer.setPixelRatio(touchDevice?phoneRatio():Math.min(devicePixelRatio,1.6))
 scene.background=new T.Color(0x72d7ff);scene.fog=new T.FogExp2(0xace8ff,.024)
 scene.add(new T.HemisphereLight(0xfff7f2,0xffebe5,1.48))
 const light=new T.DirectionalLight(0xfff4dc,2.24);light.position.set(8,16,-9);scene.add(light,light.target)
 const fill=new T.DirectionalLight(0xa7e3ff,.63);fill.position.set(-4,3,6);scene.add(fill)
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.shadowMap.enabled=!touchDevice;renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
 light.castShadow=true;light.shadow.mapSize.set(touchDevice?768:1536,touchDevice?768:1536)
 Object.assign(light.shadow.camera,{left:-16,right:16,top:13,bottom:-13,near:1,far:50})
@@ -2665,7 +2695,7 @@ function ball(p,x,y,z,w,h,d,...args){
  const g=large?(geos.large??=new T.SphereGeometry(.5,12,7)):(geos.s??=new T.SphereGeometry(.5,7,4))
  return shape(p,g,x,y,z,w,h,d,...args)
 }
-const round=(p,...args)=>shape(p,p.userData.stitched?(geos.stitch??=new T.SphereGeometry(.5,24,16)):(geos.o??=new T.SphereGeometry(.5,12,9)),...args)
+const round=(p,...args)=>shape(p,p.userData.stitched?(geos.stitch??=new T.SphereGeometry(.5,touchDevice?12:24,touchDevice?8:16)):(geos.o??=new T.SphereGeometry(.5,12,9)),...args)
 function cyl(p,x,y,z,rt,rb,h,c,n=20){if(n>=20&&rb>.19)n=Math.max(n,40);let k=n+'_'+rt/rb;return shape(p,geos[k]??=new T.CylinderGeometry(rt/rb,1,1,n),x,y,z,rb,h,rb,c)}
 const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 // Keep surface grain attached to the model as it moves.
@@ -3289,19 +3319,35 @@ function scatterFlowers(){
 }
 let lastFlowerCell='',showHillFlowers=true
 function updateFlowers(){
+ for(const m of sceneryPatches){
+  const {center,radius}=m.geometry.boundingSphere
+  m.visible=!fp||(current.x-center.x)**2+(current.z-center.z)**2<(radius+48)**2
+ }
  if(!meadow.visible)return
  const cx=Math.round(current.x),cz=Math.round(current.z)
- const cell=[cx,cz,fp,low,showHillFlowers].join('/')
+ const mobile=touchDevice&&fp,sector=mobile?Math.round(walk.pos.yaw*4):0
+ const cell=[cx,cz,fp,low,showHillFlowers,sector,edge,wide,deep,cam.aspect].join('/')
+ const mask=edge+'|'+wide+'|'+deep
  if(cell===lastFlowerCell)return
  lastFlowerCell=cell
  for(const {sites,close,far} of flowerBeds){
   close.count=far.count=0
+  const dx=Math.sin(sector/4),dz=-Math.cos(sector/4)
   for(const site of sites){
    if(site.hill&&!showHillFlowers)continue
-   if(!site.hill&&(site.x<edge+.25&&site.x>edge-wide-.3&&site.z<4.97&&site.z>4.3-deep||onRoad(site.x,site.z)||zoneAt(site.x,site.z,0,.3)>=0))continue
+   if(site.mask!==mask){
+    site.mask=mask
+    site.blocked=!site.hill&&(site.x<edge+.25&&site.x>edge-wide-.3&&site.z<4.97&&site.z>4.3-deep||onRoad(site.x,site.z)||zoneAt(site.x,site.z,0,.3)>=0)
+   }
+   if(site.blocked)continue
    const d=(site.x-cx)**2+(site.z-cz)**2
-   if(fp&&d>(low?34:touchDevice?45:61)**2)continue
-   const layer=fp&&d<(low?4:touchDevice?5:7)**2?close:far
+   if(fp&&d>(mobile?(low?18:29):low?34:61)**2)continue
+   if(mobile){
+    const ahead=(site.x-cx)*dx+(site.z-cz)*dz
+    if(ahead< -2||Math.abs((site.x-cx)*dz-(site.z-cz)*dx)>4+Math.max(0,ahead)*Math.max(1,cam.aspect*1.04))continue
+    if(d>196&&site.matrix.elements[0]<0)continue
+   }
+   const layer=fp&&d<(mobile?3.5:low?4:7)**2?close:far
    layer.setMatrixAt(layer.count++,site.matrix)
   }
   close.instanceMatrix.needsUpdate=far.instanceMatrix.needsUpdate=true
@@ -3340,7 +3386,25 @@ for(let x=14;x<41;x+=4.8){
  }
 }
 scatterFlowers()
+// Keep the ground plane continuous. On phones, skip whole patches of
+// roadside detail outside the camera instead of submitting the whole valley.
+const sceneryPatches=[]
+if(touchDevice){
+ const tiles=new Map()
+ for(const obj of land.children.slice(1)){
+  const key=Math.floor(obj.position.x/15)+','+Math.floor(obj.position.z/15)
+  if(!tiles.has(key))tiles.set(key,new T.Group())
+  tiles.get(key).add(obj)
+ }
+ for(const tile of tiles.values()){
+  bake(tile)
+  const m=tile.children[0]
+  m.geometry.computeBoundingSphere()
+  sceneryPatches.push(m)
+ }
+}
 bake(land)
+if(sceneryPatches.length)land.add(...sceneryPatches)
 // Modulate the landscape in world space so its texture never slides underfoot.
 // Themed wayside sculptures use one merged mesh, independent of crop capacity.
 const tintGrass={value:new T.Color()},tintRoad={value:new T.Color()},themeAmount={value:0}
@@ -3487,6 +3551,7 @@ turfMat.onBeforeCompile=shader=>{
  `)
 }
 for(const terrain of [land,horizon])terrain.children[0].material=turfMat
+for(const m of sceneryPatches)m.material=turfMat
 const cropScale=new T.Vector3(.65,.65,.65),jumboScale=new T.Vector3(1.08,1.13,1.08)
 let work=null
 function cropPos(index){
@@ -3497,7 +3562,9 @@ function patch(pos,overview){
  let cx=Math.floor((edge-pos.x)/1.175),cz=Math.floor((4.6-pos.z)/1.23)
  // Past the last crop, movement no longer changes any visible rows.
  if(fp){cx=Math.max(-24,Math.min(cols+24,cx));cz=cx===-24?0:Math.max(-24,Math.min(rows+24,cz))}
- let key=cx+'_'+cz+'_'+overview+'_'+fp
+ const mobile=touchDevice&&fp,sector=mobile?Math.round(walk.pos.yaw*4):0
+ const dx=Math.sin(sector/4),dz=-Math.cos(sector/4)
+ let key=cx+'_'+cz+'_'+overview+'_'+fp+'_'+sector+'_'+low
  if(lastPatch===key)return
  lastPatch=key
  renderer.shadowMap.needsUpdate=true
@@ -3507,10 +3574,11 @@ function patch(pos,overview){
  for(let z=Math.max(0,cz-24);z<Math.min(rows,cz+24);z++)for(let x=Math.max(0,cx-23);x<Math.min(cols,cx+24);x++){
   let index=z*cols+x
   if(index>=capacityNow||index<capacityNow-fieldStock||index===work?.crop)continue
-  let dist=Math.hypot(cx-x,cz-z)
+  const dist=(cx-x)**2+(cz-z)**2
+  if(mobile&&(dist>(low?13:20)**2||(cx-x)*dx+(cz-z)*dz< -3))continue
   const huge=bigCrop&&index===capacityNow-fieldStock
   let [px,pz]=cropPos(index);mat.makeRotationY(1.57+.24*Math.sin(index*7)).scale(huge?jumboScale:cropScale).setPosition(px,huge?.32:.231+.022*Math.sin(index*3.9),pz)
-  if(dist<8.4&&n<224)closeCrop.setMatrixAt(n++,mat);else if(m<2304)midCrop.setMatrixAt(m++,mat)
+  if(dist<(mobile?(low?2.8:4.3):8.4)**2&&n<224)closeCrop.setMatrixAt(n++,mat);else if(m<2304)midCrop.setMatrixAt(m++,mat)
  }}
  closeCrop.count=n;midCrop.count=m;closeCrop.instanceMatrix.needsUpdate=true;midCrop.instanceMatrix.needsUpdate=true;moving=1
 }
@@ -4530,7 +4598,7 @@ function rigDigits(hand,side,id=0,pose=null){
  const mesh=new T.Mesh(geo,gloveSurface);mesh.frustumCulled=false;hand.add(mesh)
  let lastFlex=-Infinity,lastCurl=-1
  function flex(close,spread,clock,action){
-  if(touchDevice&&!action&&Math.abs(close-lastCurl)<.004&&clock-lastFlex<65&&clock>lastFlex)return
+  if(touchDevice&&clock>lastFlex&&clock-lastFlex<(action?31:Math.abs(close-lastCurl)<.004?88:31))return
   lastFlex=clock;lastCurl=close
   pos.array.set(rest)
   for(const d of bones){
@@ -4554,7 +4622,7 @@ function rigDigits(hand,side,id=0,pose=null){
     pos.setXYZ(j,side*(x+w*(X*(thumb?1:.8+.13*smooth((k/6+f)/20))-x)),y+w*(Y-y),z+w*(Z-z))
    }
   }
-  for(let pass=0;pass<4;pass++){
+  for(let pass=0;pass<(touchDevice?2:4);pass++){
    const v=pos.array
    let k=0
    for(const {j,edges,blend} of web){
@@ -4575,7 +4643,7 @@ function rigDigits(hand,side,id=0,pose=null){
 function playerSleeve(parent,color,trim){
  const sleeve=group(parent)
  function knit(profile,c,ribs=0){
-  const segments=ribs?128:36,points=profile.map(([r,z])=>new T.Vector2(r,z))
+  const segments=ribs?(touchDevice?64:128):36,points=profile.map(([r,z])=>new T.Vector2(r,z))
   const geo=new T.LatheGeometry(points,segments)
   const pos=geo.attributes.position
   if(ribs)for(let i=0;i<pos.count;i++){
@@ -5072,6 +5140,88 @@ for(let i=0;i<coords.length;i+=3){coords[i]=(rnd()-.5)*38;coords[i+1]=rnd()*18;c
 drops.setAttribute('position',new T.BufferAttribute(coords,3))
 const snow=new T.Points(drops,new T.PointsMaterial({size:.1,color:0xffffff}));scene.add(snow);snow.visible=false
 
+// The observer only animates poses. No crops or inventory are changed here.
+let observerRoot
+function peerProps(parent){
+ const rig=group(parent),soil=group(rig),board=group(rig),tub=group(rig)
+ if(!observerRoot){
+  observerRoot=mu(new T.Group(),0,0,0,.42,false,true)
+  bake(observerRoot);observerRoot.children[0].material=porcelain
+ }
+ const root=observerRoot.clone();soil.add(root)
+ const dirt=Array.from({length:6},(_,i)=>ball(soil,0,0,0,.075,.076,.08,i%2?0xb16d32:0x67331a))
+ const feed=cyl(board,0,0,0,.135,.135,.8,0xfff3cd,16);feed.rotation.z=Math.PI/2
+ const cuts=Array.from({length:6},()=>box(board,0,0,0,.116,.155,.19,0xfff7d8))
+ const cubes=Array.from({length:14},()=>box(tub,0,0,0,.212,.186,.203,0xffefd6))
+ const colors=Array.from({length:9},(_,i)=>mats['mix'+i]??=new T.MeshLambertMaterial({color:new T.Color(0xffefd6).lerp(new T.Color(0xe93c13),i/8)}))
+ return {rig,soil,board,tub,root,dirt,feed,cuts,cubes,colors}
+}
+function remoteWork(id,action){
+ const a=partyGroup.children.find(q=>q.userData.id===id)?.userData
+ if(!a)return
+ const now=performance.now()
+ if(!action){
+  if(a.anim?.done&&now<a.anim.until)return
+  if(a.anim?.done)a.completed=a.anim.run
+  a.anim=null
+  if(a.props)a.props.rig.visible=false
+  a.hero.equip(a.stats)
+  return
+ }
+ const {run,k,step,amount,done}=action
+ if(a.completed===run)return
+ if(!a.anim||a.anim.run!==run||a.anim.k!==k){
+  a.anim={run,k,step:0,hit:-10000,amount:0,target:0,done:false}
+  a.hero.equip(a.stats,k)
+ }
+ const v=a.anim
+ if(v.done||step<v.step)return
+ if(step>v.step||done){v.hit=now;v.step=step}
+ v.target=amount
+ if(done){v.done=true;v.until=now+(k===0?540:k===2?285:420)}
+ moving=1
+}
+function peerFrame(a,time,dt){
+ const v=a.anim,k=v.k
+ const fx=a.props??=peerProps(a.hero.root.parent)
+ const {soil,board,tub,root,dirt,feed,cuts,cubes,colors}=fx
+ fx.rig.visible=true;fx.rig.rotation.y=a.hero.root.rotation.y
+ soil.visible=k===0;board.visible=k===2;tub.visible=k===3
+ const age=Math.max(0,time-v.hit)
+ const u=Math.min(1,age/(k===0?262:k===2?149:394))
+ const pulse=Math.sin(Math.PI*u),lift=v.done?smooth(age/258):0
+ v.amount+=(v.target-v.amount)*(1-Math.exp(-dt*15))
+ const progress=v.amount
+ if(k===0){
+  soil.position.set(0,0,.73)
+  root.position.y=.17+.31*progress+.11*pulse+.47*lift
+  root.rotation.z=.21*pulse*(v.step%2?1:-1)
+  for(let i=0;i<dirt.length;i++){
+   const m=dirt[i],w=v.done?age/448:u
+   m.visible=w<1
+   const r=.17+.39*w
+   m.position.set(r*Math.sin(i*2.4),.06+(v.done?.73:.34)*4*w*(1-w),r*Math.cos(i*2.4))
+  }
+ }else if(k===2){
+  board.position.set(0,1.468,1.04)
+  const n=Math.min(6,Math.floor(progress*6+.45)),width=.89-.128*n
+  feed.scale.y=width;feed.position.x=-.262+width*.5
+  for(let i=0;i<6;i++){
+   const m=cuts[i];m.visible=i<n
+   m.position.set(-.394-.122*i,-.055+(i===n-1?.102*pulse:0),.05*Math.sin(i*4))
+   m.rotation.set(.09*i,.08*Math.sin(i),i===n-1?pulse*.54:0)
+  }
+ }else{
+  tub.position.set(0,.895,1.13)
+  for(let i=0;i<cubes.length;i++){
+   const m=cubes[i],r=.148*Math.sqrt(i+.5),angle=i*2.4+progress*4+pulse*.45
+   m.position.set(r*Math.cos(angle),.05+.03*Math.cos(i*5)+pulse*(.07+.135*Math.sin(i*4)),Math.sin(angle)*r)
+   m.rotation.set(.36*i+pulse*.48,angle,.14*i)
+   m.material=colors[Math.min(8,Math.round(progress*(8+i%3)))]
+  }
+ }
+ a.hero.pose(time,0,0,false,0,0,{pulse,lift,u,progress,side:v.step%2?1:-1})
+}
 function friends(list,id){
  let others=list.filter(p=>p.id!==id)
  actors=others.map((p,i)=>p.pos||[[-2.6,3.2,5.3][i],0,[4.8,4.53,4.4][i]])
@@ -5087,6 +5237,7 @@ function friends(list,id){
   others.forEach((p,i)=>{
    const q=group(partyGroup,...actors[i])
    shadow(q,0,.04,0,1.25,.86)
+   q.userData.id=p.id
    q.userData.job=p.job
    q.userData.paint=board(q,0,2.88,0,2.9,.79,(b,w,h)=>{
     b.clearRect(0,0,w,h)
@@ -5100,7 +5251,9 @@ function friends(list,id){
  others.forEach((p,i)=>{
   const a=partyGroup.children[i].userData
   if(a.job!==p.job){a.job=p.job;a.paint()}
-  a.hero.equip(p.stats,p.working?p.job:-1)
+  a.stats=p.stats
+  if(p.action||a.anim)remoteWork(p.id,p.action)
+  a.hero.equip(p.stats,a.anim?.k??(p.working?p.job:-1))
  })
  moving=1
 }
@@ -5267,6 +5420,7 @@ function region(i,crop,event,first){
  shower.visible=event===0||event===1;shower.material.color.set(event===0?0xb2f3ff:0xffdc28)
  if(change){
   for(const obj of [land,horizon,peaks,pathsArt.details])recolor(obj.children[0],i)
+  for(const mesh of sceneryPatches)recolor(mesh,i)
   if(i&&!regions3D[i])regions3D[i]=scenery(i)
   regions3D.forEach((g,n)=>{if(g){g.visible=n===i;g.userData.vista.visible=n===i}})
   for(const plot of plots)plot.material.color.set([0xffffff,0xffdf98,0xb7ecff,0xce99ff][i])
@@ -5291,8 +5445,21 @@ function motion(dt,t,walkDt){
  showers(t)
  for(let i=0;i<partyGroup.children.length;i++){
   let a=partyGroup.children[i];temp.set(...actors[i])
+  const state=a.userData
+  if(state.anim?.done&&t>=state.anim.until)remoteWork(state.id,null)
+  const task=state.anim?.k
+  let yaw
+  if(task===0)yaw=-Math.PI/2
+  if(task===2||task===3){
+   const station=task===2?idleBoard:bowl
+   const len=task===2?1.07:1.38
+   yaw=Math.atan2(station.position.x-temp.x,station.position.z-temp.z)
+   temp.x=station.position.x-len*Math.sin(yaw)
+   temp.z=station.position.z-len*Math.cos(yaw)
+  }
   const distance=a.position.distanceTo(current)
-  a.visible=!fp||distance>1.26
+  a.visible=!fp||distance>1.26&&distance<(touchDevice?42:85)&&!(work&&work.k===task&&distance<2.5)
+  if(state.props)state.props.rig.visible=false
   const tag=a.children[1]
   if(tag){
    tag.visible=!fp||distance>2.25
@@ -5301,11 +5468,20 @@ function motion(dt,t,walkDt){
   }
   const gap=a.position.distanceTo(temp),blend=gap>14?1:1-Math.exp(-9*dt)
   if(gap>.01){
-   const yaw=Math.atan2(temp.x-a.position.x,temp.z-a.position.z),rig=a.userData.hero.root
+   const rig=state.hero.root
+   yaw??=Math.atan2(temp.x-a.position.x,temp.z-a.position.z)
    rig.rotation.y+=Math.atan2(Math.sin(yaw-rig.rotation.y),Math.cos(yaw-rig.rotation.y))*Math.min(1,dt*14)
    a.position.lerp(temp,blend);moving=1
   }
-  a.userData.hero.pose(t,Math.min(1,gap*2),gap*blend)
+  if(!a.visible)continue
+  if(touchDevice&&fp&&distance>4){
+   const vx=a.position.x-current.x,vz=a.position.z-current.z
+   if(vx*Math.sin(walk.pos.yaw)-vz*Math.cos(walk.pos.yaw)< -2.4){a.visible=false;continue}
+  }
+  if(task!=null){
+   state.hero.root.rotation.y=yaw
+   peerFrame(state,t,dt)
+  }else state.hero.pose(t,Math.min(1,gap*2),gap*blend)
  }
  if(fp){
  let player=walk.step(walkDt,{wide,deep,hot,speed,fly:flight,spots,which,paused:!!window.workPending,canEnter:k=>k>=0&&window.canEnterZone?.(k)})
@@ -5348,16 +5524,16 @@ function tuneResolution(t){
  if(t-budgetStart<2400)return
  const fps=1000*frameCount/(t-budgetStart)
  budgetStart=t;frameCount=0
- const ratio=renderer.getPixelRatio(),next=Math.min(devicePixelRatio,1.2,Math.max(.75,ratio+(fps<27?-.15:fps>50?.05:0)))
+ const ratio=renderer.getPixelRatio(),next=Math.min(phoneRatio(),Math.max(.68,ratio+(fps<32?-.16:fps>54?.05:0)))
  if(Math.abs(ratio-next)>.02)renderer.setPixelRatio(next)
 }
 document.addEventListener('visibilitychange',()=>{budgetStart=last=0})
 function animate(t){
  requestAnimationFrame(animate)
  if(document.hidden)return
- if(typeof raidView!=='undefined'&&raidView){if(t-last>=(low?31:15)){last=t;raidView.draw(renderer,t)}return}
+ if(typeof raidView!=='undefined'&&raidView){if(t-last>=(low?31:15)){tuneResolution(t);last=t;raidView.draw(renderer,t)}return}
  const menuOpen=touchDevice&&!$('#cover').hidden
- if(t-last<(menuOpen?80:low?31:15))return
+ if(t-last<(menuOpen?100:low?31:15))return
  const walkDt=last?Math.min(.15,(t-last)/1000):0,dt=Math.min(.05,walkDt);last=t
  if(menuOpen)budgetStart=0
  else tuneResolution(t)
@@ -5371,7 +5547,7 @@ function animate(t){
  else lane.forEach((c,i)=>{c.p.position.y=.014*Math.sin(t*.003+i*2);c.p.rotation.z=.023*Math.sin(t*.002+i)})
  cam.position.copy(current);cam.lookAt(look)
  skyDome.position.copy(current);skyDome.visible=!!fp
- if(!low&&fp&&(Math.abs(light.target.position.x-current.x)>6||Math.abs(light.target.position.z-current.z)>5)){
+ if(!touchDevice&&!low&&fp&&(Math.abs(light.target.position.x-current.x)>6||Math.abs(light.target.position.z-current.z)>5)){
   light.target.position.set(current.x,0,current.z)
   light.position.set(current.x+8,16,current.z-9)
   renderer.shadowMap.needsUpdate=true
@@ -5398,7 +5574,7 @@ function animate(t){
  for(let b of bits){b.position.addScaledVector(b.userData.v,dt);b.userData.v.y-=11*dt;b.rotation.x+=dt*6;if(b.position.y<0)scene.remove(b)}
  bits=bits.filter(b=>b.parent)
 
- if(!fp&&!bits.length&&current.distanceTo(dest)<.001&&look.distanceTo(point)<.001&&!moving)return
+ if(!fp&&!partyGroup.children.length&&!bits.length&&current.distanceTo(dest)<.001&&look.distanceTo(point)<.001&&!moving)return
  updateFlowers()
  renderer.render(scene,cam);moving=0
 }
@@ -5412,7 +5588,7 @@ return {sale,region,glovePreview,sensitivity(g){lookGain=g},warp(n){
 },atField(){
  return fp&&zoneAt(walk.pos.x,walk.pos.z,walk.pos.alt)===0
 },zone(){return fp?zoneAt(walk.pos.x,walk.pos.z,walk.pos.alt):-1
-},ready(){return fp&&walk.goal?.station===which&&walk.ready()},face:walk.face,unlock:walk.unlock,goal(){return walk.goal},position(){return [walk.pos.x,walk.pos.alt||0,walk.pos.z].map(n=>Math.round(n*10)/10)},friends,punch: strike,progress(value){if(work)work.progress=Math.min(1,value)},finish(){if(work){work.finish=performance.now();work.progress=1}},effects(s){
+},ready(){return fp&&walk.goal?.station===which&&walk.ready()},face:walk.face,unlock:walk.unlock,goal(){return walk.goal},position(){return [walk.pos.x,walk.pos.alt||0,walk.pos.z].map(n=>Math.round(n*10)/10)},friends,remoteWork,punch: strike,progress(value){if(work)work.progress=Math.min(1,value)},finish(){if(work){work.finish=performance.now();work.progress=1}},effects(s){
  inventory=s.equip;wearGloves(inventory[2]||0)
  const perks=Rules.benefits(s)
  farmTheme=perks.theme||0;dressValley(farmTheme);rainbowGear=!!perks.rainbow
@@ -5436,7 +5612,7 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
 
  if(i!==1)return
  for(let j=0;j<14;j++){let b=box(scene,...(i===0&&walk.goal?[walk.goal.x,.93,walk.goal.z]:spots[i]),.104,.104,.104,pick([0xffcc00,0xfffb96,0xff7031,0xffffff]));b.userData.v=new T.Vector3((rnd()-.5)*4,rnd()*4,(rnd()-.5)*4);bits.push(b)}moving=1
-},quality(v){low=v;renderer.shadowMap.enabled=!low;renderer.shadowMap.needsUpdate=true;budgetStart=0;renderer.setPixelRatio(low?.8:Math.min(devicePixelRatio,touchDevice?1.2:1.6));resize()}}
+},quality(v){low=v;renderer.shadowMap.enabled=!low&&!touchDevice;renderer.shadowMap.needsUpdate=true;budgetStart=0;renderer.setPixelRatio(low?Math.min(.8,phoneRatio()):touchDevice?phoneRatio():Math.min(devicePixelRatio,1.6));resize()}}
 })()
 
 </script><script>
@@ -6228,7 +6404,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6254,7 +6430,7 @@ function friendRoom(){
     !Array.isArray(p.pos)||p.pos.length!==3||!p.pos.every(x=>Number.isFinite(x)&&Math.abs(x)<15000)||
     !Number.isInteger(p.level?.[0])||p.level[0]<0||p.level[0]>35)return null
    const extra=stats(p)
-   return {id,working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
+   return {id,action:R.workPose(p.action),working:p.working===true,hit:whole(p.hit,0,Number.MAX_SAFE_INTEGER),blocking:p.blocking===true,place:R.arenaPoint(p.place),name:R.nickname(p.name),level:extra.level,job:p.job,pos:p.pos,session:/^[a-f0-9]{20}$/.test(p.session||'')?p.session:'',stats:extra}
   }catch{return null}
  }
  function transmit(c,obj){if(c?.open&&c.bufferSize<8)try{c.send(obj)}catch{}}
@@ -6315,8 +6491,26 @@ function friendRoom(){
   openPanel('party','친구와 플레이',html)
   if(active())list()
  }
+ // Relay small accepted strokes immediately. The periodic profile also
+ // carries the most recent sequence, so late joiners can resume mid-job.
+ function relayWork(id,value){
+  const action=R.workPose(value)
+  if(value!==null&&!action)return
+  if(id!==mine){
+   const person=people.find(p=>p.id===id)
+   if(person){person.action=action;person.working=!!action;if(action)person.job=action.k}
+   farm.remoteWork?.(id,action)
+  }
+  if(leader)for(const [other,v] of guests)if(other!==id&&v.p)transmit(v.c,{t:'workPose',id,action})
+ }
+ function workMotion(action){
+  if(!active())return
+  if(leader)relayWork(mine,action)
+  else transmit(host,{t:'workPose',action})
+ }
  function receive(m){
   if(!m)return
+  if(m.t==='workPose'){if(Number.isInteger(m.id)&&m.id!==mine)relayWork(m.id,m.action);return}
   if(m.t==='upgradeAck'){
    const p=upgradesPending.get(m.nonce)
    if(!p)return
@@ -6434,6 +6628,18 @@ function friendRoom(){
    c.on('close',()=>{if(guests.get(id)===v){guests.delete(id);players.delete(id);cooldowns.delete(id);tick()}})
    c.on('data',m=>{
     if(guests.get(id)!==v)return
+    if(m?.t==='workPose'){
+     const now=performance.now()
+     if(v.p&&(!m.action?.step||m.action.done||now-(v.lastStroke||0)>=36)){
+      v.lastStroke=now
+      if(m.action===null||R.workPose(m.action)){
+       v.p.action=R.workPose(m.action);v.p.working=!!v.p.action
+       if(v.p.action)v.p.job=v.p.action.k
+       relayWork(id,m.action)
+      }
+     }
+     return
+    }
     if(m?.t==='footwork'){
      if(players.has(id))players.get(id).place=R.arenaPoint(m.place)
      return
@@ -6587,7 +6793,7 @@ function friendRoom(){
   tell({t:'fight',block,place:raidPosition(),items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
- return {active,motion,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
+ return {active,motion,workMotion,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
 }
 
 const pages=document.documentElement.dataset.host==='static'||location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
@@ -7061,7 +7267,7 @@ function send(o){
  const run=async()=>{
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  const firstSale=o.type==='work'&&o.k===4&&s.total===0
- let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,place:raidPosition(),pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
+ let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,workPose:workPose(),place:raidPosition(),pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  if(result.error){if(result.error.includes('이용 제한')){job=null;openPanel('blocked','이용 제한','<p>'+esc(result.error)+'</p>');$('#close').hidden=true}throw Error(result.error)}
  if(result.token){token=result.token;put('token',token)}
@@ -7097,7 +7303,10 @@ function workReward(k){
  Locale.translate(token);hud.append(token)
  token.animate([{transform:'translate(-50%,18px) scale(.75)',opacity:0},{transform:'translate(-50%,0) scale(1.05)',opacity:1,offset:.2},{transform:'translate(-50%,-10px)',opacity:1,offset:.78},{transform:'translate(-50%,-36px)',opacity:0}],{duration:920,fill:'both'}).onfinish=()=>token.remove()
 }
-function endJob(){cancelAnimationFrame(raf);if(job&&!job.finishing)desired=R.next(s);job=null;paint()}
+function workPose(){
+ return job?{run:job.t,k:job.k,step:job.strokes||0,amount:Math.round(job.amount*1000)/1000,done:!!job.finishing}:null
+}
+function endJob(){cancelAnimationFrame(raf);if(job&&!job.finishing)desired=R.next(s);job=null;coop?.workMotion(null);paint()}
 function taskLoop(){
  if(!job||job.finishing)return
  const j=job,k=j.k,t=performance.now()-j.begin,rhythm=k===3
@@ -7135,13 +7344,15 @@ async function doWork(event){
  try{
  if(!job&&tasks.includes(k)){
  let res=await send({type:'start',k});desired=k;let now=performance.now()
- job={...res.s.job,amount:0,got:0,last:0,begin:now,attempt:-Infinity};paint();taskLoop()
+ job={...res.s.job,amount:0,got:0,last:0,begin:now,attempt:-Infinity};coop?.workMotion(workPose());paint();taskLoop()
  return
  }
  if(job){
  const j=job,now=performance.now()
  const time=k===3&&event?.timeStamp?Math.max(now-220,Math.min(now,event.timeStamp)):now
  if(!R.press(j,time-j.begin))return
+ j.strokes=(j.strokes||0)+1
+ coop?.workMotion({...workPose(),done:j.amount>=1})
  fx(k);farm.punch?.(j.amount)
  if(k===2)$('#go i').style.rotate=j.got%2?'14deg':'-8deg'
  $('#go').animate([{scale:'.93'},{scale:'1'}],{duration:95})
@@ -8318,13 +8529,15 @@ async function boot(){
   show('name')
  }
  setInterval(updateWorld,500)
- let poll=false
+ let poll=false,nextPoll=0
  setInterval(async()=>{
+ if(performance.now()<nextPoll)return
+ nextPoll=performance.now()+(online&&net.party?.length>1&&!menu?200:1300)
  if(menu==='blocked'||busy||poll)return
  if(!online){adminRefresh();let n=s.stock;R.tick(s);if(n!==s.stock||s.until||s.skyEnd)paint();return}
  poll=true;try{await send({type:'sync'});if(menu==='party')partyList();adminRefresh();
 if(s.until>Date.now()||net.notice)paint()}catch(e){if(menu!=='blocked')toast(e.message)}finally{poll=false}
- },1300)
+ },100)
 }
 farm.quality(get('low')==='1');paint();boot()
 
