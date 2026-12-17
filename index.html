@@ -1290,7 +1290,7 @@ uz|O‘zbekcha|Til Sozlamalar Menyu Yangilash Qur’a Sumka Kodlar Boss Reyting 
  '컨베이어 벨트':'Conveyor','수확한 무를 도마로 자동 운반':'Automatically deliver radishes to the board.','설치 완료':'Installed','자동 운반':'Automatic','무제한 운반':'Unlimited','최대':'Max','밭과 재료가 가득 찼을 때의 작업량과 난이도':'Batch size and difficulty at full capacity',
  '행운 이벤트':'Luck event','보유':'Owned','가치':'Value','기본':'Basic','일반':'Common','외계':'Cosmic','초희귀':'Ultra rare','토벌 전용':'Boss drop','특별':'Special','스타터':'Starter','장착 중':'Equipped','신규 발견!':'New!','이미 보유':'Owned','바로 보기':'Skip','효과':'Power','도감 · 보상':'Collection','돌연변이 무 도감':'Mutations','돌연변이 도감':'Mutations','수령 완료':'Claimed','사용한 코드':'Used codes','코드 하나당 한 번씩 받을 수 있어!':'Each code works once.','첫 농장이라면':'Try','을 입력해 봐.':'!',
  '초록 들판':'Green fields','노을 사막':'Sunset desert','유리 설산':'Crystal peaks','별고리 우주':'Starlight','사금무':'Gold radish','서리무':'Frost radish','성운무':'Nebula radish','현재 농장':'Current','연구소':'Lab','이벤트':'Events','유성우':'Meteor shower','황금비':'Golden rain','거대 무':'Giant radish','거대 무 출현':'Giant radish','진행 중':'Active','다음':'Next','황금':'Gold','다이아':'Diamond','무지개':'Rainbow','우주':'Space','심기':'Plant','개발':'Develop','표본 부족':'Need samples','지역 기본 품종':'Local variety','재배 중':'Growing','판매한 깍두기':'Kimchi sold','보스 승리':'Boss wins','육론 마스크를 넘어 세계 1위로!':'Become the richest farmer on Earth!','우주 최고 부자':'Richest in the universe','이어하기':'Continue','엔딩 보기':'Ending',
- '방장':'Host','나':'Me','초대 링크를 복사했어!':'Invite copied!','이미 4명이 있는 방이야.':'Room full.','방을 찾지 못했어. 코드와 방장이 접속 중인지 확인해 줘.':'Room not found. Check the code and ask the host to stay online.','친구 방 연결이 종료됐어.':'Disconnected.','진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.':'Progress stays in your browser. Direct connections may reveal your IP address. Share codes only with friends you trust.',
+ '방장':'Host','나':'Me','초대 링크를 복사했어!':'Invite copied!','이미 4명이 있는 방이야.':'Room full.','방을 찾지 못했어. 코드와 방장이 접속 중인지 확인해 줘.':'Room not found. Check the code and ask the host to stay online.','친구 방 연결이 종료됐어.':'Disconnected.','개인 농장과 친구 방의 진행도는 분리 저장돼. 처음 친구 방에 들어가면 새 농장에서 시작하고, 다음 접속 때 친구 방 기록을 이어갈 수 있어. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.':'Progress stays in your browser. Direct connections may reveal your IP address. Share codes only with friends you trust.',
  '각자 농장을 키우면서 일손을 60초간 돕거나 함께 보스를 잡아 봐. 방장이 나가면 방이 닫혀.':'Help for 60 seconds or fight together. The room closes when the host leaves.',
  '한글 완성형, 영문, 숫자로 한 글자 이상 입력해 줘.':'Use one or more Korean or English letters or digits.','사용할 수 없는 닉네임이야. 다른 이름을 골라 줘.':'Choose a different nickname.','농장으로 돌아가기':'Return','농장 지도':'Map','운반 중인 무가 없어.':'Nothing to unload.','먼저 무를 내려놔 줘':'Unload first','먼저 무를 썰어 줘':'Chop first','먼저 양념을 무쳐 줘':'Mix first','박자 성공!':'Perfect!','조금 늦었어요':'Late','조금 일찍 눌렀어요':'Early','판매금이 부족해! 깍두기를 더 팔아 보자.':'Sell more kimchi first.','새싹':'Sprout','유자':'Yuzu','대숲':'Bamboo','청해':'Ocean','들녘':'Meadow','새벽':'Dawn','해오름':'Sunrise','청자':'Celadon','홍매화':'Plum','설산':'Snow','황금벌':'Golden bee','달토끼':'Moon rabbit','오로라':'Aurora','노을':'Sunset','혜성':'Comet','성운':'Nebula','초신성':'Supernova','은하핵':'Galaxy','고무래':'Rake','손갈퀴':'Claw','발판삽':'Spade','수확 집게':'Tongs','거대 무왕':'Radish King','화산 고추':'Volcano pepper','보상 받기':'Redeem','그래픽':'Graphics'
  }
@@ -1524,9 +1524,9 @@ function revert(obj,patch){
 }
 const regions=[
  {name:'초록 들판',crop:'청잎무',need:0,value:1,root:0xfffce6,leaf:0x76c721},
- {name:'노을 사막',crop:'사금무',need:12,value:2,root:0xffbb39,leaf:0x1ab887},
- {name:'유리 설산',crop:'서리무',need:60,value:4,root:0x97edff,leaf:0x4978ea},
- {name:'별고리 우주',crop:'성운무',need:240,value:8,root:0xc58cff,leaf:0x48faca}
+ {name:'노을 사막',crop:'사금무',need:1000,value:2,root:0xffbb39,leaf:0x1ab887},
+ {name:'유리 설산',crop:'서리무',need:10000,value:4,root:0x97edff,leaf:0x4978ea},
+ {name:'별고리 우주',crop:'성운무',need:100000,value:8,root:0xc58cff,leaf:0x48faca}
 ]
 const strains=['황금','다이아','무지개','우주']
 const hybrids=[
@@ -5041,8 +5041,9 @@ function friendRoom(){
   for(const p of upgradesPending.values()){clearTimeout(p.timer);p.reject(Error('방 연결이 종료되어 업그레이드 구매를 취소했어.'))}upgradesPending.clear();sharedUp={field:0,route:0}
   clearInterval(loop);clearTimeout(timeout);guests.clear();players.clear();cooldowns.clear();lastList='';awaitingPrize=false
   old?.destroy()
+  const changed=friendSaveActive;switchProgress(false)
   net.party=[];net.raid=null;if(soloAdmin)net.users=soloAdminUsers();paint()
-  if(menu==='party')screen()
+  if(menu==='party')screen();else if(changed&&menu)closePanel()
   if(text){if(menu==='party')msg(text);else toast(text)}
  }
  function list(){
@@ -5053,9 +5054,9 @@ function friendRoom(){
  }
  function screen(){
   let html
-  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>무밭 확장과 동선 단축만 방 전체가 공유해요. 업그레이드 비용은 구매한 사람만 부담하고 판매금, 장비, 다른 업그레이드와 농작물은 각자 유지돼요. 방장이 나가면 방이 닫혀.</p>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
+  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>무밭 확장과 동선 단축만 방 전체가 공유해요. 업그레이드 비용은 구매한 사람만 부담하고 판매금, 장비, 다른 업그레이드와 농작물은 각자 유지돼요. 친구 방 기록은 개인 농장과 별도로 저장돼요. 방장이 나가면 방이 닫혀.</p>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
   else if(peer)html='<p class="center">'+(leader?'방을 만드는 중…':'친구의 방에 연결하는 중…')+'</p>'+btn('취소','peerExit','full')
-  else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 4명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="방 코드 5자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>진행도는 각자 이 브라우저에 저장돼. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
+  else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 4명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="방 코드 5자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>개인 농장과 친구 방의 진행도는 분리 저장돼. 처음 친구 방에 들어가면 새 농장에서 시작하고, 다음 접속 때 친구 방 기록을 이어갈 수 있어. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
   openPanel('party','친구와 플레이',html)
   if(active())list()
  }
@@ -5176,11 +5177,13 @@ function friendRoom(){
  }
  function connect(input,retries=4){
   if(peer)return
+  if(job||busy||rolling||featureBusy)throw Error('작업을 마치고 친구 방에 참가해 줘.')
   if(!window.Peer||!window.RTCPeerConnection)throw Error('최신 브라우저에서 다시 열어 줘.')
   leader=input===undefined;code=leader?R.newRoom():input
    roomSession=random()+random();received.clear();sharedUp={field:0,route:0}
   if(!valid(code))throw Error('방 코드를 확인해 줘.')
-  const client=peer=new Peer(prefix+(leader?code:'player-'+random()+random()),{secure:true,debug:0})
+  let client
+  try{client=peer=new Peer(prefix+(leader?code:'player-'+random()+random()),{secure:true,debug:0});switchProgress(true)}catch(e){finish();throw e}
   screen()
   const stop=t=>{if(client===peer)finish(t)}
   timeout=setTimeout(()=>stop('연결 시간이 초과됐어. 방장과 네트워크를 확인해 줘.'),20000)
@@ -5249,7 +5252,7 @@ function friendRoom(){
  }
  async function sharedUpgrade(o){
   if(!active())throw Error('친구 방이 연결되지 않았어.')
-  const kind=o.type==='route'?'route':'field',base=kind==='field'?s.level[0]:s.route,max=kind==='field'?35:10
+  const version=progressVersion,kind=o.type==='route'?'route':'field',base=kind==='field'?s.level[0]:s.route,max=kind==='field'?35:10
   const price=kind==='field'?R.cost(s,0):R.routeCost(s)
   if(base>=max)throw Error('최대 레벨이야.')
   if(!Number.isFinite(price)||price<0||s.coins<price)throw Error('판매금이 부족해! 깍두기를 더 팔아 보자.')
@@ -5259,6 +5262,7 @@ function friendRoom(){
    upgradesPending.set(nonce,{resolve,reject,timer,kind,base})
    try{control({t:'upgradeBuy',nonce,kind,base})}catch(e){clearTimeout(timer);upgradesPending.delete(nonce);reject(e)}
   })
+  if(version!==progressVersion||!active())throw Error('친구 방이 종료됐어.')
   if(s.coins<price)throw Error('판매금이 부족해! 깍두기를 더 팔아 보자.')
   s.coins-=price
   applyShared(shared)
@@ -5309,7 +5313,7 @@ function friendRoom(){
   tell({t:'fight',block,items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
- return {active,screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
+ return {active,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
 }
 
 const pages=location.origin==='https://junsoul1972-del.github.io'&&/^\/kkakdugi-(farm|play)\//.test(location.pathname)
@@ -5317,11 +5321,32 @@ const R=Rules,num=n=>Locale.intl&&n>=10000?Number(n.toPrecision(3)).toExponentia
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const savePrefix=pages?'kkakdugi-farm:mu2:':'mu2:'
 const get=k=>{try{return localStorage.getItem(savePrefix+k)}catch{}}
-function put(k,v){try{localStorage.setItem(savePrefix+k,v)}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.')}}
+let friendSaveActive=false,personalProgress=null,progressVersion=0
+function put(k,v){try{localStorage.setItem(savePrefix+(k==='save'&&friendSaveActive?'friendSave':k),v)}catch{toast('자동 저장 실패 · 설정에서 파일로 저장해 줘.')}}
 let s=R.fresh(),token=get('token'),room=new URLSearchParams(location.search).get('room')||get('room')||'',net={},menu='',desired=0,job=null,busy=false,fp=1,sound=get('sound')!=='off',audio,toastId,drawKind=0,rankKind=0,ranks,offlineRaid=null,raf=0,waiting='',myTarget='',timer,sel=0,prev='',rolling=false,tab='draw'
 if(!online)try{s=JSON.parse(get('save'))||s}catch{}
 R.migrate(s)
 if(!online&&s.perks)s.perks.enabled=false
+function switchProgress(friend){
+ if(friend===friendSaveActive)return
+ cancelAnimationFrame(raf);job=null;delete s.job
+ put('save',JSON.stringify(s))
+ if(friend){
+  personalProgress=s
+  let next
+  try{next=JSON.parse(get('friendSave'));if(next)R.migrate(next)}catch{next=null}
+  s=next||R.fresh(personalProgress.name)
+  if(!s.name)s.name=personalProgress.name
+ }else{
+  s=personalProgress||R.fresh(s.name);personalProgress=null
+ }
+ friendSaveActive=friend;progressVersion++
+ delete s.job;offlineRaid=null;soloUndo=null;net.canUndo=false;net.raid=null
+ if(s.perks)s.perks.enabled=soloAdmin
+ desired=R.next(s);occupied=-1;again=entered=false;worldStamp='';prev=''
+ put('save',JSON.stringify(s))
+ farm.warp?.(0)
+}
 function fx(kind=0){
  if(!sound)return
  try{
@@ -5421,7 +5446,7 @@ function paint(){
  R.tick(s,gameTime())
  updateWorld()
 
- $('#rank').textContent=s.name||tr('새싹 농부');$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  '+tr('농부')
+ $('#rank').textContent=s.name||tr('새싹 농부');$('#lv').textContent='Lv. '+(1+s.level.reduce((a,b)=>a+b,0))+'  '+tr(friendSaveActive?'친구 방':'농부')
  $('#xp').style.width=(s.total%60/60*100)+'%'
  $('#coins').textContent=num(s.coins)+(Locale.intl?'₩':'원');$('#tickets').textContent=num(s.tickets);$('#sound').innerHTML=icon(sound?'sound':'mute')
  const amounts=[s.stock,s.hand.n,s.raw.n,s.cut.n,s.mix.n]
@@ -5547,6 +5572,7 @@ function adminDirectory(){
  }
  function clientProfile(){if(verified&&link?.open&&s.name)try{send(link,{t:'profile',p:profile()})}catch{}}
  async function onClient(c,m){
+  const version=progressVersion
   try{
    if(c!==link||!m)return
    if(m.t==='challenge'){
@@ -5557,7 +5583,7 @@ function adminDirectory(){
    }
    if(!verified)return
    if(m.t==='ping'){lastReply=Date.now();return}
-   if(m.t!=='command'||!await verify(m.body,m.sig))return
+   if(m.t!=='command'||!await verify(m.body,m.sig)||version!==progressVersion)return
    const b=JSON.parse(m.body)
    if(c!==link||!verified||b.type!=='command'||b.hub!==hubSession||b.session!==clientSession||!/^[a-f0-9]{24}$/.test(b.nonce)||seen.has(b.nonce)||seen.size>=10000||!roomAdminOps.has(b.cmd?.op))return
    seen.add(b.nonce)
@@ -5682,9 +5708,9 @@ function soloAdminUsers(){
  return [{...R.labProfile(s),id:'solo',name:s.name,level:s.level,route:s.route,speed:s.speed,until:s.until,luck:s.luck,sameRoom:true,admin:true},...nearby,...world]
 }
 async function soloRequest(o){
- let result
+ const version=progressVersion;let result
  if((pages||soloProof)&&o.type==='code'&&!Object.hasOwn(R.codes,R.clean(o.code).replace(/\s/g,'').toUpperCase())){
-  if(await checkSoloCode(o.code)){soloAdmin=true;if(s.perks)s.perks.enabled=true;directory?.tick();result={s,accessGranted:true}}
+  if(await checkSoloCode(o.code)){if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.');soloAdmin=true;if(s.perks)s.perks.enabled=true;directory?.tick();result={s,accessGranted:true}}
  }
  if(o.type==='draw'&&o.pass&&!soloAdmin)throw Error('관리자 전용이야.')
  if(o.type==='admin'){
@@ -5700,6 +5726,7 @@ async function soloRequest(o){
    const results=await Promise.allSettled(tasks),failed=results.find(v=>v.status==='rejected')
    if(failed)throw failed.reason
   }
+  if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
   const before=structuredClone(s)
   if(self){if(o.op==='undo'){if(!soloUndo)throw Error('취소할 명령이 없어.');R.revert(s,soloUndo);soloUndo=null}else applyAdminCommand(s,o)}
   if(self&&o.op!=='undo')soloUndo=R.changes(before,s)
@@ -5724,9 +5751,12 @@ function local(o){
 }
 let requestQueue=Promise.resolve()
 function send(o){
+ const version=progressVersion
  const run=async()=>{
+ if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  const firstSale=o.type==='work'&&o.k===4&&s.total===0
  let result=online?await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,room,pos:farm.position?.()??null,...o})}).then(r=>r.json()):await soloRequest(o)
+ if(version!==progressVersion)throw Error('농장이 변경됐어. 다시 시도해 줘.')
  if(result.error){if(result.error.includes('이용 제한')){job=null;openPanel('blocked','이용 제한','<p>'+esc(result.error)+'</p>');$('#close').hidden=true}throw Error(result.error)}
  if(result.token){token=result.token;put('token',token)}
  if(result.room){room=result.room;put('room',room)}
@@ -5870,6 +5900,7 @@ function openPanel(id,title,html){
  $('#main').scrollTop=panelScroll
 }
 function closePanel(){
+ if(coop?.connecting())return
  if(menu==='blocked'||(menu==='name'&&!s.name))return
  const invite=menu==='name'&&waiting==='party'
  menu='';$('#cover').hidden=true;waiting='';clearInterval(timer);paint()
@@ -5959,6 +5990,7 @@ function updateWorld(){
  refreshFestival()
 }
 function show(id){
+ if(coop?.connecting()&&id!=='party')return
  if(job||busy){toast('작업을 마치거나 취소해 줘.');return}
  if(!s.name&&!['name','restore','settings','quick','language'].includes(id)){waiting=id;id='name'}
  clearInterval(timer)
@@ -6555,7 +6587,7 @@ async function action(id){
  case 'audio':$('#sound').click();show('quick');break
  case 'gain':{const i=([.75,1,1.25,1.5].indexOf(touchGain())+1)%4;put('lookGain',String(i));farm.sensitivity?.(touchGain());show('settings');break}
  case 'quality':{let v=get('low')!=='1';put('low',v?'1':'0');farm.quality(v);show('settings');break}
- case 'backup':if(online)download('농장 복구 키.txt',token);else download('깍두기 저장.json',JSON.stringify(s));break
+ case 'backup':if(online)download('농장 복구 키.txt',token);else download(friendSaveActive?'깍두기 친구방 저장.json':'깍두기 저장.json',JSON.stringify(s));break
  case 'recover':{let key=$('#key').value.trim();await send({type:'sync',token:key,room:''});token=key;put('token',key);history.replaceState(null,'',location.pathname);location.reload();break}
  case 'pairPages':if(pages)pickOwnerFile();break
  case 'unpairPages':
@@ -6575,6 +6607,7 @@ async function action(id){
   busy=true
   try{
    if(online)await send({type:'resetSave',confirm:'초기화',name:s.name})
+   else if(friendSaveActive){s=R.fresh(s.name);put('save',JSON.stringify(s));await coop.action('peerExit')}
    else localStorage.removeItem(savePrefix+'save')
    location.reload()
   }catch(e){busy=false;throw e}
