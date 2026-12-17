@@ -858,6 +858,25 @@ body.arena #main #victory button{background:linear-gradient(#ffe970,#ff9f24);col
 
 #members .partyColor{display:inline-flex;align-items:center;gap:4px;font-size:14px;vertical-align:middle;padding:3px 8px 3px 3px;background:#fff8e7;border:2px solid #382844;border-radius:16px;color:#352940}
 #members .partyColor b{display:grid;place-items:center;border-radius:50%;width:24px;height:24px;font-size:16px;background:var(--team);color:var(--digit);border:1px solid #251c38}
+
+.frontUI{font-weight:800;text-align:center;color:#232046}
+.orbitHead,.orbitDetail{background:radial-gradient(ellipse at 100% 0,#4c52aa,transparent 63%),linear-gradient(120deg,#18152f,#242958);border-radius:18px;padding:14px;color:white;margin:0 0 12px}
+.orbitHead{display:flex;align-items:center;justify-content:space-between;text-align:right;font-size:15px}
+.orbitHead strong{color:#ffda72;font-size:19px}
+.orbitList,.orbitPick,.cityMap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+.frontUI .orbitCard,.frontUI .orbitPick button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:3px;padding:9px 3px;background:linear-gradient(135deg,#fff,var(--t,#90ddff));color:#211941;text-shadow:none;font-size:16px;line-height:1.25;border-radius:15px;border:2px solid #29243e;box-shadow:0 3px #312743}
+.orbitCard i,.orbitPick span{font:29px/1.2 sans-serif}
+.frontUI small{display:block;font-size:12px}
+.orbitCard.c1,.orbitCard.c4{--t:#8ff2bf}.orbitCard.c2,.orbitCard.c5{--t:#ffb470}.orbitCard.c3{--t:#cfa5ff}.orbitCard.c6{--t:#ff7878}.orbitCard.c7{--t:#ffde58}
+.orbitPick{grid-template-columns:repeat(auto-fit,minmax(min(115px,44%),1fr))}
+.frontUI button.chosen{outline:3px solid #ff9b14;background:#fff1b7;z-index:1}
+.planet{display:block;width:39px;height:39px;border-radius:100%;background:radial-gradient(circle at 30% 25%,white,transparent 20%,transparent 50%,#16112cad 90%),repeating-linear-gradient(165deg,transparent 0 6px,#ffffff50 7px 10px),var(--p);position:relative;margin:4px}
+.planet:after{content:'';position:absolute;inset:31% -19%;border:3px solid #fffbe1;border-top-color:transparent;transform:rotate(-23deg);border-radius:100%}
+#main .orbitDetail h3,#main .orbitDetail p{color:#fff}.orbitDetail>div,.lotBtns{display:flex;justify-content:center;flex-wrap:wrap;gap:7px;margin-top:12px}
+.cityMap{max-width:340px;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px auto;background:#396c68;padding:6px;border-radius:14px}
+#main .cityMap button{position:relative;font-size:clamp(19px,5vw,30px);padding:0;min-height:0;aspect-ratio:1;background:linear-gradient(145deg,#cbf487,#82cd75);border:0;box-shadow:inset 0 -4px #30504544;border-radius:8px;color:#306747}
+#main .cityMap .lane{background:#ffe8aa;color:#ad8552}#main .cityMap .unlinked{filter:grayscale(1)}#main .cityMap button.chosen{background:#ffde6c;filter:none}
+.cityMap small{position:absolute;bottom:0;right:0;background:#302541;color:white;border-radius:6px;padding:2px}
 </style></head>
 <body>
 <canvas id="world"></canvas>
@@ -945,7 +964,7 @@ const GearArt=(()=>{
  '34242c ffbc23 ae6329 fff09c','402c70 ffe696 9272e2 fffaff','172749 67ffb6 547fec c4ffff','622d65 ffe989 f16e45 fff1bd',
  '113957 66fff1 29aadc e2ffff','43176b ff82f1 995cff ffeaff','792135 ffdc62 ff6934 fff7bd','29226c 71ffb0 9278ff e5fff3',
  '751321 ffcb39 f83216 fff6b2','202059 ffd15c 586be4 cdfdff','180d2d ffcc42 9b33ed fff7b4',
- '563626 caff64 659433 fff5bb','144277 86feff 4a8cf5 f0ffff','581637 ffc632 e73923 fff1a4','663116 ffd526 6ca632 fff6a5'
+ '563626 caff64 659433 fff5bb','144277 86feff 4a8cf5 f0ffff','581637 ffc632 e73923 fff1a4','663116 ffd526 6ca632 fff6a5','161926 ff5031 465272 fff8ac','151139 2cffff 5348ca dfffff','3d0c17 ffce4d ba2716 fffff0'
  ].map(line=>line.split(' ').map(x=>parseInt(x,16)))
  const palette=(id,dark=false)=>id===21&&dark?[0x100c26,0xff398f,0x6620bd,0xffd8fd]:palettes[id]
  const forms=[0,1,2,3,0,1,2,3,0,3,2,1,0,3,1,2,0,1,2,3,4,3,3,3,3,3,3]
@@ -1247,6 +1266,9 @@ const GearArt=(()=>{
    if(id>=23){
     for(const sign of sides)for(let i=0;i<3;i++){
      const x=sign*(.47+.17*i)
+     if(id===27)gem(g,x,.09-i*.17,.07,.15,.73-i*.1,i===1?trim:body,-sign*.15)
+     if(id===28)gem(g,x,Math.sin(i*1.57)*.32,.06,.13,.43,ice,sign*i*.63)
+     if(id===29)gem(g,x,.08+i*.23,.09,.14,.6+i*.09,i%2?trim:ice,-sign*(.4+i*.32))
      if(id===23)leaf(g,x,-.32+i*.17,0,.88,.16,i%2?body:trim,-sign*(.28+i*.28))
      if(id===24)gem(g,x,.1+i*.08,0,.12,.91-i*.16,ice,-sign*(.25+i*.29))
      if(id===25)gem(g,x,-.22+i*.26,0,.16,.58+i*.06,i%2?ice:trim,-sign*.63)
@@ -2000,8 +2022,8 @@ function newRoom(){
   if(validRoom(code))return code
  }
 }
-const tools=['농기구','부엌칼','김장장갑','보스 검','보스 방패'],series=['새싹','유자','대숲','청해','들녘','HUSS','67','새벽','해오름','청자','홍매화','설산','황금벌','달토끼','오로라','노을','혜성','성운','초신성','은하핵','π 차원 수호','칠성','???','뿌리왕','서리꽃','불꽃고추','첫 수확 해바라기']
-const powers=[1,1.24,1.6,2.1,4.5,4,5.5,6.25,4.3,4.6,5,5.3,5.6,5.9,6.2,6.5,8.5,12,17,24,40,67,1e30,3,7,14,2.75]
+const tools=['농기구','부엌칼','김장장갑','보스 검','보스 방패'],series=['새싹','유자','대숲','청해','들녘','HUSS','67','새벽','해오름','청자','홍매화','설산','황금벌','달토끼','오로라','노을','혜성','성운','초신성','은하핵','π 차원 수호','칠성','???','뿌리왕','서리꽃','불꽃고추','첫 수확 해바라기','흑철 집행자','심연 감시자','멸망의 태양']
+const powers=[1,1.24,1.6,2.1,4.5,4,5.5,6.25,4.3,4.6,5,5.3,5.6,5.9,6.2,6.5,8.5,12,17,24,40,67,1e30,3,7,14,2.75,32,43,56]
 // Keep reward IDs stable so existing saves retain their redemption history.
 const codes={MBUILD1:'STARTER',MBUILD2:'RADISH',MBUILD3:'KIMCHI',MBUILD4:'RHYTHM',MBUILD5:'YOUTUBE10',MBUILD6:'LUCK2X',MBUILD7:'HARVEST3X',MBUILD8:'GOLD5X'}
 const rewards={STARTER:5,RADISH:4,KIMCHI:5,RHYTHM:3,YOUTUBE10:10,LUCK2X:[2,10],HARVEST3X:[3,5],GOLD5X:[5,3]}
@@ -2011,7 +2033,10 @@ const prizes=[[1,2],[4,5],[8,12],[15,30]]
 const bosses=[
  {name:'거대 무',move:'뿌리 강타',hint:'4초마다 강타를 방어해!',times:[4000],guard:1250,hp:1800},
  {name:'서리 양배추',move:'얼음 이중타',hint:'강타 후 1.6초 뒤 한 번 더 방어해!',times:[3900,1600],guard:940,hp:3900},
- {name:'화산 고추',move:'불씨 흡수',hint:'방어를 놓치면 보스가 체력을 회복해!',times:[3500,2900,2300],guard:860,hp:7600}
+ {name:'화산 고추',move:'불씨 흡수',hint:'방어를 놓치면 보스가 체력을 회복해!',times:[3500,2900,2300],guard:860,hp:7600},
+ {name:'흑철 집행자',move:'분쇄',hint:'낙하지점에서 벗어나고 두 번째 강타에 대비해!',times:[3100,1450],guard:920,hp:46000},
+ {name:'심연 감시자',move:'절단 광선',hint:'세 번 연속으로 뻗는 광선을 옆으로 피해!',times:[3100,1500,1200],guard:810,hp:94000},
+ {name:'멸망의 태양',move:'소각 파동',hint:'파동을 피하지 못하면 적이 체력을 흡수해!',times:[2600,1900,1400],guard:760,hp:180000}
 ]
 // X/Z are world coordinates. An attack targets the position at wind-up,
  // never the player's new position at impact.
@@ -2030,13 +2055,14 @@ function arenaPoint(p){
  return [0,arena.spawn]
 }
 function inBlast(kind,mark,point){
+ kind%=3
  const [x,z]=arenaPoint(point),[u,v]=arenaPoint(mark),d=Math.hypot(u,v),w=arena.width[kind]
  if(kind===1)return x*u+z*v>=0&&Math.abs(x*v-z*u)<=w*d
  if(kind===2)return Math.abs(Math.hypot(x,z)-d)<=w
  return Math.hypot(x-u,z-v)<=w
 }
 function raidStart(s,t){
- const kind=s.wins%bosses.length,b=bosses[kind]
+ const kind=selectedRaid(s),b=bosses[kind]
  return {kind,phase:0,hp:b.hp,max:b.hp,n:1,end:t+60000,pulse:t+b.times[0],stun:0}
 }
 function raidTurn(r,team,player,block,t){
@@ -2051,7 +2077,7 @@ function raidTurn(r,team,player,block,t){
    if(v.outcome==='hit'){v.stun=t+(1400+350*(team.length-1))/power(v.s,4);absorb=true}
    v.mark=arenaPoint(v.place)
   }
-  if(absorb&&r.kind===2&&r.hp>0)r.hp=Math.min(r.max,r.hp+Math.ceil(r.max*.04))
+  if(absorb&&r.kind%3===2&&r.hp>0)r.hp=Math.min(r.max,r.hp+Math.ceil(r.max*.04))
   r.phase=(r.phase+1)%b.times.length;r.pulse=t+b.times[r.phase]
  }
  if(block&&r.pulse-t<=b.guard)player.guard=r.pulse
@@ -2061,7 +2087,7 @@ function raidTurn(r,team,player,block,t){
  r.hp=Math.max(0,r.hp)
 }
 function raidPrize(s,kind){
- const id=23+kind
+ const id=raidDrop(kind)
  for(const k of [3,4])if(!s.bag[k].includes(id))s.bag[k].push(id)
  return win(s)
 }
@@ -2106,7 +2132,107 @@ function validProgress(a){
   Number.isInteger(a.region)&&!!regions[a.region]&&(a.hybrid===-1||!!hybrids[a.hybrid])&&
   (a.perks==null||typeof a.perks==='object'&&!Array.isArray(a.perks))
 }
+const planets=[
+ {name:'미르',crop:'해무리무',value:2,root:0xffbb62,leaf:0xff6960,cost:2e20},
+ {name:'라군',crop:'산호무',value:4,root:0x43edde,leaf:0x336efa,cost:8e22},
+ {name:'오르비스',crop:'별고리무',value:8,root:0xb578ff,leaf:0xffcbea,cost:6e25},
+ {name:'백야',crop:'극광무',value:16,root:0xe6fcff,leaf:0x82fdba,cost:4e29}]
+const firms=[['들녘 식품',4e20,30],['새벽 유통',5e22,70],['궤도 특송',2e25,150],['성간 상단',8e28,350]]
+const gates=[['수정 협곡','루비',1e20],['침묵의 해구','사파이어',2e22],['공허의 첨탑','자수정',4e24]]
+const blocks=['빈 땅','도로','주택','시장','공방','왕성']
+function city(f){
+ const seen=new Set([12]),sum=[0,0,0,0,0,0]
+ for(const i of seen){
+  const b=f.tiles[i]%10
+  sum[b]+=Math.floor(f.tiles[i]/10)+1
+  if(b===1||b===5)for(const j of [i-5,i+5,i-1,i+1])if(j>=0&&j<25&&Math.abs(j%5-i%5)<=1&&f.tiles[j])seen.add(j)
+ }
+ const workers=Math.min(sum[2]*2,sum[3]+sum[4]),ratio=workers/Math.max(1,sum[3]+sum[4])
+ return {seen,pop:sum[2]*100,profit:sum[3]*ratio*.1,work:sum[4]*ratio*.05}
+}
+function zoning(f,i,b){
+ const old=f.tiles[i],tier=Math.floor(old/10)
+ if(i===12||b<0||b>4||old&&b&&(old%10!==b||b===1||tier>=4)||!old&&!b)return null
+ return b?[0,1e18,1e19,2e19,3e19][b]*100**tier*2**f.tiles.filter(x=>x%10===b).length:0
+}
+function settle(f){
+ const c=city(f)
+ f.profit=(1+c.profit)*(1+firms.reduce((v,a,i)=>v+(f.firms>>i&1?a[2]/100:0),0))*(1+f.skills[0]*.5)
+ f.work=(1+c.work)*(1+f.skills[1]*.2)
+}
+const knownFrontiers=new WeakSet()
+function validFrontier(f){
+ const between=(v,max,min=0)=>Number.isInteger(v)&&v>=min&&v<=max
+ const trio=(v,m)=>Array.isArray(v)&&v.length===3&&v.every(x=>between(x,m))
+ return Array.isArray(f.tiles)&&f.tiles.length===25&&f.tiles.every((v,i)=>i===12?v===5:between(v,44)&&(v<2||[2,3,4].includes(v%10)))&&
+  between(f.planets,15)&&between(f.planet,3,-1)&&(f.planet===-1||(f.planets>>f.planet&1))&&between(f.boss,2,-1)&&between(f.firms,15)&&between(f.gates,7)&&
+  trio(f.depth,1e8)&&trio(f.gems,Number.MAX_SAFE_INTEGER)&&trio(f.skills,10)&&f.items&&typeof f.items==='object'&&!Array.isArray(f.items)&&
+  Object.entries(f.items).every(([k,a])=>/^[0-4]-[0-9]{1,2}$/.test(k)&&Array.isArray(a)&&a.length===2&&between(a[0],5)&&between(a[1],10))
+}
+function frontierInit(s){
+ if(knownFrontiers.has(s.frontier))return
+ delete s.raidBoost
+ if(!s.frontier||!validFrontier(s.frontier))
+  s.frontier={tiles:Array.from({length:25},(_,i)=>i===12?5:0),firms:0,planets:0,planet:-1,boss:-1,gates:0,depth:[0,0,0],gems:[0,0,0],skills:[0,0,0],items:{}}
+ const f=s.frontier
+ settle(f);knownFrontiers.add(f)
+}
+const selectedRaid=s=>s.rebirth>=12&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
+const raidDrop=i=>i<3?23+i:24+i
+const gemBoost=(s,k,id=s.equip[k])=>{
+ const a=s.frontier?.items?.[k+'-'+id]
+ return a?(1+a[0]*.75)*(1+a[1]*.12):1
+}
+const ascended=(s,k)=>s.frontier?.items?.[k+'-'+s.equip[k]]?.[0]||0
+const divineCost=(f,i)=>2e27*20**f.skills[i]
+const beyondCost=a=>1e23*1000**(a?.[0]||0)
+function expand(s,o,check,pay){
+ check(s.rebirth>=12,'환생 12회부터 열려.')
+ const f=s.frontier,i=o.i,b=o.b
+ check(Number.isInteger(i)&&i>=0)
+ switch(o.kind){
+ case 'planets':case 'firms':case 'gates':{
+  const key=o.kind,a=({planets,firms,gates})[key][i]
+  check(a&&i<4&&!(f[key]>>i&1),'이미 보유 중이야.')
+  pay(a.cost||a[key==='firms'?1:2]);f[key]|=1<<i
+  if(key==='planets')f.planet=i
+  settle(f);return (a.name||a[0])+' 구입 완료!'
+ }
+ case 'plant':check(i<4&&(f.planets>>i&1));f.planet=f.planet===i?-1:i;return f.planet<0?'기존 품종으로 복귀':planets[i].crop+' 재배 시작!'
+ case 'build':{
+  check(i<25&&Number.isInteger(b))
+  const price=zoning(f,i,b);check(price!==null,'빈 땅을 선택하거나 같은 건물을 증축해 줘.')
+  pay(price);f.tiles[i]=b?(f.tiles[i]?f.tiles[i]+10:b):0;settle(f)
+  return !b?'철거 완료':city(f).seen.has(i)?blocks[b]+' 완공!':'왕성과 도로로 연결해 줘.'
+ }
+ case 'explore':{
+  check(i<3&&(f.gates>>i&1)&&[0,1].includes(b))
+  const d=f.depth[i],extra=b===(d+i)%2,n=1+Math.floor(d/3)+(extra?2:0)
+  pay(gates[i][2]/10*(1+d))
+  f.depth[i]++;f.gems[i]+=n
+  return (extra?'광맥 발견! ':'탐사 완료! ')+gates[i][1]+' +'+n
+ }
+ case 'gem':case 'beyond':{
+  check(i<5&&s.equip[i]===b&&b!==22)
+  const key=i+'-'+b,a=f.items[key]||[0,0]
+  if(o.kind==='gem'){
+   const g=(i+a[1])%3,n=2**a[1]
+   check(a[1]<10&&f.gems[g]>=n,'보석이 부족하거나 최대 단계야.')
+   f.gems[g]-=n;a[1]++
+  }else{
+   check(levelOf(s,i,b)>=15&&a[0]<5,'최대 강화 장비만 5단계까지 초월 가능해.')
+   pay(beyondCost(a));a[0]++
+  }
+  f.items[key]=a;return series[b]+' · 능력 ×'+gemBoost(s,i).toFixed(2)
+ }
+ case 'boss':check(i<=3);f.boss=i===3?-1:i;return '토벌 대상 선택 완료'
+ case 'skill':check(s.rebirth>=20&&i<3&&f.skills[i]<10&&(!i||f.skills[i]<f.skills[i-1]),'환생 20회와 이전 특성의 다음 단계가 필요해.')
+  pay(divineCost(f,i));f.skills[i]++;settle(f);return '영구 특성 개방!'
+ default:throw Error('잘못된 선택이야.')
+ }
+}
 function migrate(s){
+ frontierInit(s)
  if(s.belt===true)s.coins+=420
  delete s.belt
  if(!Number.isInteger(s.route)||s.route<0||s.route>10)s.route=0
@@ -2132,8 +2258,8 @@ const empireOpen=s=>!!(s.empire?.open||s.won||s.coins>=1e15)
 const empireCost=(s,k)=>({rank:1e18,market:1e15,work:2e15}[k])*3**(s.empire?.[k]||0)
 const rebirthCost=s=>1e18*3**(s.rebirth||0)
 const rebirthProfit=s=>2**(s.rebirth||0)
-const empireProfit=s=>(1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5)*rebirthProfit(s)
-const empireWork=s=>1+(s.empire?.work||0)*.15
+const empireProfit=s=>(1+(s.empire?.market||0)*.25+(s.empire?.rank||0)*.5)*rebirthProfit(s)*(s.frontier?.profit||1)
+const empireWork=s=>(1+(s.empire?.work||0)*.15)*(s.frontier?.work||1)
 const empireGoal=s=>1e18*4**(s.empire?.contract||0)
 const empirePacks={normal:[100,1e15],ultra:[100,1e17],hyper:[100,5e17]}
 function festival(s,now=Date.now()){
@@ -2189,12 +2315,12 @@ function eventCommand(s,o){
 }
 function levelOf(s,k,id=s.equip[k]){return s.forged?.[k+'-'+id]||0}
 function strength(s,k,id=s.equip[k]){
- return +(powers[id]*(1+.15*levelOf(s,k,id))).toFixed(3)
+ return +(powers[id]*(1+.15*levelOf(s,k,id))*(s.raidBoost?.[k-3]||gemBoost(s,k,id))).toFixed(3)
 }
 function benefits(s){return s.perks?.enabled?s.perks:{}}
 function drawLuck(s,now=Date.now()){
  const b=benefits(s)
- return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])
+ return Math.max(s.until>now?s.luck:1,b.rate||1,[1,5,15][b.tier||0])*(1+(s.frontier?.skills?.[2]||0)*.3)
 }
 function managePerk(s,key,value){
  const p=s.perks??={}
@@ -2218,13 +2344,14 @@ function forgeInfo(s,k,now=Date.now()){
  const luck=s.adminLuck?Infinity:drawLuck(s,now)*(festival(s,now).kind===0?2:1)
  const chance=luck===Infinity?1:Math.min(1,base*luck)
  return {level,id,base,chance,luck,cost:Math.round(25*1.85**level),max:level>=15||id===22,
-  next:+(powers[id]*(1+.15*(level+1))*(id===21&&s.dark?2:1)).toFixed(3)}
+  next:+(powers[id]*(1+.15*(level+1))*gemBoost(s,k,id)*(id===21&&s.dark?2:1)).toFixed(3)}
 }
 function collected(s,e){return e.key.startsWith('special')?s.lastSpecial===e.key:s.lastFest===e.key}
 function harvestBonus(s,now){
  const event=festival(s,now),first=event.kind>=0&&!collected(s,event)
  const region=regions[s.region],crop=hybrids[s.hybrid]||region
- let scale=region.value*(hybrids[s.hybrid]?.value||1),note=''
+ const planet=planets[s.frontier?.planet]
+ let scale=(1+ascended(s,0)*.3)*(planet?.value||1)*region.value*(hybrids[s.hybrid]?.value||1),note=''
  if(event.kind===1)scale*=3
  if(first){
   if(event.key.startsWith('special'))s.lastSpecial=event.key;else s.lastFest=event.key
@@ -2232,7 +2359,7 @@ function harvestBonus(s,now){
   else{const i=event.kind===0?3:0;s.samples[i]++;note=' · '+strains[i]+' 표본 +1'}
  }
  s.pollen+=1
- return {scale,note,crop:crop.name}
+ return {scale,note,crop:planet?.crop||crop.name}
 }
 const batch=()=>({n:0,value:0})
 function fresh(name=''){return migrate({name,coins:0,tickets:2,level:[0,0,0,0,0],stock:12,regrow:0,hand:batch(),raw:batch(),cut:batch(),mix:batch(),best:[0,0,0,0],total:0,wins:0,route:0,alien:0,space:false,pi:false,won:false,vip:false,bag:tools.map(()=>[0]),equip:[0,0,0,0,0],claimed:[],luck:1,until:0,sky:0,skyEnd:0,mutations:[],speed:1,assist:0,helpTime:0,adminLuck:false,fly:false})}
@@ -2273,7 +2400,7 @@ function carried(s){
 function next(s){return carried(s)||(s.mix.n?4:s.cut.n?3:s.raw.n?2:0)}
 function units(s,k){
  let [f,h,c,t,m]=s.level
- let a=[Math.min(s.stock,Math.floor(Math.min(h+1,5)*4*1.2**Math.min(380,Math.max(0,h-4))*power(s,0)),benefits(s).basket?s.stock:Math.max(0,Math.floor(12*2.35**c)-s.hand.n)),s.hand.n,Math.min(s.raw.n,Math.floor(4*2.35**t)),Math.min(s.cut.n,Math.floor(4*2.35**m)),s.mix.n]
+ let a=[Math.min(s.stock,Math.floor(Math.min(h+1,5)*4*1.2**Math.min(380,Math.max(0,h-4))*power(s,0)),benefits(s).basket?s.stock:Math.max(0,Math.floor(12*2.35**c)-s.hand.n)),s.hand.n,Math.min(s.raw.n,Math.floor(4*(1+.5*ascended(s,1))*2.35**t)),Math.min(s.cut.n,Math.floor(4*(1+.5*ascended(s,2))*2.35**m)),s.mix.n]
  return a[k]
 }
 function challenge(s,k){
@@ -2284,7 +2411,7 @@ function challenge(s,k){
  // Four items keep the starting pace. Ease the slope for very large batches.
  const doublings=Math.log2(n/4)
  const load=doublings<=0?.5*doublings:18*(1-Math.exp(-doublings/11))
- const p=Math.max(1,Math.min(40,power(s,slot)*(s.assist>Date.now()?1.5:1)))
+ const p=Math.max(1,Math.min(40*gemBoost(s,slot),power(s,slot)*(s.assist>Date.now()?1.5:1)))
  const gear=p>1?.32+.46*Math.log2(p):0
  const easy=1/(1+Math.max(0,load)**2)
  const period=1000*Math.max(.32,Math.min(1.05,.72+.12*easy-.14*(1-Math.exp(-load/2.8))-.014*load+.11*gear))
@@ -2379,6 +2506,7 @@ function run(s,o){
  if(o.type==='name'){s.name=nickname(o.name);return {}}
  check(s.name,'닉네임부터 정해 줘.')
  switch(o.type){
+ case 'frontier':msg=expand(s,o,check,pay);break
  case 'sync':break
  case 'forge':{
   check(Number.isInteger(k)&&k>=0&&k<5&&s.equip[k]===o.id&&s.bag[k].includes(o.id),'장착한 장비를 다시 확인해 줘.')
@@ -2531,7 +2659,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {planets,firms,gates,blocks,city,zoning,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -5911,7 +6039,8 @@ light.color.set([0xfff4cd,0x9acafb,0xe6f8fc,0x887bce,0x9cffe9][weather]||0xfff4c
 
 </script><script>
 // One renderer, two scenes. The farm loop suspends while the arena owns the canvas.
-function makeRaidArena(kind,loadout,dark){
+function makeRaidArena(raidKind,loadout,dark){
+ const kind=raidKind%3
  const T=THREE,world=new T.Scene(),cam=new T.PerspectiveCamera(52,1,.04,90)
  const [sky,haze,stone,rim,fire,body,leaf]=[
   [0x203962,0xffad75,0x42415d,0xf8be55,0x92ff57,0xffeed4,0x48983b],
@@ -6353,6 +6482,69 @@ function makeRaidArena(kind,loadout,dark){
    glow(claw,0xff9017,0,0,.83,1.54,.64)
   }
  }
+ let deathRing
+ if(raidKind>=3){
+  for(const p of [head,...arms])for(const child of p.children)child.visible=false
+  const alloy=[0x434b65,0x4e4093,0x7c2c1c][kind],core=[0xff3921,0x33fcff,0xffba28][kind],iron=0x101023
+  deathRing=group(head,0,0,-.57)
+  for(const r of [1.73,1.86])ring(deathRing,core,0,r,.009).rotation.x=0
+  for(let i=0;i<16;i++){
+   const rib=group(deathRing);rib.rotation.z=i*Math.PI/8
+   jewel(rib,i%2?alloy:iron,0,1.79,0,.18,i%2?.31:.65,.26)
+   box(rib,core,0,1.79,.26,.055,.25,.04,false)
+  }
+  if(kind===1){
+   ball(head,iron,0,0,0,1.45,1.45,1.17)
+   for(let i=0;i<8;i++){
+    const p=group(head);p.rotation.z=i*Math.PI/4
+    jewel(p,alloy,0,1.13,.74,.54,.74,.46)
+    box(p,core,0,1.12,1.2,.055,.52,.08,false)
+   }
+   ball(head,core,0,0,1.1,.78,.78,.33,false)
+   ball(head,iron,0,0,1.4,.18,.71,.12,false)
+   for(const z of [1.17,1.28])ring(head,core,0,z-.32,.023).rotation.x=0
+  }else if(kind===2){
+   // Eclipse core with concentric broken plates and a burning corona.
+   ball(head,0x270e19,0,0,0,1.32,1.32,1.14)
+   for(const [radius,z] of [[1.44,.35],[1.25,.6],[.62,1.1],[.32,1.15]]){
+    const orbit=ring(head,core,0,radius,.035);orbit.rotation.x=0;orbit.position.z=z
+   }
+   for(let i=0;i<12;i++){
+    const blade=group(head);blade.rotation.z=i*Math.PI/6
+    jewel(blade,alloy,0,1,.92,.32,.68,.44).rotation.z=.25
+    jewel(blade,0xff6b12,0,1.59,.43,.15,i%2?.47:.92,.23).rotation.z=-.26
+    box(blade,core,0,.94,1.35,.04,.4,.04,false).rotation.z=.25
+   }
+   ball(head,0xfff2a7,0,0,1.18,.27,.27,.26,false)
+   glow(head,0xff5100,0,0,1.48,2.35,.66)
+  }else{
+   box(head,iron,0,.06,0,2.23,2.35,1.78)
+   jewel(head,alloy,0,.87,.94,1.34,.96,.38)
+   for(const d of [-1,1]){
+    jewel(head,alloy,d*1.13,.13,.21,.53,1.56,.84).rotation.z=d*.18
+    box(head,core,d*.54,.03,1.04,.88,.14,.14,false).rotation.z=d*.31
+    box(head,alloy,d*.64,.37,1.09,1.29,.33,.26).rotation.z=d*.31
+    jewel(head,alloy,d*.71,-.65,1,.55,.74,.26).rotation.z=-d*.32
+    for(let i=0;i<3;i++)jewel(head,kind===2?0xf47719:alloy,d*(.16+i*.39),1.23,.26,.26,.62+(kind===2?2-i:i)*.26,.49).rotation.z=-d*.15*i
+    for(let i=0;i<3;i++)box(head,kind===2?core:alloy,d*(.08+.15*i),-.86,1.08,.083,.89-i*.14,.18)
+   }
+   jewel(head,core,0,.86,1.3,.19,.47,.12)
+  }
+  for(const p of arms){
+   if(kind===2){
+    jewel(p,iron,0,0,0,.74,1.23,.72)
+    jewel(p,core,0,0,.61,.31,.7,.21)
+    for(const d of [-1,1])jewel(p,alloy,d*.42,0,.15,.25,.94,.36).rotation.z=-d*.3
+    continue
+   }
+   box(p,iron,0,0,0,1.13,1.25,1.2)
+   for(let i=-1;i<=1;i++){
+    box(p,alloy,i*.39,0,.59,.37,1.11,.46)
+    box(p,core,i*.39,.17,.83,.22,.09,.04,false)
+    spire(p,alloy,i*.39,-.74,.66,.17,.62,.18).rotation.x=Math.PI
+   }
+  }
+ }
  const ripple=ring(world,fire,.045,1,.015)
  // Staggered waves of roots, alternating frost shards and inward flying embers.
  const hazards=Array.from({length:16},(_,i)=>{
@@ -6517,7 +6709,7 @@ function makeRaidArena(kind,loadout,dark){
   draw(renderer,t){
    const r=net.raid,active=r&&r.end>gameTime(),left=active?r.pulse-gameTime():99999
    const block=active&&r.guard===r.pulse
-   const wind=active&&!r.dead?Math.max(0,Math.min(1,1-left/R.bosses[kind].guard)):0
+   const wind=active&&!r.dead?Math.max(0,Math.min(1,1-left/R.bosses[raidKind].guard)):0
    if(active&&r.dead&&!dead)dead=t
    if(!active||!r.dead)dead=0
    const age=dead?Math.max(0,(t-dead)/1000):99
@@ -6616,6 +6808,7 @@ function makeRaidArena(kind,loadout,dark){
    })
    barrier.visible=parried&&blast>0&&!reduce;barrier.material.opacity=blast*.53
    barrier.rotation.z=blast*.27
+   if(deathRing)deathRing.rotation.z=t*.00021+wind*.28
    head.rotation.x=.11*wind-.12*thrust-.1*recoil
    head.rotation.z=.068*Math.sin(t*.002)+.095*sign*recoil
    if(kind===0)boss.position.y+=.32*charge-.54*thrust
@@ -6710,7 +6903,7 @@ function friendRoom(){
  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>n.toString(16).padStart(2,'0')).join('')
  const invite=new URLSearchParams(location.search).get('room')?.trim().toLowerCase()
  const active=()=>mine>=0
- const profile=()=>({place:raidPosition(),facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
+ const profile=()=>({place:raidPosition(),facing:farm.facing?.(),action:workPose(),working:!!job&&!job.finishing,name:s.name,level:s.level.slice(),job:job?.k??desired,pos:farm.position?.()||[0,0,0],session:roomSession,stats:{...R.labProfile(s),rebirth:s.rebirth,dark:!!s.dark,route:s.route,speed:s.speed,luck:s.luck,until:s.until}})
  const bounded=(v,min,max,fallback=0)=>Number.isFinite(v)&&v>=min&&v<=max?v:fallback
  const whole=(v,min,max,fallback=0)=>Number.isSafeInteger(v)&&v>=min&&v<=max?v:fallback
  function stats(p){
@@ -6728,7 +6921,7 @@ function friendRoom(){
   f.pollen=whole(q.pollen,0,Number.MAX_SAFE_INTEGER);f.samples=ints(q.samples,R.strains.length,Number.MAX_SAFE_INTEGER)
   const e=q.eventOverride
   if(e&&Number.isInteger(e.kind)&&R.festivals[e.kind]&&Number.isSafeInteger(e.end)&&e.end>Date.now()-60000&&e.end<Date.now()+3660000)f.eventOverride={kind:e.kind,end:e.end,key:'special'+e.kind+'-'+e.end}
-  return {...R.labProfile(f),dark:q.dark===true,level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
+  return {...R.labProfile(f),rebirth:whole(q.rebirth,0,240),dark:q.dark===true,level:f.level,route:whole(q.route,0,10),speed:bounded(q.speed,.25,10,1),luck:bounded(q.luck,1,1000,1),until:whole(q.until,0,Number.MAX_SAFE_INTEGER)}
  }
  function clean(p,id){
   try{
@@ -6835,7 +7028,7 @@ function friendRoom(){
    s.assist=Date.now()+60000;put('save',JSON.stringify(s));paint();toast('친구가 일손을 보탰어! 60초 동안 농사 도움 ×1.5')
   }else if(m.t==='battle'){
    const r=m.r
-   if(!r||![0,1,2].includes(r.kind)||![r.hp,r.max,r.n,r.left,r.next,r.stunned].every(Number.isFinite)||r.max<1||r.n<1||r.n>R.teamSize)return
+   if(!r||![0,1,2,3,4,5].includes(r.kind)||![r.hp,r.max,r.n,r.left,r.next,r.stunned].every(Number.isFinite)||r.max<1||r.n<1||r.n>R.teamSize)return
    const now=Date.now(),pulse=now+r.next
    raid=net.raid={kind:r.kind,joined:!!r.prize||!r.dead,mark:r.mark?R.arenaPoint(r.mark):null,outcome:r.outcome,phase:r.phase||0,hp:r.hp,max:r.max,n:r.n,end:now+r.left,pulse,stun:now+r.stunned,guard:r.blocked?pulse:null,dead:!!r.dead}
    if(r.prize&&awaitingPrize){
@@ -6879,12 +7072,13 @@ function friendRoom(){
   }else if(m.t==='fight'){
    if(!Array.isArray(m.items)||m.items.length!==2||!m.items.every(v=>Number.isInteger(v)&&v>=0&&v<R.powers.length)||
       !Array.isArray(m.levels)||m.levels.length!==2||!m.levels.every(v=>Number.isInteger(v)&&v>=0&&v<=15))return
-   if(!session||session.end<=now){session=R.raidStart(s,now);players.clear()}
+   if(!session||session.end<=now){const rebirth=id===0?s.rebirth:guests.get(id)?.p?.stats.rebirth
+    session=R.raidStart({rebirth,wins:s.wins,frontier:{boss:[3,4,5].includes(m.target)?m.target-3:-1}},now);players.clear()}
    if(session.dead)return
    const u=players.get(id)||{}
    if(now<(u.last||0)+45)return
    u.last=now;u.place=R.arenaPoint(m.place)
-   u.s={equip:[0,0,0,...m.items],dark:!!m.dark,forged:{['3-'+m.items[0]]:m.levels[0],['4-'+m.items[1]]:m.levels[1]}}
+   u.s={raidBoost:[0,1].map(i=>Number.isFinite(m.boost?.[i])?Math.min(10.45,Math.max(1,m.boost[i])):1),equip:[0,0,0,...m.items],dark:!!m.dark,forged:{['3-'+m.items[0]]:m.levels[0],['4-'+m.items[1]]:m.levels[1]}}
    players.set(id,u)
    resolveRaid(u,!!m.block,now)
   }
@@ -7096,7 +7290,7 @@ function friendRoom(){
  function fight(block){
   if(raid?.dead&&raid.end>Date.now())return
   awaitingPrize=true
-  tell({t:'fight',block,place:raidPosition(),items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
+  tell({t:'fight',boost:[3,4].map(k=>R.gemBoost(s,k)),target:R.selectedRaid(s),block,place:raidPosition(),items:s.equip.slice(3,5),levels:[3,4].map(k=>R.levelOf(s,k)),dark:s.dark})
  }
  window.addEventListener('pagehide',()=>{if(peer)finish()})
  return {active,motion,workMotion,connecting:()=>!!peer&&!active(),screen,action,fight,sharedUpgrade,adminRemote,adminUsers,cleanAdminStats:stats,invite:valid(invite),get session(){return roomSession},get people(){return people},get mine(){return mine},get raid(){return raid}}
@@ -7140,6 +7334,7 @@ function switchProgress(friend){
   const next=loadSlot('friendSave')
   s=next||R.fresh(personalProgress.name)
   s.name=personalProgress.name
+  s.rebirth=personalProgress.rebirth
  }else{
   s=personalProgress||R.fresh(s.name);personalProgress=null
  }
@@ -7721,7 +7916,7 @@ function openPanel(id,title,html){
  $('#close').hidden=id==='blocked'||(id==='name'&&!s.name)
  $('#panel').dataset.screen=id;$('#panel').classList.toggle('adminPanel',id==='admin');$('#main').oninput=null
  menu=id;$('#cover').hidden=false;$('#mtitle').textContent=title
- const emblem=({up:'up',empire:'cup',rebirth:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
+ const emblem=({up:'up',frontier:'cup',empire:'cup',rebirth:'cup',draw:'chest',reveal:'chest',bag:'bag',code:'gift',boss:'boss',goal:'mu',regions:'mu',lab:'mu',forge:'up',book:'book',events:'gift',name:'mu',settings:'settings',rank:'cup',party:'pals'})[id]
  if(emblem){const badge=document.createElement('i');badge.innerHTML=icon(emblem);$('#mtitle').prepend(badge)}
  $('#main').innerHTML=html+'<div id="msg" role="status"></div>'
  if(id!=='admin')Locale.translate($('#panel'))
@@ -7810,10 +8005,10 @@ function refreshFestival(){
  if($('#festivalTime'))$('#festivalTime').textContent=tr((v?v.name+' 종료까지':R.festivals[e.next].name+' 시작까지')+' '+clock)
 }
 function updateWorld(){
- const e=currentEvent(),stamp=[e.key,e.kind,s.lastFest,s.lastSpecial,s.region,s.hybrid,s.luck,s.adminLuck].join('/')
+ const e=currentEvent(),stamp=[e.key,e.kind,s.lastFest,s.lastSpecial,s.region,s.hybrid,s.frontier?.planet,s.luck,s.adminLuck].join('/')
  if(stamp!==worldStamp){
   worldStamp=stamp
-  farm.region?.(s.region,R.hybrids[s.hybrid]||R.regions[s.region],e.kind,!R.collected(s,e))
+  farm.region?.(s.region,R.planets[s.frontier?.planet]||R.hybrids[s.hybrid]||R.regions[s.region],e.kind,!R.collected(s,e))
   if(!featureBusy&&(menu==='events'||menu==='forge'))featurePage(menu)
  }
  refreshFestival()
@@ -7844,7 +8039,74 @@ function empireScreen(){
  if(!R.empireOpen(s)){toast('세계 최고 부자 달성 후 열려.');return}
  const E=s.empire,goal=R.empireGoal(s),pct=Math.min(100,E.earned/goal*100)
  const improve=(key,label,desc)=>row(label+' · Lv.'+E[key],desc,E[key]>=240?'최대':btn(num(R.empireCost(s,key))+'원','empireBuy:'+key,'gold'))
- openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
+ openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div>'+btn('개척 본부','frontier','full blue')+'<h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
+}
+const sectors=['행성 매입','깍두기 왕국','기업 인수','차원 탐험','보석 각인','장비 초월','월드 보스','신의 경지']
+let sector=-1,focusLot=0,frontBusy=false
+function frontierScreen(){
+ const f=s.frontier,price=v=>num(v)+'원',a=focusLot,j=sector
+ const button=(label,kind,i,b=0,cl='gold')=>btn(label,'front:'+kind+':'+i+':'+b,cl)
+ const back=button('‹ 전체','tab',-1,0,'blue')
+ const header=`<div class="orbitHead">${j<0?'✦':back}<div>환생 ${s.rebirth}회<br><strong>${price(s.coins)}</strong></div></div>`
+ let h=''
+ if(s.rebirth<12)h='<h3>환생 12회부터 개척을 시작해!</h3>'
+ else if(j<0){
+  const info=[f.planets?'재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'새 품종 재배',`주민 ${R.city(f).pop}명`,'판매망 확장','광맥에서 보석 채굴','장비별 최대 10단계','+15 장비 전용','1~8인 토벌',s.rebirth<20?'환생 20회 필요':'영구 특성 개방']
+  h='<div class="orbitList">'+sectors.map((v,i)=>button(`<i>${['🪐','🏰','🏙️','🌀','💎','⚒️','☠️','🌟'][i]}</i><strong>${v}</strong><small>${info[i]}</small>`,'tab',i,0,'orbitCard c'+i)).join('')+'</div><p>개척 기록은 환생해도 유지돼.'+(friendSaveActive?' 친구 방에서는 개인 환생 횟수를 적용하고, 개척 기록은 따로 저장해.':'')+'</p>'
+ }else if([0,2,3,6].includes(j)){
+  const key=({0:'planets',2:'firms',3:'gates',6:'boss'})[j],list=j===6?R.bosses.slice(3):R[key],item=list[a],owned=f[key]>>a&1
+  const symbol=(v,i)=>j===0?`<i class="planet" style="--p:#${v.root.toString(16).padStart(6,'0')}"></i>`:j===2?['🌾','🚚','🛰️','🏙️'][i]:j===3?['🌋','🌊','🌌'][i]:['⚔','◉','☀'][i]
+  h='<div class="orbitPick">'+list.map((v,i)=>button(`<span>${symbol(v,i)}</span>${v.name||v[0]}<small>${j===6?'HP '+num(v.hp):f[key]>>i&1?'보유 중':price(v.cost||v[j===2?1:2])}</small>`,'pick',i,0,i===a?'chosen':'')).join('')+'</div>'
+  let desc='',actions=''
+  if(j===0){
+   desc=`${item.crop} · 수확 가치 ×${item.value}<p>현재 지역과 품종 효과에 추가로 적용돼. 한 번에 한 행성만 재배할 수 있어.</p>`
+   if(owned)actions=button(f.planet===a?'재배 중 · 기본으로 복귀':'재배하기','plant',a)
+  }
+  if(j===2)desc=['원재료 공급','전국 마트 납품','위성 기지 납품','은하 간 수출'][a]+` · 판매가 +${item[2]}%<p>보유한 회사의 판매가 보너스는 모두 더해져.</p>`
+  if(j===3){
+   const d=f.depth[a]
+   desc=`${item[1]} ${f.gems[a]}개 · ${d+1}층<p>탐험 비용 ${price(item[2]/10*(1+d))} · 보석 ${1+Math.floor(d/3)}개 이상<br>빛나는 길을 찾으면 광맥 보너스 +2개!</p>`
+   if(owned)actions=[0,1].map(i=>button((i===(d+a)%2?'✦ ':'')+['왼쪽 길','오른쪽 길'][i],'explore',a,i,'blue')).join('')+button('각인으로','tab',4)
+  }
+  if(j===6){
+   desc=`${item.move} · ${item.hint}<p>토벌 보상 · ${item.name} 검과 방패 (기본 ×${R.powers[27+a]})</p><small>진행 중인 전투가 있으면 그 전투에 합류해.</small>`
+   actions=button('토벌 입장','boss',a)+button('일반 보스로','boss',3,0,'blue')
+  }else if(!owned)actions=button((j===2?'인수':j===3?'차원문 구입':'구입')+' · '+price(item.cost||item[j===2?1:2]),key,a)
+  else if(j===2)actions='✓ 인수 완료'
+  h+=`<div class="orbitDetail"><h3>${item.name||item[0]}</h3>${desc}<div>${actions}</div></div>`
+ }else if(j===1){
+  const c=R.city(f),old=f.tiles[a],tier=Math.floor(old/10),glyph=['','╋','🏠','🏪','⚒️','🏰']
+  h=`<b>${c.pop>=1000?'왕국':c.pop>=300?'도시':'마을'} · 주민 ${c.pop}명 · 판매 +${Math.round(c.profit*100)}% · 작업 +${Math.round(c.work*100)}%</b>
+  <div class="cityMap">${f.tiles.map((v,i)=>button((glyph[v%10]||'·')+(v%10>=2&&v%10<5?'<small>'+(Math.floor(v/10)+1)+'</small>':''),'pick',i,0,(a===i?'chosen ':'')+(v===1?'lane ':'')+(v&&!c.seen.has(i)?'unlinked':''))).join('')}</div>
+  <b>${R.blocks[old%10]} ${old&& !c.seen.has(a)?'· 도로 연결 필요':''}</b><div class="lotBtns">`
+  for(const b of [1,2,3,4,0]){
+   const cost=R.zoning(f,a,b)
+   if(cost!==null)h+=button(b?R.blocks[b]+(old?' 증축 '+(tier+2):'')+' · '+price(cost):'철거 (환불 없음)','build',a,b,b?'gold':'')
+  }
+  h+='</div><p>칸을 선택해 건설해. 왕성이나 연결된 도로에 상하좌우로 붙여야 해. 주택 한 단계당 시장·공방 두 단계까지 일할 수 있어.</p>'
+ }else if(j===4||j===5){
+  h=j===4?'<p>'+R.gates.map((g,i)=>g[1]+' '+f.gems[i]).join(' · ')+'</p>'+button('차원 탐험','tab',3,0,'blue'):'<p>최대 강화한 장비의 위력이 초월마다 기본 대비 75%씩 증가해. 농기구는 수확 가치 +30%, 칼과 장갑은 작업량 +50%도 얻어.</p>'+btn('강화하기','forge','blue')
+  h+=s.equip.map((id,i)=>{
+   const [t,g]=f.items[i+'-'+id]||[0,0],v=j===4?g:t,max=j===4?10:5,level=R.levelOf(s,i)
+   return row(R.series[id]+' '+R.tools[i]+' +'+level,`${sectors[j]} ${v}/${max} · 위력 ×${R.power(s,i)}`,id===22?'제외':v>=max?'최대':j===4?button(R.gates[(i+g)%3][1]+' '+2**g+'개 · +12%','gem',i,id):level<15?'+15 필요':button(price(R.beyondCost([t])),'beyond',i,id))
+  }).join('')
+ }else{
+  h=s.rebirth<20?'<h3>환생 20회부터 개방돼.</h3>':'<p>위에서 아래로 한 단계씩 이어서 개방해.</p>'+['풍요 · 판매 +50%','숙련 · 작업 +20%','축복 · 행운 +30%'].map((v,i)=>row(v,`Lv. ${f.skills[i]} / 10`,f.skills[i]>=10?'최대':i&&f.skills[i]>=f.skills[i-1]?'윗단계 필요':button(price(R.divineCost(f,i)),'skill',i))).join('')
+ }
+ openPanel('frontier',sectors[j]||'개척 본부','<section class="frontUI">'+header+h+'</section>')
+}
+async function frontierAction([,kind,n,x]){
+ if(frontBusy)return
+ const i=+n
+ if(kind==='tab'){sector=i;focusLot=i===1?7:0;frontierScreen();return}
+ if(kind==='pick'){focusLot=i;frontierScreen();return}
+ frontBusy=true
+ try{
+  const result=await send({type:'frontier',kind,i,b:+x})
+  if(menu!=='frontier')return
+  if(kind==='boss')return show('boss')
+  frontierScreen();msg(result.msg)
+ }finally{frontBusy=false}
 }
 function show(id){
  if(coop?.connecting()&&id!=='party')return
@@ -7854,7 +8116,7 @@ function show(id){
  if(featureTabs.includes(id))return featurePage(id)
  switch(id){
  case 'quick':{
-  const grid=[...side.slice(3).map(v=>v[4]==='code'?[...v.slice(0,4),'rewardCode']:v),...(net.admin?[['settings','관리자','#ffb6ec','#be73ff','admin']]:[]),['book','탐험','#edc3ff','#a16aff','regions'],[sound?'sound':'mute',sound?'소리 켜짐':'소리 꺼짐','#aaf7ff','#62c6f9','audio'],['settings','설정','#f6f2ff','#c3b6e6','settings']]
+  const grid=[...side.slice(3).map(v=>v[4]==='code'?[...v.slice(0,4),'rewardCode']:v),...(net.admin?[['settings','관리자','#ffb6ec','#be73ff','admin']]:[]),['cup','개척 본부','#88edff','#846bff','frontier'],['book','탐험','#edc3ff','#a16aff','regions'],[sound?'sound':'mute',sound?'소리 켜짐':'소리 꺼짐','#aaf7ff','#62c6f9','audio'],['settings','설정','#f6f2ff','#c3b6e6','settings']]
   openPanel(id,'더보기','<div class="quickGrid">'+grid.map(([a,b,c,d,e])=>'<button data-do="'+e+'" style="--top:'+c+';--end:'+d+'">'+icon(a)+'<span>'+(e==='code'&&net.admin?'관리자':b)+'</span></button>').join('')+'</div>')
   break}
  case 'name':{
@@ -7870,6 +8132,7 @@ function show(id){
  }
 
  case 'rebirth':rebirthScreen();break
+ case 'frontier':sector=-1;frontierScreen();break
  case 'empire':empireScreen();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div>'+(coop?.active()?'<p>멀티플레이 · 무밭 확장과 동선 단축만 공유 (비용은 구매한 사람만 부담)</p>':'')+'<p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
@@ -7980,6 +8243,7 @@ function partyScreen(){
 }
 function partyList(){if(!$('#members'))return;$('#members').innerHTML=net.party.map(p=>row(partyBadge(p)+' '+esc(p.name),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job]+partyWeapons(p),p.id===net.id?'나':btn('돕기','helpUser:'+p.id,'gold'))).join('')}
 function bossFace(kind){
+ if(kind>=3)return "☠"
  if(!kind)return icon('boss')
  const frost=kind===1
  const body=frost?'<circle cx="50" cy="53" r="39" fill="#85dbeb"/><path d="M50 92Q1 90 5 37Q46 46 50 92M50 92Q99 90 95 37Q54 46 50 92" fill="#33bfc2"/><path d="M33 31L25 9L43 17L50 3L59 17L76 9L66 31Z" fill="#edffff"/>':'<path d="M37 23C79 2 96 45 75 71Q52 99 6 86Q40 78 31 58Q21 37 37 23Z" fill="#ff4727"/><path d="M29 30L44 16L38 4L56 6L57 17L77 23L62 32L50 26L41 33Z" fill="#7bd845"/>'
@@ -8038,7 +8302,7 @@ function startPilot(){
   if(t<cool||net.raid?.stun>gameTime()||net.raid?.dead&&net.raid.end>gameTime())return
   ;[dx,dy]=input()
   if(Math.hypot(dx,dy)<.22){
-   const fire=net.raid?.kind===2
+   const fire=net.raid?.kind%3===2
    dx=fire?0:1;dy=fire?(radius>7.85?1:-1):0
   }
   const n=Math.hypot(dx,dy);dx/=n;dy/=n
@@ -8080,6 +8344,7 @@ function startPilot(){
  on(boost,'click',e=>{if(e.detail===0)dash()})
  function point(){return [Math.sin(theta)*radius,Math.cos(theta)*radius]}
  function radar(mark,kind,warning,inside){
+  kind%=3
   const c=ctx,w=R.arena.width[kind],tau=Math.PI*2
   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,240,240)
   c.translate(120,120);c.scale(10,10)
@@ -8172,14 +8437,14 @@ function bossScreen(){
 function updateRaid(){
  if(menu!=='boss')return
  if(!raidView)pilot?.advance(performance.now())
- const r=net.raid,t=gameTime(),live=r&&r.end>t,kind=live?r.kind:s.wins%3,b=R.bosses[kind],id=23+kind
+ const r=net.raid,t=gameTime(),live=r&&r.end>t,kind=live?r.kind:R.selectedRaid(s),b=R.bosses[kind],id=R.raidDrop(kind)
  const key=[kind,s.equip[3],s.equip[4],s.dark].join('-'),el=$('#battle')
  if(raidKey!==key||!el.dataset.ready){
-  el.dataset.element=['root','ice','flame'][kind];raidView?.dispose();raidView=null;raidKey=key;raidFrame=null;el.dataset.ready='yes';$('#chain').textContent='';$('#impacts').replaceChildren()
+  el.dataset.element=['root','ice','flame'][kind%3];raidView?.dispose();raidView=null;raidKey=key;raidFrame=null;el.dataset.ready='yes';$('#chain').textContent='';$('#impacts').replaceChildren()
   try{if(!document.body.classList.contains('noGL'))raidView=makeRaidArena(kind,s.equip,s.dark)}catch(err){console.error(err)}
   if(!raidView)$('#bigBoss').innerHTML=bossFace(kind)
   $('#mtitle').innerHTML='<i>'+icon('boss')+'</i>'+b.name+' 토벌전'
-  $('#pattern').textContent=Locale.intl?tr(b.hint):['붉은 원 밖으로 피하세요','얼음 길에서 옆으로 피하세요','불의 고리를 앞뒤로 피하세요'][kind]
+  $('#pattern').textContent=Locale.intl||kind>=3?tr(b.hint):['붉은 원 밖으로 피하세요','얼음 길에서 옆으로 피하세요','불의 고리를 앞뒤로 피하세요'][kind]
   Locale.translate($('#mtitle'))
   $('#loot').innerHTML='<div class="bossLoot">'+gearPic(3,id,'mini')+'<span>승리 보상 · 무료권 3장<br>'+R.series[id]+' 검과 방패 ×'+numP(id)+'<br><small>장비는 첫 승리 때 지급</small></span>'+gearPic(4,id,'mini')+'</div>'
   Locale.translate($('#loot'))
@@ -8230,7 +8495,7 @@ function updateRaid(){
  $('#raid b').style.width=$('#raid i').style.width=100*hp/max+'%'
  el.classList.toggle('critical',live&&!r.dead&&hp<=max*.35)
  $('#bossHp').textContent=live?r.n+'명 · '+hp+' / '+max+' · '+Math.ceil((r.end-t)/1000)+'초':'60초 협동전 · 참가할수록 강해져!'
- $('#cue').textContent=!live?'공격으로 도전 시작':r.dead?'격파! 가방에서 장비 확인':state==='safe'?(Locale.intl?'✓':'안전 지대 · 위치 유지'):blocked?'방어 준비 완료':state==='danger'?(Locale.intl?tr(b.move)+' · '+(kind===2?'↕':'↔')+' / F':b.move+(kind===2?' · 앞뒤로 회피!':' · 옆으로 회피!')):state==='stun'?'잠시 기절!':b.move+'까지 '+(remain/1000).toFixed(1)+'초'
+ $('#cue').textContent=!live?'공격으로 도전 시작':r.dead?'격파! 가방에서 장비 확인':state==='safe'?(Locale.intl?'✓':'안전 지대 · 위치 유지'):blocked?'방어 준비 완료':state==='danger'?(Locale.intl?tr(b.move)+' · '+(kind%3===2?'↕':'↔')+' / F':b.move+(kind%3===2?' · 앞뒤로 회피!':' · 옆으로 회피!')):state==='stun'?'잠시 기절!':b.move+'까지 '+(remain/1000).toFixed(1)+'초'
  $('.charge i').style.width=(live&&!r.dead?Math.max(0,1-remain/b.times[r.phase||0])*100:0)+'%'
  Locale.translate($('#bossHp'));Locale.translate($('#cue'))
  if(live&&!r.dead&&remain===0&&!busy&&!raidUpdating&&!coop?.active()&&(!online||r.joined)){
@@ -8749,6 +9014,7 @@ async function action(id){
   if(!confirm('판매금 전부와 기본 농장 업그레이드, 동선, 재료가 초기화돼. 정말 환생할까?'))break
   const r=await send({type:'rebirth',confirm:'환생'});desired=R.next(s);occupied=-1;again=entered=false;offlineRaid=null;net.raid=null;soloUndo=null;net.canUndo=false;farm.warp?.(5);paint();if(menu==='rebirth'){rebirthScreen();msg(r.msg)}break
  }
+ case 'front':return frontierAction(id.split(':'))
  case 'empireBuy':{const r=await send({type:'empire',kind:value});if(menu==='empire'){empireScreen();msg(r.msg)}break}
  case 'up':case 'route':{let r=await send({type:op,k});if(menu==='up'){show('up');msg(r.msg)}break}
  case 'cancelReset':rewardScreen();break
