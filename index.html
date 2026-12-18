@@ -2301,7 +2301,9 @@ function frontierInit(s){
  const f=s.frontier
  settle(f);knownFrontiers.add(f)
 }
-const selectedRaid=s=>s.rebirth>=12&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
+const frontierUnlocks=[5,6,7,8,9,10,12,15]
+const frontierOpen=(s,i)=>s.rebirth>=frontierUnlocks[i]
+const selectedRaid=s=>frontierOpen(s,6)&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
 const raidDrop=i=>i<3?23+i:24+i
 const gearKey=(k,id)=>id===20?'0-20':k+'-'+id
 const gemKind=(k,id,level)=>((id===20?0:k)+level)%3
@@ -2324,11 +2326,13 @@ const gemBoost=(s,k,id=s.equip[k])=>{
  return a?(1+a[0]*.75)*(1+a[1]*.12):1
 }
 const ascended=(s,k)=>gearSteps(s,k)[0]
-const divinity=(s,i)=>s.rebirth>=20?s.frontier?.skills?.[i]||0:0
+const divinity=(s,i)=>frontierOpen(s,7)?s.frontier?.skills?.[i]||0:0
 const divineCost=(f,i)=>2e27*20**f.skills[i]
 const beyondCost=a=>1e23*1000**(a?.[0]||0)
 function expand(s,o,check,pay){
- check(s.rebirth>=12,'환생 12회부터 열려.')
+ const sector=({planets:0,plant:0,land:1,road:1,build:1,firms:2,gates:3,explore:3,gem:4,beyond:5,boss:6,skill:7})[o.kind]
+ check(Number.isInteger(sector),'잘못된 선택이야.')
+ check(frontierOpen(s,sector),'환생 '+frontierUnlocks[sector]+'회부터 열려.')
  const f=s.frontier,i=o.i,b=o.b
  check(Number.isInteger(i)&&i>=0)
  switch(o.kind){
@@ -2378,7 +2382,7 @@ function expand(s,o,check,pay){
   f.items[key]=a;return series[b]+' · 능력 ×'+gemBoost(s,i).toFixed(2)
  }
  case 'boss':check(i<=3);f.boss=i===3?-1:i;return '토벌 대상 선택 완료'
- case 'skill':check(s.rebirth>=20&&i<3&&f.skills[i]<10&&(!i||f.skills[i]<f.skills[i-1]),'환생 20회와 이전 특성의 다음 단계가 필요해.')
+ case 'skill':check(i<3&&f.skills[i]<10&&(!i||f.skills[i]<f.skills[i-1]),'이전 특성의 다음 단계가 필요해.')
   pay(divineCost(f,i));f.skills[i]++;settle(f);return '영구 특성 개방!'
  default:throw Error('잘못된 선택이야.')
  }
@@ -2454,7 +2458,7 @@ function manageFrontier(s,{mode,slot:i,item,value:v}){
  }else if(mode==='tile'&&i<f.tiles.length&&i!==center(f)&&int(item,9)&&item!==5&&v<=5){
   f.tiles[i]=!item||!v?0:item===1?1:item+10*(v-1)
  }else if(mode==='skill'&&i<3&&v<=10){
-  if(s.rebirth<20&&v)throw Error('신의 경지는 환생 20회부터 설정할 수 있어.')
+  if(!frontierOpen(s,7)&&v)throw Error('신의 경지는 환생 15회부터 설정할 수 있어.')
   f.skills[i]=v
   for(let j=0;j<3;j++)f.skills[j]=j<i?Math.max(f.skills[j],v):Math.min(f.skills[j],v)
  }else if(mode==='boss'&&v<=3)f.boss=v-1
@@ -2848,7 +2852,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {raidRewards,raidRewardText,ownPi,gearSteps,gemKind,validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {frontierUnlocks,frontierOpen,raidRewards,raidRewardText,ownPi,gearSteps,gemKind,validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -8719,7 +8723,7 @@ function refreshDrawTickets(){
 }
 function rebirthScreen(){
  const n=s.rebirth,price=R.rebirthCost(s),available=n<240&&s.coins>=price&&!friendSaveActive
- openPanel('rebirth','농부 환생','<div class="empireHero"><h2>환생 '+n+'회</h2><p>영구 판매금 ×'+num(R.rebirthProfit(s))+(n<240?' → ×'+num(R.rebirthProfit(s)*2):'')+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>다음 환생 조건</h3><p>'+(n>=240?'최종 환생 달성':num(price)+'원 이상 보유')+'</p><div class="empireBar"><i style="width:'+Math.min(100,s.coins/price*100)+'%"></i></div><h3>유지되는 것</h3><p>닉네임, 장비, 강화, 뽑기권, 누적 판매량, 엔딩, 도감, 해금한 맵 및 품종, 연구와 제국 투자 기록</p><h3>초기화되는 것</h3><p>보유 판매금 전부, 기본 업그레이드 5종, 동선, 현재 재료와 깍두기 재고</p><h3>환생 보상</h3><p>영구 판매금 배율 2배 · 일반 뽑기권 100장 · 울트라/하이퍼 각각 1장</p>'+(friendSaveActive?'<p>친구 방 기록을 보호하기 위해 개인 농장에서만 환생할 수 있어.</p>':'')+(available?btn('환생하기','rebirthConfirm','full gold'):'<button class="full" disabled>'+(friendSaveActive?'개인 농장에서 환생 가능':n>=240?'최고 단계 달성':'판매금 부족')+'</button>')+btn('돌아가기','up','full'))
+ openPanel('rebirth','농부 환생','<div class="empireHero"><h2>환생 '+n+'회</h2><p>영구 판매금 ×'+num(R.rebirthProfit(s))+(n<240?' → ×'+num(R.rebirthProfit(s)*2):'')+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div><h3>다음 환생 조건</h3><p>'+(n>=240?'최종 환생 달성':num(price)+'원 이상 보유')+'</p><div class="empireBar"><i style="width:'+Math.min(100,s.coins/price*100)+'%"></i></div><h3>유지되는 것</h3><p>닉네임, 장비, 강화, 뽑기권, 누적 판매량, 엔딩, 도감, 해금한 맵 및 품종, 연구와 제국 투자 기록</p><h3>초기화되는 것</h3><p>보유 판매금 전부, 기본 업그레이드 5종, 동선, 현재 재료와 깍두기 재고</p><h3>환생 보상</h3><p>영구 판매금 배율 2배 · 일반 뽑기권 100장 · 울트라/하이퍼 각각 1장</p><h3>환생 해금 목록</h3>'+sectors.map((name,i)=>row('환생 '+R.frontierUnlocks[i]+'회 · '+name,R.frontierOpen(s,i)?'해금 완료':(R.frontierUnlocks[i]-n)+'회 남음')).join('')+'<p>매 환생마다 판매금 배율 2배와 환생 보상도 계속 누적돼.</p>'+(friendSaveActive?'<p>친구 방 기록을 보호하기 위해 개인 농장에서만 환생할 수 있어.</p>':'')+(available?btn('환생하기','rebirthConfirm','full gold'):'<button class="full" disabled>'+(friendSaveActive?'개인 농장에서 환생 가능':n>=240?'최고 단계 달성':'판매금 부족')+'</button>')+btn('돌아가기','up','full'))
 }
 function empireScreen(){
  if(!R.empireOpen(s)){toast('세계 최고 부자 달성 후 열려.');return}
@@ -8735,10 +8739,11 @@ function frontierScreen(){
  const back=button('‹ 전체','tab',-1,0,'blue')
  const header=`<div class="orbitHead">${j<0?'✦':back}<div>환생 ${s.rebirth}회<br><strong>${price(s.coins)}</strong></div></div>`
  let h=''
- if(s.rebirth<12)h='<h3>환생 12회부터 개척을 시작해!</h3>'
- else if(j<0){
-  const info=[f.planets?'재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'새 품종 재배',`주민 ${R.city(f).pop}명`,'판매망 확장','광맥에서 보석 채굴','장비별 최대 10단계','+15 장비 전용','1~8인 토벌',s.rebirth<20?'환생 20회 필요':'영구 특성 개방']
-  h='<div class="orbitList">'+sectors.map((v,i)=>button(`<i>${['🪐',icon('field'),'🏙️','🌀','💎','⚒️','☠️','🌟'][i]}</i><strong>${v}</strong><small>${info[i]}</small>`,'tab',i,0,'orbitCard c'+i)).join('')+'</div><p>개척 기록은 환생해도 유지돼.'+(friendSaveActive?' 친구 방에서는 개인 환생 횟수를 적용하고, 개척 기록은 따로 저장해.':'')+'</p>'
+ if(j<0){
+  const info=[f.planets?'재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'새 품종 재배',`주민 ${R.city(f).pop}명`,'판매망 확장','광맥에서 보석 채굴','장비별 최대 10단계','+15 장비 전용','1~8인 토벌','영구 특성 개방']
+  h='<div class="orbitList">'+sectors.map((v,i)=>button(`<i>${['🪐',icon('field'),'🏙️','🌀','💎','⚒️','☠️','🌟'][i]}</i><strong>${v}</strong><small>${R.frontierOpen(s,i)?'환생 '+R.frontierUnlocks[i]+'회 · '+info[i]:'🔒 환생 '+R.frontierUnlocks[i]+'회 필요'}</small>`,'tab',i,0,'orbitCard c'+i)).join('')+'</div><p>개척 기록은 환생해도 유지돼.'+(friendSaveActive?' 친구 방에서는 개인 환생 횟수를 적용하고, 개척 기록은 따로 저장해.':'')+'</p>'
+ }else if(!R.frontierOpen(s,j)){
+  h='<h3>환생 '+R.frontierUnlocks[j]+'회부터 해금</h3><p>앞으로 '+(R.frontierUnlocks[j]-s.rebirth)+'회 더 환생해야 해.</p>'
  }else if([0,2,3,6].includes(j)){
   const key=({0:'planets',2:'firms',3:'gates',6:'boss'})[j],list=j===6?R.bosses.slice(3):R[key],item=list[a],owned=f[key]>>a&1
   const symbol=(v,i)=>j===0?`<i class="planet" style="--p:#${v.root.toString(16).padStart(6,'0')}"></i>`:j===2?['🌾','🚚','🛰️','🏙️'][i]:j===3?['🌋','🌊','🌌'][i]:['⚔','◉','☀'][i]
@@ -8771,7 +8776,7 @@ function frontierScreen(){
    return row(name+' +'+level,`${sectors[j]} ${v}/${max} · 위력 ×${R.power(s,i)}`,id===22?'제외':v>=max?'최대':j===4?button(R.gates[R.gemKind(i,id,g)][1]+' '+2**g+'개 · +12%','gem',i,id):level<15?'+15 필요':button(price(R.beyondCost([t])),'beyond',i,id))
   }).join('')+(s.bag.some(b=>b.includes(20))?'<p>π 깍두기는 강화·각인·초월 단계가 모든 장비 칸에 적용돼.</p>':'')
  }else{
-  h=s.rebirth<20?'<h3>환생 20회부터 개방돼.</h3>':'<p>위에서 아래로 한 단계씩 이어서 개방해.</p>'+['풍요 · 판매 +50%','숙련 · 작업 +20%','축복 · 행운 +30%'].map((v,i)=>row(v,`Lv. ${f.skills[i]} / 10`,f.skills[i]>=10?'최대':i&&f.skills[i]>=f.skills[i-1]?'윗단계 필요':button(price(R.divineCost(f,i)),'skill',i))).join('')
+  h='<p>위에서 아래로 한 단계씩 이어서 개방해.</p>'+['풍요 · 판매 +50%','숙련 · 작업 +20%','축복 · 행운 +30%'].map((v,i)=>row(v,`Lv. ${f.skills[i]} / 10`,f.skills[i]>=10?'최대':i&&f.skills[i]>=f.skills[i-1]?'윗단계 필요':button(price(R.divineCost(f,i)),'skill',i))).join('')
  }
  openPanel('frontier',sectors[j]||'개척 본부','<section class="frontUI">'+header+h+'</section>')
 }
@@ -9243,7 +9248,7 @@ function adminFront(players){
  const toggle=(label,mode,i)=>note(label+' · '+players.filter(u=>u.frontier[mode]>>i&1).length+'/'+players.length+'명 보유')+
   line(set('지급',mode,i,1),set('회수',mode,i,0,0,'red'))
  if(!tab){
-  h+=note('환생 보상과 초기화 없이 횟수만 변경해요. 12회부터 개척, 20회부터 신의 경지가 열려요. 친구 방에서는 해당 방 기록에만 적용돼요.')
+  h+=note('환생 보상과 초기화 없이 횟수만 변경해요. 5회부터 개척이 순차적으로 열리고, 15회에 신의 경지가 열려요. 친구 방에서는 해당 방 기록에만 적용돼요.')
   h+=input('환생 횟수','rebirth',0,240,(_,u)=>u.rebirth)
  }else if(tab===1){
   h+=note('입력한 개수로 변경해요. 탐험 층수를 올리면 해당 차원문도 열려요.')
@@ -9279,7 +9284,7 @@ function adminFront(players){
   h+=note('다음 전투의 보스를 선택하거나 전용 검과 방패를 지급해요. 진행 중인 전투는 유지돼요.')+set('일반 보스로 복귀','boss',0,0)
   R.bosses.slice(3).forEach((v,i)=>h+=note(v.name+' · 선택 '+players.filter(u=>u.frontier.boss===i).length+'명')+line(set('토벌 선택','boss',0,i+1),set('검·방패 지급','loot',i,1,0,'gold')))
  }else{
-  h+=note('환생 20회부터 활성화돼요. 선행 특성이 부족하면 함께 올리고, 선행 특성을 낮추면 후속 특성도 내려가요.')
+  h+=note('환생 15회부터 활성화돼요. 선행 특성이 부족하면 함께 올리고, 선행 특성을 낮추면 후속 특성도 내려가요.')
   ;['풍요','숙련','축복'].forEach((v,i)=>h+=input(v,'skill',i,10,a=>a.skills[i]))
  }
  return h
