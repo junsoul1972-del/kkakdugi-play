@@ -2304,9 +2304,9 @@ function frontierInit(s){
  const f=s.frontier
  settle(f);knownFrontiers.add(f)
 }
-const frontierUnlocks=[5,6,7,8,9,10,12,15]
+const frontierUnlocks=[5,6,7,8,9,10,15]
 const frontierOpen=(s,i)=>s.rebirth>=frontierUnlocks[i]
-const selectedRaid=(s,count=1)=>worldReady(count)&&frontierOpen(s,6)&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
+const selectedRaid=(s,count=1)=>worldReady(count)&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
 const raidDrop=i=>i<3?23+i:24+i
 const gearKey=(k,id)=>id===20?'0-20':k+'-'+id
 const gemKind=(k,id,level)=>((id===20?0:k)+level)%3
@@ -2329,11 +2329,11 @@ const gemBoost=(s,k,id=s.equip[k])=>{
  return a?(1+a[0]*.75)*(1+a[1]*.12):1
 }
 const ascended=(s,k)=>gearSteps(s,k)[0]
-const divinity=(s,i)=>frontierOpen(s,7)?s.frontier?.skills?.[i]||0:0
+const divinity=(s,i)=>frontierOpen(s,6)?s.frontier?.skills?.[i]||0:0
 const divineCost=(f,i)=>2e27*20**f.skills[i]
 const beyondCost=a=>1e23*1000**(a?.[0]||0)
 function expand(s,o,check,pay){
- const sector=({planets:0,plant:0,land:1,road:1,build:1,firms:2,gates:3,explore:3,gem:4,beyond:5,boss:6,skill:7})[o.kind]
+ const sector=({planets:0,plant:0,land:1,road:1,build:1,firms:2,gates:3,explore:3,gem:4,beyond:5,skill:6})[o.kind]
  check(Number.isInteger(sector),'잘못된 선택이야.')
  check(frontierOpen(s,sector),'환생 '+frontierUnlocks[sector]+'회부터 열려.')
  const f=s.frontier,i=o.i,b=o.b
@@ -2384,7 +2384,6 @@ function expand(s,o,check,pay){
   }
   f.items[key]=a;return series[b]+' · 능력 ×'+gemBoost(s,i).toFixed(2)
  }
- case 'boss':check(i<=3);f.boss=i===3?-1:i;return '토벌 대상 선택 완료'
  case 'skill':check(i<3&&f.skills[i]<10&&(!i||f.skills[i]<f.skills[i-1]),'이전 특성의 다음 단계가 필요해.')
   pay(divineCost(f,i));f.skills[i]++;settle(f);return '영구 특성 개방!'
  default:throw Error('잘못된 선택이야.')
@@ -2461,7 +2460,7 @@ function manageFrontier(s,{mode,slot:i,item,value:v}){
  }else if(mode==='tile'&&i<f.tiles.length&&i!==center(f)&&int(item,9)&&item!==5&&v<=5){
   f.tiles[i]=!item||!v?0:item===1?1:item+10*(v-1)
  }else if(mode==='skill'&&i<3&&v<=10){
-  if(!frontierOpen(s,7)&&v)throw Error('신의 경지는 환생 15회부터 설정할 수 있어.')
+  if(!frontierOpen(s,6)&&v)throw Error('신의 경지는 환생 15회부터 설정할 수 있어.')
   f.skills[i]=v
   for(let j=0;j<3;j++)f.skills[j]=j<i?Math.max(f.skills[j],v):Math.min(f.skills[j],v)
  }else if(mode==='boss'&&v<=3)f.boss=v-1
@@ -2703,6 +2702,7 @@ function run(s,o){
  check(s.name,'닉네임부터 정해 줘.')
  switch(o.type){
  case 'frontier':msg=expand(s,o,check,pay);break
+ case 'worldSelect':check(Number.isInteger(k)&&k>=0&&k<=3,'토벌 대상을 확인해 줘.');s.frontier.boss=k===3?-1:k;msg='토벌 대상 선택 완료';break
  case 'sync':break
  case 'forge':{
   check(Number.isInteger(k)&&k>=0&&k<5&&s.equip[k]===o.id&&s.bag[k].includes(o.id),'장착한 장비를 다시 확인해 줘.')
@@ -7649,7 +7649,7 @@ function friendRoom(){
  function refresh(){
   net.party=people;net.raid=raid
   if(soloAdmin)net.users=soloAdminUsers()
-  if(shownWorldCount!==people.length){shownWorldCount=people.length;if(menu==='frontier'&&sector===6&&!frontBusy)frontierScreen()}
+  if(shownWorldCount!==people.length){shownWorldCount=people.length;if(menu==='worldParty'&&!frontBusy)worldBossScreen()}
   farm.friends?.(people,mine)
   const stamp=people.map(p=>[p.id,p.name,p.level[0],p.job,p.stats?.equip?.[3],p.stats?.equip?.[4],p.stats?.dark].join('/')).join(',')
   if(lastList!==stamp){
@@ -7674,13 +7674,13 @@ function friendRoom(){
  function list(){
   if(!$('#members'))return
   $('#memberCount').textContent=people.length+'/'+R.teamSize
-  const worldButton=$('#worldPartyButton');if(worldButton){worldButton.hidden=!R.worldReady(people.length)||!R.frontierOpen(s,6);worldButton.textContent='월드 보스 선택 · 8인 준비 완료'}
+  const worldButton=$('#worldPartyButton');if(worldButton){worldButton.hidden=!R.worldReady(people.length);worldButton.textContent='월드 보스 선택 · 8인 준비 완료'}
   $('#members').innerHTML=people.map(p=>row('<span translate="no">'+partyBadge(p)+' '+esc(p.name)+'</span>'+(p.id===0?' · 방장':''),'무밭 Lv.'+(p.level[0]+1)+' · '+R.jobs[p.job]+partyWeapons(p),p.id===mine?'나':btn('돕기','peerHelp:'+p.id,'gold'))).join('')
   Locale.translate($('#members'))
  }
  function screen(){
   let html
-  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>무밭 확장과 동선 단축만 방 전체가 공유해요. 업그레이드 비용은 구매한 사람만 부담하고 판매금, 장비, 다른 업그레이드와 농작물은 각자 유지돼요. 친구 방 기록은 개인 농장과 별도로 저장돼요. 방장이 나가면 방이 닫혀. 월드 보스는 8명이 모두 접속해야 도전할 수 있어.</p>'+btn('보스 전투 참가','boss','full gold')+'<button id="worldPartyButton" data-do="worldParty" class="full gold" hidden>월드 보스 선택</button>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
+  if(active())html='<div class="roomCard"><small>방 코드　·　<span id="memberCount"></span></small><strong>'+code.toUpperCase()+'</strong>'+btn('초대 링크 복사','peerInvite','full ok')+'</div><div id="members"></div><p>무밭 확장과 동선 단축만 방 전체가 공유해요. 업그레이드 비용은 구매한 사람만 부담하고 판매금, 장비, 다른 업그레이드와 농작물은 각자 유지돼요. 친구 방 기록은 개인 농장과 별도로 저장돼요. 방장이 나가면 방이 닫혀. 월드 보스는 환생 조건 없이 8명이 모두 접속하면 도전할 수 있어.</p>'+btn('보스 전투 참가','boss','full gold')+'<button id="worldPartyButton" data-do="worldParty" class="full gold" hidden>월드 보스 선택</button>'+btn(leader?'방 닫기':'방 나가기','peerExit','full red')
   else if(peer)html='<p class="center">'+(leader?'방을 만드는 중…':'친구의 방에 연결하는 중…')+'</p>'+btn('취소','peerExit','full')
   else html='<div class="roomCard"><strong>함께 농사짓기</strong>최대 8명 · 일손 돕기 · 협동 보스'+btn('방 만들기','peerNew','full ok')+'</div><p>초대받았다면 친구의 방 코드를 확인해 줘.</p><input id="friendCode" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="방 코드 5자리" value="'+(valid(invite)?invite.toUpperCase():'')+'">'+btn('친구 방 참가','peerJoin','full blue')+'<p>개인 농장과 친구 방의 진행도는 분리 저장돼. 처음 친구 방에 들어가면 새 농장에서 시작하고, 다음 접속 때 친구 방 기록을 이어갈 수 있어. 직접 연결하면 상대에게 IP 주소가 보일 수 있으니 아는 친구끼리만 코드를 공유해 줘.</p>'
   openPanel('party','친구와 플레이',html)
@@ -7773,7 +7773,7 @@ function friendRoom(){
    if(session?.kind>=3&&!session.dead&&!R.worldReady(roomCount())){abortWorld();return}
    if(!session||session.end<=now){const rebirth=id===0?s.rebirth:guests.get(id)?.p?.stats.rebirth
     const count=roomCount(),wantsWorld=[3,4,5].includes(m.target)
-    if(wantsWorld&&(!R.worldReady(count)||rebirth<R.frontierUnlocks[6])){deliver(id,{t:'battleDenied'});return}
+    if(wantsWorld&&!R.worldReady(count)){deliver(id,{t:'battleDenied'});return}
     session=R.raidStart({rebirth,wins:s.wins,frontier:{boss:wantsWorld?m.target-3:-1}},now,count);players.clear()}
    if(session.dead)return
    const u=players.get(id)||{}
@@ -8749,7 +8749,7 @@ function empireScreen(){
  const improve=(key,label,desc)=>row(label+' · Lv.'+E[key],desc,E[key]>=240?'최대':btn(num(R.empireCost(s,key))+'원','empireBuy:'+key,'gold'))
  openPanel('empire','우주 농장 제국','<div class="empireHero"><h2>제국 등급 '+E.rank+'</h2><p>판매 가치 ×'+R.empireProfit(s).toFixed(2)+' · 작업 효율 ×'+R.empireWork(s).toFixed(2)+'</p><b>보유 판매금 '+num(s.coins)+'원</b></div>'+btn('개척 본부','frontier','full blue')+'<h3>제국 투자</h3>'+improve('rank','제국 확장','단계마다 판매금 +50%p')+improve('market','은하 판매망','단계마다 판매금 +25%p')+improve('work','자동화 연구','단계마다 작업 효율 +15%p')+'<h3>은하 계약 '+(E.contract+1)+'단계</h3><p>누적 계약 판매금 '+num(E.earned)+' / '+num(goal)+'원</p><div class="empireBar"><i style="width:'+pct+'%"></i></div><p>완료 보상: 일반·울트라·하이퍼 뽑기권 각 100장</p>'+(E.contract>=240?'최종 계약 달성':E.earned>=goal?btn('계약 보상 받기','empireBuy:contract','full ok'):'<button class="full" disabled>판매 목표 달성 후 수령</button>')+'<h3>제국 상점</h3>'+Object.entries(R.empirePacks).map(([key,[amount,price]])=>row(({normal:'일반',ultra:'울트라',hyper:'하이퍼'})[key]+' 뽑기권 '+amount+'장','반복 구매 가능',btn(num(price)+'원','empireBuy:'+key,'blue'))).join('')+btn('농장으로 돌아가기','close','full'))
 }
-const sectors=['행성 매입','깍두기 왕국','기업 인수','차원 탐험','보석 각인','장비 초월','월드 보스','신의 경지']
+const sectors=['행성 매입','깍두기 왕국','기업 인수','차원 탐험','보석 각인','장비 초월','신의 경지']
 let sector=-1,focusLot=0,frontBusy=false
 function frontierScreen(){
  const f=s.frontier,price=v=>num(v)+'원',a=focusLot,j=sector
@@ -8758,14 +8758,14 @@ function frontierScreen(){
  const header=`<div class="orbitHead">${j<0?'✦':back}<div>환생 ${s.rebirth}회<br><strong>${price(s.coins)}</strong></div></div>`
  let h=''
  if(j<0){
-  const info=[f.planets?'재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'새 품종 재배',`주민 ${R.city(f).pop}명`,'판매망 확장','광맥에서 보석 채굴','장비별 최대 10단계','+15 장비 전용','8인 파티 전용','영구 특성 개방']
-  h='<div class="orbitList">'+sectors.map((v,i)=>button(`<i>${['🪐',icon('field'),'🏙️','🌀','💎','⚒️','☠️','🌟'][i]}</i><strong>${v}</strong><small>${R.frontierOpen(s,i)?'환생 '+R.frontierUnlocks[i]+'회 · '+info[i]:'🔒 환생 '+R.frontierUnlocks[i]+'회 필요'}</small>`,'tab',i,0,'orbitCard c'+i)).join('')+'</div><p>개척 기록은 환생해도 유지돼.'+(friendSaveActive?' 친구 방에서는 개인 환생 횟수를 적용하고, 개척 기록은 따로 저장해.':'')+'</p>'
+  const info=[f.planets?'재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'새 품종 재배',`주민 ${R.city(f).pop}명`,'판매망 확장','광맥에서 보석 채굴','장비별 최대 10단계','+15 장비 전용','영구 특성 개방']
+  h='<div class="orbitList">'+sectors.map((v,i)=>button(`<i>${['🪐',icon('field'),'🏙️','🌀','💎','⚒️','🌟'][i]}</i><strong>${v}</strong><small>${R.frontierOpen(s,i)?'환생 '+R.frontierUnlocks[i]+'회 · '+info[i]:'🔒 환생 '+R.frontierUnlocks[i]+'회 필요'}</small>`,'tab',i,0,'orbitCard c'+i)).join('')+'</div><p>개척 기록은 환생해도 유지돼.'+(friendSaveActive?' 친구 방에서는 개인 환생 횟수를 적용하고, 개척 기록은 따로 저장해.':'')+'</p>'
  }else if(!R.frontierOpen(s,j)){
   h='<h3>환생 '+R.frontierUnlocks[j]+'회부터 해금</h3><p>앞으로 '+(R.frontierUnlocks[j]-s.rebirth)+'회 더 환생해야 해.</p>'
- }else if([0,2,3,6].includes(j)){
-  const key=({0:'planets',2:'firms',3:'gates',6:'boss'})[j],list=j===6?R.bosses.slice(3):R[key],item=list[a],owned=f[key]>>a&1
-  const symbol=(v,i)=>j===0?`<i class="planet" style="--p:#${v.root.toString(16).padStart(6,'0')}"></i>`:j===2?['🌾','🚚','🛰️','🏙️'][i]:j===3?['🌋','🌊','🌌'][i]:['⚔','◉','☀'][i]
-  h='<div class="orbitPick">'+list.map((v,i)=>button(`<span>${symbol(v,i)}</span>${v.name||v[0]}<small>${j===6?'HP '+num(v.hp):f[key]>>i&1?'보유 중':price(v.cost||v[j===2?1:2])}</small>`,'pick',i,0,i===a?'chosen':'')).join('')+'</div>'
+ }else if([0,2,3].includes(j)){
+  const key=({0:'planets',2:'firms',3:'gates'})[j],list=R[key],item=list[a],owned=f[key]>>a&1
+  const symbol=(v,i)=>j===0?`<i class="planet" style="--p:#${v.root.toString(16).padStart(6,'0')}"></i>`:j===2?['🌾','🚚','🛰️','🏙️'][i]:['🌋','🌊','🌌'][i]
+  h='<div class="orbitPick">'+list.map((v,i)=>button(`<span>${symbol(v,i)}</span>${v.name||v[0]}<small>${f[key]>>i&1?'보유 중':price(v.cost||v[j===2?1:2])}</small>`,'pick',i,0,i===a?'chosen':'')).join('')+'</div>'
   let desc='',actions=''
   if(j===0){
    desc=`${item.crop} · 수확 가치 ×${item.value}<p>현재 지역과 품종 효과에 추가로 적용돼. 한 번에 한 행성만 재배할 수 있어.</p>`
@@ -8777,11 +8777,7 @@ function frontierScreen(){
    desc=`${item[1]} ${f.gems[a]}개 · ${d+1}층<p>탐험 비용 ${price(item[2]/10*(1+d))} · 보석 ${1+Math.floor(d/3)}개 이상<br>빛나는 길을 찾으면 광맥 보너스 +2개!</p>`
    if(owned)actions=[0,1].map(i=>button((i===(d+a)%2?'✦ ':'')+['왼쪽 길','오른쪽 길'][i],'explore',a,i,'blue')).join('')+button('각인으로','tab',4)
   }
-  if(j===6){
-   desc=`${item.move} · ${item.hint}<p>토벌 보상 · ${item.name} 검과 방패 (기본 ×${R.powers[27+a]})<br>${R.raidRewardText(3+a)}</p><small>진행 중인 전투가 있으면 그 전투에 합류해.</small>`
-   const count=coop?.active()?coop.people.length:0
-   actions=(R.worldReady(count)?button('8인 토벌 입장','boss',a):'<p>8인 파티 전용 · 현재 '+count+'/8명</p>'+btn('친구 방으로','party','blue'))+button('일반 보스로','boss',3,0,'blue')
-  }else if(!owned)actions=button((j===2?'인수':j===3?'차원문 구입':'구입')+' · '+price(item.cost||item[j===2?1:2]),key,a)
+  if(!owned)actions=button((j===2?'인수':j===3?'차원문 구입':'구입')+' · '+price(item.cost||item[j===2?1:2]),key,a)
   else if(j===2)actions='✓ 인수 완료'
   h+=`<div class="orbitDetail"><h3>${item.name||item[0]}</h3>${desc}<div>${actions}</div></div>`
  }else if(j===1){
@@ -8804,14 +8800,17 @@ async function frontierAction([,kind,n,x]){
  const i=+n
  if(kind==='tab'){sector=i;focusLot=i===1?7:0;frontierScreen();return}
  if(kind==='pick'){focusLot=i;frontierScreen();return}
- if(kind==='boss'&&i<3&&(!coop?.active()||!R.worldReady(coop.people.length)))throw Error('월드 보스는 8인 파티에서만 입장할 수 있어.')
  frontBusy=true
  try{
   const result=await send({type:'frontier',kind,i,b:+x})
   if(menu!=='frontier')return
-  if(kind==='boss')return show('boss')
   frontierScreen();msg(result.msg)
  }finally{frontBusy=false}
+}
+function worldBossScreen(){
+ const count=coop?.active()?coop.people.length:0,ready=R.worldReady(count)
+ const cards=R.bosses.slice(3).map((b,i)=>row(b.name,'HP '+num(b.hp)+' · '+b.hint+'<br>'+R.raidRewardText(3+i)+' · 전용 검·방패 ×'+R.powers[R.raidDrop(3+i)],ready?btn('토벌 입장','worldEnter:'+i,'gold'):'8인 필요')).join('')
+ openPanel('worldParty','월드 보스 · '+count+'/8명','<div class="frontUI"><p>환생 조건 없음 · 8인 파티 전용 · 120초 제한</p>'+cards+btn('일반 보스로','worldEnter:3','full blue')+btn('친구 방으로','party','full')+'</div>')
 }
 function show(id){
  if(coop?.connecting()&&id!=='party')return
@@ -8838,7 +8837,7 @@ function show(id){
 
  case 'rebirth':rebirthScreen();break
  case 'frontier':sector=-1;frontierScreen();break
- case 'worldParty':if(!coop?.active()||!R.worldReady(coop.people.length)||!R.frontierOpen(s,6)){toast('환생 12회와 8인 파티가 필요해.');break}sector=6;focusLot=Math.max(0,s.frontier.boss);frontierScreen();break
+ case 'worldParty':worldBossScreen();break
  case 'empire':empireScreen();break
  case 'up':openPanel(id,'농장 업그레이드', '<div class="pill">'+icon('coin')+' 판매금 '+num(s.coins)+'원</div>'+(coop?.active()?'<p>멀티플레이 · 무밭 확장과 동선 단축만 공유 (비용은 구매한 사람만 부담)</p>':'')+'<p>밭과 재료가 가득 찼을 때의 작업량과 난이도</p>'+R.ups.map((u,i)=>{let n=s.level[i],max=n>=(i===1?99999:35)
  return row('<i class="upgradeArt">'+icon(['field','mu','bag','knife','mix'][i])+'</i>'+u+' <b class="levelTag">Lv.'+(n+1)+'</b>',upgradePreview(i,max),
@@ -9792,6 +9791,13 @@ async function action(id){
   const r=await send({type:'rebirth',confirm:'환생'});desired=R.next(s);occupied=-1;again=entered=false;offlineRaid=null;net.raid=null;soloUndo=null;net.canUndo=false;farm.warp?.(5);paint();if(menu==='rebirth'){rebirthScreen();msg(r.msg)}break
  }
  case 'front':return frontierAction(id.split(':'))
+ case 'worldEnter':{
+  if(k<3&&(!coop?.active()||!R.worldReady(coop.people.length)))throw Error('월드 보스는 8인 파티에서만 입장할 수 있어.')
+  if(frontBusy)return
+  frontBusy=true
+  try{await send({type:'worldSelect',k});if(menu==='worldParty')show('boss')}finally{frontBusy=false}
+  break
+ }
  case 'empireBuy':{const r=await send({type:'empire',kind:value});if(menu==='empire'){empireScreen();msg(r.msg)}break}
  case 'up':case 'route':{let r=await send({type:op,k});if(menu==='up'){show('up');msg(r.msg)}break}
  case 'cancelReset':rewardScreen();break
