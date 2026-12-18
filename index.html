@@ -2295,11 +2295,27 @@ function frontierInit(s){
 }
 const selectedRaid=s=>s.rebirth>=12&&[0,1,2].includes(s.frontier?.boss)?3+s.frontier.boss:s.wins%3
 const raidDrop=i=>i<3?23+i:24+i
+const gearKey=(k,id)=>id===20?'0-20':k+'-'+id
+const gemKind=(k,id,level)=>((id===20?0:k)+level)%3
+const gearSteps=(s,k,id=s.equip[k])=>s.frontier?.items?.[gearKey(k,id)]||[0,0]
+function ownPi(s){for(const bag of s.bag)if(!bag.includes(20))bag.push(20)}
+function mergePi(s){
+ if(!s.bag.some(b=>b.includes(20)))return
+ ownPi(s)
+ const f=s.frontier.items,levels=s.forged
+ let t=0,g=0,l=0
+ for(let i=0;i<5;i++){
+  const key=i+'-20',a=f[key]||[0,0];t=Math.max(t,a[0]);g=Math.max(g,a[1]);l=Math.max(l,levels[key]||0)
+  if(i){delete f[key];delete levels[key]}
+ }
+ if(t||g)f['0-20']=[t,g]
+ if(l)levels['0-20']=l
+}
 const gemBoost=(s,k,id=s.equip[k])=>{
- const a=s.frontier?.items?.[k+'-'+id]
+ const a=gearSteps(s,k,id)
  return a?(1+a[0]*.75)*(1+a[1]*.12):1
 }
-const ascended=(s,k)=>s.frontier?.items?.[k+'-'+s.equip[k]]?.[0]||0
+const ascended=(s,k)=>gearSteps(s,k)[0]
 const divinity=(s,i)=>s.rebirth>=20?s.frontier?.skills?.[i]||0:0
 const divineCost=(f,i)=>2e27*20**f.skills[i]
 const beyondCost=a=>1e23*1000**(a?.[0]||0)
@@ -2342,9 +2358,9 @@ function expand(s,o,check,pay){
  }
  case 'gem':case 'beyond':{
   check(i<5&&s.equip[i]===b&&b!==22)
-  const key=i+'-'+b,a=f.items[key]||[0,0]
+  const key=gearKey(i,b),a=f.items[key]||[0,0]
   if(o.kind==='gem'){
-   const g=(i+a[1])%3,n=2**a[1]
+   const g=gemKind(i,b,a[1]),n=2**a[1]
    check(a[1]<10&&f.gems[g]>=n,'보석이 부족하거나 최대 단계야.')
    f.gems[g]-=n;a[1]++
   }else{
@@ -2365,6 +2381,7 @@ function migrate(s){
  delete s.belt
  if(!Number.isInteger(s.route)||s.route<0||s.route>10)s.route=0
  s.region??=0;s.regionKeys??=[];s.hybrid??=-1;s.breeds??=[];s.forged??={}
+ mergePi(s)
  s.samples??=strains.map(v=>Number(s.mutations.some(name=>name.split('·').includes(v))))
  s.pollen??=0;s.lastFest??='';s.lastSpecial??='';s.eventOverride??=null
  if(!s.empire||typeof s.empire!=='object'||Array.isArray(s.empire))s.empire={}
@@ -2415,7 +2432,7 @@ function manageFrontier(s,{mode,slot:i,item,value:v}){
  else if(['beyond','gem'].includes(mode)&&i<5&&v<=(mode==='gem'?10:5)){
   const id=item===-1?s.equip[i]:item
   if(!int(id,powers.length-1)||!s.bag[i].includes(id)||id===22)throw Error('보유한 장비를 선택해 줘.')
-  const key=i+'-'+id,a=f.items[key]||[0,0]
+  const key=gearKey(i,id),a=f.items[key]||[0,0]
   a[mode==='gem'?1:0]=v
   if(a[0]||a[1])f.items[key]=a
   else delete f.items[key]
@@ -2445,7 +2462,7 @@ function adminFarm(s,o){
   if(!Number.isInteger(slot)||!tools[slot]||!Number.isInteger(value)||value<0||value>15)throw Error('강화 단계는 0~15 사이의 정수야.')
   const id=item===-1?s.equip[slot]:item
   if(!Number.isInteger(id)||!s.bag[slot].includes(id)||id===22)throw Error('보유한 강화 가능 장비를 선택해 줘.')
-  const key=slot+'-'+id
+  const key=gearKey(slot,id)
   if(value===0)delete s.forged[key]
   else s.forged[key]=value
  }else if(o.op==='setRegion'){
@@ -2477,7 +2494,7 @@ function eventCommand(s,o){
  const start=Date.now()
  s.eventOverride={kind:o.value,end:start+o.time*60000,key:'special'+o.value+'-'+start}
 }
-function levelOf(s,k,id=s.equip[k]){return s.forged?.[k+'-'+id]||0}
+function levelOf(s,k,id=s.equip[k]){return s.forged?.[gearKey(k,id)]||s.forged?.[k+'-'+id]||0}
 function strength(s,k,id=s.equip[k]){
  return +(powers[id]*(1+.15*levelOf(s,k,id))*(s.raidBoost?.[k-3]||gemBoost(s,k,id))).toFixed(3)
 }
@@ -2665,7 +2682,7 @@ function drawAllCounts(s,k,alien,pass,now,give){
 function run(s,o){
  tick(s);let k=Number(o.k),now=Date.now(),msg='',reward=null
  const check=(a,m='잘못된 요청이야.')=>{if(!a)throw Error(m)}
- const give=(i,j)=>{if(!s.bag[i].includes(j))s.bag[i].push(j);if(strength(s,i,j)>power(s,i))s.equip[i]=j}
+ const give=(i,j)=>{if(j===20){ownPi(s);for(let k=0;k<5;k++)if(strength(s,k,j)>power(s,k))s.equip[k]=j;return}if(!s.bag[i].includes(j))s.bag[i].push(j);if(strength(s,i,j)>power(s,i))s.equip[i]=j}
  const pay=c=>{check(s.coins>=c,'판매금이 부족해! 깍두기를 더 팔아 보자.');s.coins-=c}
  if(o.type==='name'){s.name=nickname(o.name);return {}}
  check(s.name,'닉네임부터 정해 줘.')
@@ -2678,7 +2695,7 @@ function run(s,o){
   check(!f.max&&f.level===o.level,'강화 단계를 확인해 줘.')
   pay(f.cost)
   if(Math.random()<f.chance){
-   s.forged[k+'-'+f.id]=f.level+1
+   s.forged[gearKey(k,f.id)]=f.level+1
    msg='강화 성공! +'+(f.level+1)+' · 효과 ×'+power(s,k)
   }else msg='강화 실패 · +'+f.level+' 유지'
   break
@@ -2782,7 +2799,7 @@ function run(s,o){
   results.push({k,id,isNew:!s.bag[k].includes(id)});give(k,id)
  }
  reward=count===1?results[0]:{k,count,results};break}
- case 'equip':check(s.bag[k]?.includes(o.id));s.equip[k]=o.id;s.dark=false;break
+ case 'equip':check(s.bag[k]?.includes(o.id));if(o.id===20&&o.all===true)s.equip.fill(20);else s.equip[k]=o.id;s.dark=false;break
  case 'dark':check(s.equip.slice(3).includes(21));s.dark=!s.dark;break
  default:throw Error('지원하지 않는 작업이야.')
  }
@@ -2823,7 +2840,7 @@ function panelAction(s,o){
  }
 }
 function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+return {ownPi,gearSteps,gemKind,validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -7733,7 +7750,7 @@ function friendRoom(){
    const u=players.get(id)||{}
    if(now<(u.last||0)+45)return
    u.last=now;u.place=R.arenaPoint(m.place)
-   u.s={raidBoost:[0,1].map(i=>Number.isFinite(m.boost?.[i])?Math.min(10.45,Math.max(1,m.boost[i])):1),equip:[0,0,0,...m.items],dark:!!m.dark,forged:{['3-'+m.items[0]]:m.levels[0],['4-'+m.items[1]]:m.levels[1]}}
+   u.s={raidBoost:[0,1].map(i=>Number.isFinite(m.boost?.[i])?Math.min(10.45,Math.max(1,m.boost[i])):1),equip:[0,0,0,...m.items],dark:!!m.dark,forged:{[m.items[0]===20?'0-20':'3-'+m.items[0]]:m.levels[0],[m.items[1]===20?'0-20':'4-'+m.items[1]]:m.levels[1]}}
    players.set(id,u)
    resolveRaid(u,!!m.block,now)
   }
@@ -8343,7 +8360,7 @@ function applyAdminCommand(s,o){
    case 'grantPass':{if(!['ultra','hyper'].includes(o.key))throw Error('전용 뽑기권 종류를 확인해 줘.');const p=s.perks??={};p[o.key]=int((p[o.key]||0)+int(o.value,1,1e6),1,1e12);break}
    case 'route':s.route=int(o.value,0,10);break
    case 'level':{let k=int(o.slot,0,4);s.level[k]=int(o.value,1,k===1?100000:36)-1;if(k===0){s.stock=R.cap(s);s.regrow=0}break}
-   case 'item':{let k=int(o.slot,0,4),id=int(o.value,0,22);if(id===21&&k<3)throw Error('보스 장비를 선택해 줘.');if(!s.bag[k].includes(id))s.bag[k].push(id);s.equip[k]=id;break}
+   case 'item':{let k=int(o.slot,0,4),id=int(o.value,0,22);if(id===21&&k<3)throw Error('보스 장비를 선택해 줘.');if(id===20)R.ownPi(s);else if(!s.bag[k].includes(id))s.bag[k].push(id);s.equip[k]=id;break}
    case 'setFrontier':case 'setForge':case 'setRegion':
     R.adminFarm(s,o)
     if(friendSaveActive&&o.op==='setFrontier'&&o.mode==='rebirth')s.roomRebirth=s.rebirth
@@ -8740,9 +8757,11 @@ function frontierScreen(){
  }else if(j===4||j===5){
   h=j===4?'<p>'+R.gates.map((g,i)=>g[1]+' '+f.gems[i]).join(' · ')+'</p>'+button('차원 탐험','tab',3,0,'blue'):'<p>최대 강화한 장비의 위력이 초월마다 기본 대비 75%씩 증가해. 농기구는 수확 가치 +30%, 칼과 장갑은 작업량 +50%도 얻어.</p>'+btn('강화하기','forge','blue')
   h+=s.equip.map((id,i)=>{
-   const [t,g]=f.items[i+'-'+id]||[0,0],v=j===4?g:t,max=j===4?10:5,level=R.levelOf(s,i)
-   return row(R.series[id]+' '+R.tools[i]+' +'+level,`${sectors[j]} ${v}/${max} · 위력 ×${R.power(s,i)}`,id===22?'제외':v>=max?'최대':j===4?button(R.gates[(i+g)%3][1]+' '+2**g+'개 · +12%','gem',i,id):level<15?'+15 필요':button(price(R.beyondCost([t])),'beyond',i,id))
-  }).join('')
+   if(id===20&&s.equip.indexOf(20)!==i)return ''
+   const [t,g]=R.gearSteps(s,i,id),v=j===4?g:t,max=j===4?10:5,level=R.levelOf(s,i)
+   const name=id===20?'π 차원 수호 깍두기 · 공용 5슬롯':R.series[id]+' '+R.tools[i]
+   return row(name+' +'+level,`${sectors[j]} ${v}/${max} · 위력 ×${R.power(s,i)}`,id===22?'제외':v>=max?'최대':j===4?button(R.gates[R.gemKind(i,id,g)][1]+' '+2**g+'개 · +12%','gem',i,id):level<15?'+15 필요':button(price(R.beyondCost([t])),'beyond',i,id))
+  }).join('')+(s.bag.some(b=>b.includes(20))?'<p>π 깍두기는 강화·각인·초월 단계가 모든 장비 칸에 적용돼.</p>':'')
  }else{
   h=s.rebirth<20?'<h3>환생 20회부터 개방돼.</h3>':'<p>위에서 아래로 한 단계씩 이어서 개방해.</p>'+['풍요 · 판매 +50%','숙련 · 작업 +20%','축복 · 행운 +30%'].map((v,i)=>row(v,`Lv. ${f.skills[i]} / 10`,f.skills[i]>=10?'최대':i&&f.skills[i]>=f.skills[i-1]?'윗단계 필요':button(price(R.divineCost(f,i)),'skill',i))).join('')
  }
@@ -8795,6 +8814,7 @@ max?'최대':btn(num(R.cost(s,i))+'원','up:'+i,'gold'))}).join('')+row('<i clas
  let html='<div class="tabs">'+R.tools.map((v,i)=>btn(v,'kind:'+i,i===drawKind?'sel':'')).join('')+'</div>'
  const rarity=rarityName(j)
  html+='<div class="center" id="gearShow" style="--dye:#'+GearArt.palette(j)[2].toString(16).padStart(6,'0')+'">'+gearPic(drawKind,j)+'<div class="gearCaption"><strong>'+rarity+'</strong><h3>'+gearName(drawKind,j)+'</h3><small>장착 중  ·  효과 ×'+(j===22?'∞':R.power(s,drawKind))+'</small></div></div>'
+ if(id==='bag'&&s.bag[drawKind].includes(20))html+=btn(s.equip.every(v=>v===20)?'π 깍두기 · 전체 장착 중':'π 깍두기 · 5슬롯 전체 장착','equipPi','full gold')
  if(id==='bag')html+='<div class="gearActions">'+btn('장비 강화','forge','full gold')+btn('농장 탐험','regions','full blue')+'</div>'
  if(id==='draw')html+='<div id="drawTickets">'+drawTicketsHTML()+'</div>'+btn('가방 열기','bag','full')
  else html+=s.bag[drawKind].map(x=>'<div class="gearRow">'+gearPic(drawKind,x,'mini')+row(gearName(drawKind,x),gearCompare(drawKind,j,x),j===x?'장착 중':btn('장착','equip:'+x,'ok'))+'</div>').join('')+btn('장비 뽑기','draw','full')+btn('돌연변이 무 도감','book','full blue')
@@ -8861,7 +8881,7 @@ function baseName(i,j){
  if(j===26)return '첫 수확 해바라기 집게'
  if(j>=23)return R.series[j]+(i===3?' 검':' 방패')
  if(j===22)return '???'
- if(j===20&&i===0)return 'π 차원 수호 깍두기'
+ if(j===20)return 'π 차원 수호 깍두기'
  return R.series[j]+' '+(i===0?GearArt.family(j):R.tools[i])
 }
 function gearPic(i,j,variant='',owner=s){
@@ -9230,7 +9250,7 @@ function adminFront(players){
   if(!ids.includes(A.forgeItem))A.forgeItem=one&&ids.includes(p.equip[k])?p.equip[k]:ids[0]
   const id=A.forgeItem
   h+='<select class="adSelect" id="adForgeItem" aria-label="초월·각인 장비">'+ids.map(n=>'<option value="'+n+'" '+(id===n?'selected':'')+'>'+(n===-1?'각자 장착 중인 장비':baseName(k,n))+(one&&p.equip[k]===n?' (장착)':'')+'</option>').join('')+'</select>'
-  const tier=j=>(v,u)=>v.items[k+'-'+(id<0?u.equip[k]:id)]?.[j]||0
+  const tier=j=>(v,u)=>R.gearSteps({...u,frontier:v},k,id<0?u.equip[k]:id)[j]
   h+=note('기본 강화는 그대로 유지해요. +15 미만도 조정할 수 있어요.')+input('초월 단계','beyond',k,5,tier(0),id)+input('각인 단계','gem',k,10,tier(1),id)
  }else if(tab===3){
   h+=note(one?'현재 재배 · '+(R.planets[f.planet]?.crop||'기본 품종'):'재배를 선택하면 해당 행성도 지급해요.')+set('기본 품종 복귀','planet',0,0)
@@ -9776,6 +9796,7 @@ async function action(id){
  if(count==='all'){const balance=value==='all'?s.tickets+specialPasses.reduce((n,[key])=>n+passCount(key),0):value==='normal'||value==='alien'?s.tickets:passCount(value);if(!balance)return msg('사용할 뽑기권이 없어.');if(!confirm(R.tools[drawKind]+' 장비에 '+num(balance)+'장 전부 사용해?'+(value==='all'?' 일반권은 일반 장비 뽑기에 사용돼.':'')))break}
  await roll(value==='alien',value==='normal'||value==='alien'?undefined:value,count);break}
  case 'specialRoll':if(!specialPasses.some(([key])=>key===value))throw Error('뽑기권을 확인해 줘.');await roll(false,value);break
+ case 'equipPi':await send({type:'equip',k:drawKind,id:20,all:true});show('bag');equipBurst(20);break
  case 'equip':await send({type:'equip',k:drawKind,id:k});show('bag');if(k>=4)equipBurst(k);break
  case 'exitRaid':closePanel();break
  case 'hit':case 'block':await fight(op==='block');break
