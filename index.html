@@ -2083,7 +2083,7 @@ function newRoom(){
  }
 }
 const tools=['농기구','부엌칼','김장장갑','보스 검','보스 방패'],series=['새싹','유자','대숲','청해','들녘','HUSS','67','새벽','해오름','청자','홍매화','설산','황금벌','달토끼','오로라','노을','혜성','성운','초신성','은하핵','π 차원 수호','칠성','???','뿌리왕','서리꽃','불꽃고추','첫 수확 해바라기','흑철 집행자','심연 감시자','멸망의 태양']
-const powers=[1,1.24,1.6,2.1,4.5,4,5.5,6.25,4.3,4.6,5,5.3,5.6,5.9,6.2,6.5,8.5,12,17,24,40,67,1e30,3,7,14,2.75,32,43,56]
+const powers=[1,1.24,1.6,2.1,4.5,4,5.5,6.25,4.3,4.6,5,5.3,5.6,5.9,6.2,6.5,8.5,12,17,24,40,67,1e30,4.5,9,20,2.75,90,140,200]
 // Keep reward IDs stable so existing saves retain their redemption history.
 const codes={MBUILD1:'STARTER',MBUILD2:'RADISH',MBUILD3:'KIMCHI',MBUILD4:'RHYTHM',MBUILD5:'YOUTUBE10',MBUILD6:'LUCK2X',MBUILD7:'HARVEST3X',MBUILD8:'GOLD5X'}
 const rewards={STARTER:5,RADISH:4,KIMCHI:5,RHYTHM:3,YOUTUBE10:10,LUCK2X:[2,10],HARVEST3X:[3,5],GOLD5X:[5,3]}
@@ -2091,12 +2091,12 @@ const jobs=['무 뽑기','무 옮기기','무 썰기','양념 무치기','깍두
 const catalog=Array.from({length:15},(_,i)=>['황금','다이아','무지개','우주'].filter((_,bit)=>(i+1)&(1<<bit)).join('·')).sort((a,b)=>a.split('·').length-b.split('·').length)
 const prizes=[[1,2],[4,5],[8,12],[15,30]]
 const bosses=[
- {name:'거대 무',move:'뿌리 강타',hint:'4초마다 강타를 방어해!',times:[4000],guard:1250,hp:1800},
- {name:'서리 양배추',move:'얼음 이중타',hint:'강타 후 1.6초 뒤 한 번 더 방어해!',times:[3900,1600],guard:940,hp:3900},
- {name:'화산 고추',move:'불씨 흡수',hint:'방어를 놓치면 보스가 체력을 회복해!',times:[3500,2900,2300],guard:860,hp:7600},
- {name:'흑철 집행자',move:'분쇄',hint:'낙하지점에서 벗어나고 두 번째 강타에 대비해!',times:[3100,1450],guard:920,hp:46000},
- {name:'심연 감시자',move:'절단 광선',hint:'세 번 연속으로 뻗는 광선을 옆으로 피해!',times:[3100,1500,1200],guard:810,hp:94000},
- {name:'멸망의 태양',move:'소각 파동',hint:'파동을 피하지 못하면 적이 체력을 흡수해!',times:[2600,1900,1400],guard:760,hp:180000}
+ {name:'거대 무',move:'뿌리 강타',hint:'4초마다 강타를 방어해!',times:[3600],guard:1050,hp:2800},
+ {name:'서리 양배추',move:'얼음 이중타',hint:'강타 후 1.6초 뒤 한 번 더 방어해!',times:[3500,1550],guard:820,hp:6500},
+ {name:'화산 고추',move:'불씨 흡수',hint:'방어를 놓치면 보스가 체력을 회복해!',times:[3000,2450,2000],guard:740,hp:12500},
+ {name:'흑철 집행자',move:'분쇄',hint:'낙하지점에서 벗어나고 두 번째 강타에 대비해!',times:[2800,1400],guard:780,hp:100000},
+ {name:'심연 감시자',move:'절단 광선',hint:'세 번 연속으로 뻗는 광선을 옆으로 피해!',times:[2700,1450,1150],guard:690,hp:220000},
+ {name:'멸망의 태양',move:'소각 파동',hint:'파동을 피하지 못하면 적이 체력을 흡수해!',times:[2400,1750,1300],guard:620,hp:480000}
 ]
 // X/Z are world coordinates. An attack targets the position at wind-up,
  // never the player's new position at impact.
@@ -2125,30 +2125,38 @@ function raidStart(s,t){
  const kind=selectedRaid(s),b=bosses[kind]
  return {kind,phase:0,hp:b.hp,max:b.hp,n:1,end:t+60000,pulse:t+b.times[0],stun:0}
 }
+const raidRewards=[{tickets:10},{tickets:20},{tickets:30,ultra:1},{tickets:50,ultra:1,gems:5},{tickets:75,ultra:1,hyper:1,gems:10},{tickets:100,ultra:1,hyper:1,gems:20}]
+function raidRewardText(kind){const q=raidRewards[kind];return '무료권 '+q.tickets+'장'+(q.ultra?' · 울트라 '+q.ultra+'장':'')+(q.hyper?' · 하이퍼 '+q.hyper+'장':'')+(q.gems?' · '+gates[kind-3][1]+' '+q.gems+'개':'')}
 function raidTurn(r,team,player,block,t){
  const b=bosses[r.kind]
+ const cap=Math.max(1,Math.ceil(r.max*[.012,.009,.007,.006,.005,.004][r.kind]/Math.max(1,team.length)))
+ const damage=(v,k,amount)=>v.s.equip[k]===22?Math.ceil(amount):Math.min(cap,Math.ceil(amount))
  for(const v of team)if(!v.mark)v.mark=arenaPoint(v.place)
  if(t>=r.pulse){
   let absorb=false
   for(const v of team){
    const danger=inBlast(r.kind,v.mark,v.place)
    v.outcome=!danger?'dodge':v.guard===r.pulse?'parry':'hit'
-   if(v.outcome==='parry')r.hp-=Math.ceil(8*power(v.s,4))
-   if(v.outcome==='hit'){v.stun=t+(1400+350*(team.length-1))/power(v.s,4);absorb=true}
+   if(v.outcome==='parry')r.hp-=damage(v,4,12*power(v.s,4))
+   if(v.outcome==='hit'){v.stun=t+Math.max(r.kind>=3?850:350,(r.kind>=3?2400:1600)+250*(team.length-1))/Math.max(1,Math.min(2,Math.sqrt(power(v.s,4))));absorb=true}
    v.mark=arenaPoint(v.place)
   }
-  if(absorb&&r.kind%3===2&&r.hp>0)r.hp=Math.min(r.max,r.hp+Math.ceil(r.max*.04))
+  if(absorb&&r.kind%3===2&&r.hp>0)r.hp=Math.min(r.max,r.hp+Math.ceil(r.max*(r.kind>=3?.08:.06)))
   r.phase=(r.phase+1)%b.times.length;r.pulse=t+b.times[r.phase]
  }
  if(block&&r.pulse-t<=b.guard)player.guard=r.pulse
  if(block!==null&&!block&&Math.hypot(...arenaPoint(player.place))<=arena.reach&&t>=(player.stun||0)&&t>=(player.hit||0)){
-  player.hit=t+155;r.hp-=Math.ceil(12*power(player.s,3))
+  player.hit=t+155;r.hp-=damage(player,3,12*power(player.s,3))
  }
  r.hp=Math.max(0,r.hp)
 }
 function raidPrize(s,kind){
  const id=raidDrop(kind)
  for(const k of [3,4])if(!s.bag[k].includes(id))s.bag[k].push(id)
+ const q=raidRewards[kind]
+ s.tickets+=q.tickets
+ if(q.ultra||q.hyper){const p=s.perks??={};for(const k of ['ultra','hyper'])if(q[k])p[k]=Math.min(Number.MAX_SAFE_INTEGER,(p[k]||0)+q[k])}
+ if(q.gems)s.frontier.gems[kind-3]=Math.min(Number.MAX_SAFE_INTEGER,s.frontier.gems[kind-3]+q.gems)
  return win(s)
 }
 // Only restore fields changed by this command, and only if still unchanged.
@@ -2839,8 +2847,8 @@ function panelAction(s,o){
  default:throw Error('지원하지 않는 관리 명령')
  }
 }
-function win(s){s.tickets+=3;s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
-return {ownPi,gearSteps,gemKind,validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
+function win(s){s.wins++;if(!s.pi&&s.space&&s.equip.includes(20)){s.pi=true;return 'π · 무한의 식탁'}return ''}
+return {raidRewards,raidRewardText,ownPi,gearSteps,gemKind,validFrontier,packLots,unpackLots,planets,firms,gates,blocks,city,zoning,roadPlan,maxSide,sizeOf,center,landCost,selectedRaid,raidDrop,gemBoost,divineCost,beyondCost,teamColors,teamSize,teamSlot,facing,workPose,arena,arenaPoint,inBlast,validProgress,rebirthCost,rebirthProfit,empireOpen,empireCost,empireProfit,empireWork,empireGoal,empirePacks,carried,validRoom,newRoom,travelSeconds,routeCost,benefits,drawLuck,canVisit,adminFarm,labProfile,labCommand,collected,regions,strains,hybrids,festivals,festival,eventCommand,migrate,levelOf,strength,forgeInfo,catalog,prizes,bosses,raidStart,raidTurn,raidPrize,changes,revert,fresh,clean,personalInput,nickname,cap,power,cost,tick,next,units,challenge,advance,press,run,num,win,tools,series,powers,jobs,ups,weather,records,codes,panelAction}
 })()
 if(typeof module!=='undefined')module.exports=Rules
 
@@ -7706,7 +7714,7 @@ function friendRoom(){
    if(r.prize&&awaitingPrize){
     awaitingPrize=false
     const endingName=R.raidPrize(s,r.kind)
-    put('save',JSON.stringify(s));paint();toast('협동 토벌 성공! 무료권 3장과 전용 장비 획득')
+    put('save',JSON.stringify(s));paint();toast('협동 토벌 성공! '+R.raidRewardText(r.kind))
     if(endingName)ending(endingName)
    }
    updateRaid()
@@ -8747,7 +8755,7 @@ function frontierScreen(){
    if(owned)actions=[0,1].map(i=>button((i===(d+a)%2?'✦ ':'')+['왼쪽 길','오른쪽 길'][i],'explore',a,i,'blue')).join('')+button('각인으로','tab',4)
   }
   if(j===6){
-   desc=`${item.move} · ${item.hint}<p>토벌 보상 · ${item.name} 검과 방패 (기본 ×${R.powers[27+a]})</p><small>진행 중인 전투가 있으면 그 전투에 합류해.</small>`
+   desc=`${item.move} · ${item.hint}<p>토벌 보상 · ${item.name} 검과 방패 (기본 ×${R.powers[27+a]})<br>${R.raidRewardText(3+a)}</p><small>진행 중인 전투가 있으면 그 전투에 합류해.</small>`
    actions=button('토벌 입장','boss',a)+button('일반 보스로','boss',3,0,'blue')
   }else if(!owned)actions=button((j===2?'인수':j===3?'차원문 구입':'구입')+' · '+price(item.cost||item[j===2?1:2]),key,a)
   else if(j===2)actions='✓ 인수 완료'
@@ -9119,7 +9127,7 @@ function updateRaid(){
   $('#mtitle').innerHTML='<i>'+icon('boss')+'</i>'+b.name+' 토벌전'
   $('#pattern').textContent=Locale.intl||kind>=3?tr(b.hint):['붉은 원 밖으로 피하세요','얼음 길에서 옆으로 피하세요','불의 고리를 앞뒤로 피하세요'][kind]
   Locale.translate($('#mtitle'))
-  $('#loot').innerHTML='<div class="bossLoot">'+gearPic(3,id,'mini')+'<span>승리 보상 · 무료권 3장<br>'+R.series[id]+' 검과 방패 ×'+numP(id)+'<br><small>장비는 첫 승리 때 지급</small></span>'+gearPic(4,id,'mini')+'</div>'
+  $('#loot').innerHTML='<div class="bossLoot">'+gearPic(3,id,'mini')+'<span>승리 보상 · '+R.raidRewardText(kind)+'<br>'+R.series[id]+' 검과 방패 ×'+numP(id)+'<br><small>장비는 첫 승리 때 지급</small></span>'+gearPic(4,id,'mini')+'</div>'
   Locale.translate($('#loot'))
  }
  const before=raidFrame,remain=live?Math.max(0,r.pulse-t):b.times[0],blocked=live&&r.guard===r.pulse
@@ -9157,7 +9165,7 @@ function updateRaid(){
    $('#impacts').replaceChildren()
    banner.querySelector('strong').textContent=Locale.intl?(didWin?'VICTORY':'CLEAR'):(didWin?'토벌 성공!':'토벌 종료')
    banner.querySelector('.spoils').innerHTML=didWin?gearPic(3,id,'mini')+
-    '<div><b>'+tr(b.name)+'</b><br>'+icon('ticket')+' +3<small>'+tr('장비는 첫 승리 때 지급')+'</small></div>'+gearPic(4,id,'mini'):''
+    '<div><b>'+tr(b.name)+'</b><br>'+icon('ticket')+' '+R.raidRewardText(kind)+'<small>'+tr('장비는 첫 승리 때 지급')+'</small></div>'+gearPic(4,id,'mini'):''
    banner.querySelector('button').textContent=tr('돌아가기')
   }
   raidFrame={won:state==='won',mark:r.mark,lost:r.max-r.hp,pulse:r.pulse,blocked,state,last:Number($('#chain').dataset.time),streak:Number($('#chain').dataset.count)||0}
