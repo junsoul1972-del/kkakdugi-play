@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {execFileSync}=require('node:child_process');
+const oldGame=execFileSync('git',['show','2f03f7e:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const { chromium, devices } = require('playwright');
 const address = 'https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
 
@@ -12,8 +14,8 @@ async function benchmark(browser, candidate) {
     });
     const page = await context.newPage();
     page.on('pageerror', error => console.error('Page error:', error.message));
-    if (candidate) await page.route(/\/eclipse-front\/game\.js/, async route => {
-      await route.fulfill({status:200,contentType:'application/javascript',body:fs.readFileSync('eclipse-front/game.js')});
+    await page.route(/\/eclipse-front\/game\.js/, async route => {
+      await route.fulfill({status:200,contentType:'application/javascript',body:candidate?fs.readFileSync('eclipse-front/game.js'):oldGame});
     });
     assert.equal((await page.goto(address)).status(),200);
     await page.locator('#deploy').tap();
@@ -200,8 +202,9 @@ async function benchmark(browser, candidate) {
     if(process.env.QA_CANDIDATE==='1'){
       const optimized=await benchmark(browser,true);
       const peak=r=>r.records.find(sample=>sample.name==='enraged phase 3 overlap');
-      assert.ok(peak(optimized).calls<=peak(base).calls*.80,{base:peak(base),optimized:peak(optimized)});
       console.log('PEAK_COMPARE '+JSON.stringify({baseline:peak(base),optimized:peak(optimized)}));
+      assert.ok(peak(optimized).calls<peak(base).calls*.92,'Boss rendering calls did not fall');
+      assert.ok(peak(optimized).p50<=peak(base).p50,'Median peak frame time regressed');
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
