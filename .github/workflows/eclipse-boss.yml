@@ -16,6 +16,6 @@ jobs:
           npx playwright install chromium --with-deps
       - name: Run all three missions and stress the final phase
         env:
-          QA_CANDIDATE: '0'
+          QA_CANDIDATE: '1'
         run: node .github/qa/eclipse-boss.cjs
 

@@ -175,7 +175,7 @@ function grain(industrial) {
 function material(shade, glow=false) {
   const id=shade+":"+glow;
   if (!cache.has(id)) cache.set(id, glow ? new T.MeshBasicMaterial({color:shade,toneMapped:false}) :
-    new T.MeshStandardMaterial({color:shade,metalness:.57,roughness:.58}));
+    touch?new T.MeshLambertMaterial({color:shade}):new T.MeshStandardMaterial({color:shade,metalness:.57,roughness:.58}));
   return cache.get(id);
 }
 const geometries = {};
@@ -184,7 +184,7 @@ function shape(kind) {
     const makers = {
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
       sphere:()=>new T.IcosahedronGeometry(.6,1), post:()=>new T.CylinderGeometry(.5,.5,1,12),
-      ring:()=>new T.TorusGeometry(1,.025,6,72), disk:()=>new T.CircleGeometry(1,48),
+      ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
       bevel:()=>{
         const s=new T.Shape();
         s.moveTo(-.43,-.43); s.lineTo(.43,-.43); s.lineTo(.43,.43); s.lineTo(-.43,.43); s.closePath();
@@ -206,10 +206,12 @@ function textured(shade, weapon) {
   const key=(weapon?"gun":"panel")+shade;
   if(!cache.has(key)){
     const map=weapon?(metalGrain ||=grain(false)):(panelGrain ||=grain(true));
-    cache.set(key,new T.MeshStandardMaterial({
+    const appearance=touch?(weapon?new T.MeshPhongMaterial({color:shade,map,specular:0x515b60,shininess:25}):
+      new T.MeshLambertMaterial({color:shade,map})):new T.MeshStandardMaterial({
       color:shade,map,bumpMap:map,bumpScale:weapon?.008:.035,
       metalness:weapon?.48:.30,roughness:weapon?.49:.7,
-    }));
+    });
+    cache.set(key,appearance);
   }
   return cache.get(key);
 }
@@ -221,7 +223,7 @@ function ring(parent, shade, x,y,z, radius) {
 function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 function init3D() {
   renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
-  mobileRatio=Math.min(devicePixelRatio,touch?1.22:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?1.10:1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -255,13 +257,13 @@ function adjustMobileResolution(frameTime) {
   resolutionFrames=0;
   if(frameMs>28){
     fastFrames=0;
-    const lower=Math.max(.66,mobileRatio-.14);
+    const lower=Math.max(.62,mobileRatio-.14);
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
     if(frameMs>19.5){ fastFrames=0; return; }
     if(++fastFrames<3) return;
-    const higher=Math.min(devicePixelRatio,1.22,mobileRatio+.08);
+    const higher=Math.min(devicePixelRatio,1.10,mobileRatio+.08);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
@@ -282,7 +284,8 @@ function makeArena(n) {
   arena=group(scene); actorLayer=group(scene); effectLayer=group(scene);
   const sky=[0x12353b,0x132831,0x31212b][n];
   scene.background=new T.Color(sky); scene.fog=new T.Fog(sky,31,105);
-  const dome=new T.Mesh(new T.SphereGeometry(85,32,16),new T.ShaderMaterial({
+  const atmosphere=new T.SphereGeometry(85,32,16);
+  const dome=new T.Mesh(atmosphere,touch?mobileSkyMaterial(atmosphere,sky):new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms:{haze:{value:new T.Color(sky)},upper:{value:new T.Color(0x081721)}},
     vertexShader:"varying vec3 direction; void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
     fragmentShader:`
@@ -366,6 +369,20 @@ function makeArena(n) {
   for(const side of [-1,1]) for(let i=0;i<6;i++) box(arena,0x4f8e88,side*(3+i*1.7),.035,9.4,.8,.021,.093,true);
   makeLandmark(arena,n);
   batchStatic(arena);
+}
+function mobileSkyMaterial(geometry,sky) {
+  const points=geometry.attributes.position, colors=new Float32Array(points.count*3);
+  const horizon=new T.Color(sky).multiplyScalar(2.3), upper=new T.Color(0x081721);
+  const warm=new T.Color(0xff9a61), vector=new T.Vector3(), shade=new T.Color();
+  const direction=new T.Vector3(.36,.19,-1).normalize();
+  for(let i=0;i<points.count;i++){
+    vector.fromBufferAttribute(points,i).normalize();
+    shade.copy(horizon).lerp(upper,T.MathUtils.smoothstep(vector.y,-.15,.52));
+    shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),27)*.58);
+    shade.toArray(colors,i*3);
+  }
+  geometry.setAttribute("color",new T.BufferAttribute(colors,3));
+  return new T.MeshBasicMaterial({side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false});
 }
 function makeLandmark(parent,index) {
   const shades=[0x68e4d9,0x8bf7df,0xff8750], shade=shades[index];
@@ -883,6 +900,7 @@ function start(index,elite=false) {
   run.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   run.sparkMesh.count=0; run.sparkMesh.frustumCulled=false;
   effectLayer.add(run.sparkMesh);
+  if(touch) run.mobileFx=createMobileEffects();
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); show("modal",false); show("hud",true);
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
@@ -896,6 +914,11 @@ function retireRunVisuals(){
   for(const casing of run.player.cases) viewScene.remove(casing.g);
   effectLayer.remove(run.sparkMesh);
   run.sparkMesh.dispose();
+  if(run.mobileFx){
+    const {pools,warningFill}=run.mobileFx;
+    for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
+    warningFill.dispose();
+  }
   if(run.boss){
     actorLayer.remove(run.boss.g);
     run.boss.g.traverse(item=>{
@@ -1209,7 +1232,7 @@ function pulse() {
     else { enemy.wind=0; enemy.attack=1.45; damage(enemy,power); }
   }
   const nearby=run.bullets.filter(b=>dist(b,p)<7);
-  for(const b of nearby){ effectLayer.remove(b.g); b.life=0; }
+  for(const b of nearby){ if(b.g) effectLayer.remove(b.g); b.life=0; }
 }
 function harm(value) {
   const p=run.player;
@@ -1231,7 +1254,7 @@ function damage(enemy, amount, weak=false) {
   if(boss){
     burst(enemy.x,3,enemy.z,0xffad67,42); waveEffect(enemy.x,enemy.z,13,0xffbc7a,.65);
     run.between=1.1; run.shake=.9;
-    for(const bullet of run.bullets) effectLayer.remove(bullet.g);
+    for(const bullet of run.bullets) if(bullet.g) effectLayer.remove(bullet.g);
     disposeHazards();
     run.bullets=[];
     return;
@@ -1306,8 +1329,8 @@ function waveEffect(x,z,r,shade,life) {
 }
 function shootOrb(source,angle,speed,value,shade) {
   const x=source.x, z=source.z;
-  const g=mesh(effectLayer,"sphere",shade,x,.85,z,.33,.33,.33,true);
-  run.bullets.push({x,z,g,dx:Math.sin(angle)*speed,dz:Math.cos(angle)*speed,life:4,damage:value});
+  const g=touch?null:mesh(effectLayer,"sphere",shade,x,.85,z,.33,.33,.33,true);
+  run.bullets.push({x,z,g,tint:touch?new T.Color(shade):null,dx:Math.sin(angle)*speed,dz:Math.cos(angle)*speed,life:4,damage:value});
 }
 function bulletStep(dt) {
   for(const shot of run.bullets){
@@ -1317,15 +1340,20 @@ function bulletStep(dt) {
     if(Math.abs(shot.x)>17||Math.abs(shot.z)>12||blocks(shot.x,shot.z)){
       shot.life=0; burst(shot.x,.85,shot.z,0xffa56d,3);
     }else if(dist(shot,run.player)<.57){ shot.life=0; harm(shot.damage); }
-    shot.g.position.set(shot.x,.85,shot.z);
+    shot.g?.position.set(shot.x,.85,shot.z);
     if(screen!=="play") break;
   }
   run.bullets=run.bullets.filter(shot=>{
-    if(shot.life<=0) effectLayer.remove(shot.g);
+    if(shot.life<=0&&shot.g) effectLayer.remove(shot.g);
     return shot.life>0;
   });
 }
 function hazard(type,x,z,size,delay,value,angle=0,length=45) {
+  if(touch){
+    const warning={type,x,z,size,delay,total:delay,value,angle,length};
+    run.hazards.push(warning);
+    return warning;
+  }
   const g=group(effectLayer), shade=0xff7849;
   g.position.set(x,.064,z);
   const mat=new T.MeshBasicMaterial({color:shade,transparent:true,opacity:.24,depthWrite:false,side:T.DoubleSide});
@@ -1349,16 +1377,19 @@ function hazard(type,x,z,size,delay,value,angle=0,length=45) {
 function disposeHazards() {
   if(!run) return;
   for(const h of run.hazards){
-    effectLayer.remove(h.g);
-    h.fill.material.dispose();
+    disposeWarning(h);
   }
   run.hazards=[];
+}
+function disposeWarning(h) {
+  if(!h.g) return;
+  effectLayer.remove(h.g); h.fill.material.dispose();
 }
 function hazardStep(dt) {
   for(const h of run.hazards){
     h.delay-=dt;
     const progress=clamp(1-h.delay/h.total,0,1);
-    h.fill.material.opacity=.12+progress*.35;
+    if(h.fill) h.fill.material.opacity=.12+progress*.35;
     if(h.delay>0) continue;
     const p=run.player, dx=p.x-h.x,dz=p.z-h.z;
     const d=Math.hypot(dx,dz);
@@ -1374,11 +1405,61 @@ function hazardStep(dt) {
       waveEffect(h.x,h.z,h.size,0xffa359,.27);
       burst(h.x,.13,h.z,0xffac66,h.type==="ring"?9:5);
     }
-    effectLayer.remove(h.g); h.fill.material.dispose();
+    disposeWarning(h);
     sound(78,.21,.065,"sawtooth",.45);
     if(screen!=="play") break;
   }
   run.hazards=run.hazards.filter(h=>h.delay>0);
+}
+function createMobileEffects() {
+  const bright=material(0xffffff,true);
+  const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+  function instance(kind,shade,count){
+    const g=new T.InstancedMesh(shape(kind),shade,count);
+    g.count=0; g.frustumCulled=false; g.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    effectLayer.add(g); return g;
+  }
+  return {
+    pools:{ bullets:instance("sphere",bright,112), discs:instance("disk",warningFill,48),
+      bands:instance("ring",warningFill,48), lines:instance("box",warningFill,48),
+      borders:instance("ring",bright,96), rails:instance("box",bright,96) },
+    warningFill, transform:new T.Object3D(), tint:new T.Color()
+  };
+}
+function updateMobileEffects() {
+  const fx=run.mobileFx;
+  if(!fx) return;
+  const {pools,transform,tint}=fx;
+  for(const pool of Object.values(pools)) pool.count=0;
+  function put(pool,x,y,z,sx,sy,sz,rx,ry,shade){
+    const i=pool.count;
+    if(i>=pool.instanceMatrix.count) return;
+    transform.position.set(x,y,z); transform.rotation.set(rx,ry,0); transform.scale.set(sx,sy,sz);
+    transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix); pool.setColorAt(i,shade); pool.count++;
+  }
+  for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
+  for(const h of run.hazards){
+    const strength=.60+clamp(1-h.delay/h.total,0,1)*.4;
+    tint.setHex(0xff7849).multiplyScalar(strength);
+    if(h.type==="line"){
+      put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint);
+      for(const side of [-1,1]){
+        const edge=side*h.size;
+        put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint);
+      }
+      continue;
+    }
+    const pool=h.type==="ring"?pools.bands:pools.discs;
+    put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    if(h.type==="ring"){
+      const inner=h.size-2.5;
+      put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint);
+    }
+    put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+  }
+  for(const pool of Object.values(pools)) if(pool.count){
+    pool.instanceMatrix.needsUpdate=true; pool.instanceColor.needsUpdate=true;
+  }
 }
 function seek(enemy,p,dt) {
   const config=foes[enemy.type];
@@ -1460,7 +1541,7 @@ function bossStep(dt) {
   if(phase>e.phase){
     e.phase=phase; e.time=1.65; e.stun=.8; run.shake=.55;
     disposeHazards();
-    run.bullets.forEach(b=>effectLayer.remove(b.g));
+    run.bullets.forEach(b=>{ if(b.g) effectLayer.remove(b.g); });
     run.bullets=[];
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
     announce(phase===2?"페이즈 2 · 코어 개방":"페이즈 3 · 과부하",1.65);
@@ -1700,6 +1781,7 @@ function poseCamera(dt) {
   });
 }
 function renderFrame(){
+  updateMobileEffects();
   renderer.autoClear=true;
   renderer.render(scene,camera);
   renderer.autoClear=false;

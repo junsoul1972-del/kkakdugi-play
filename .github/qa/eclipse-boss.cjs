@@ -67,7 +67,7 @@ async function benchmark(browser, candidate) {
         }
         return nearest.first;
       }
-      let path=null, waypointAge=0;
+      let path=null, waypointAge=0, observeBoss=false;
       function drive(dt) {
         const p=run.player;
         const living=targets().filter(e=>e.hp>0);
@@ -109,7 +109,7 @@ async function benchmark(browser, candidate) {
         input.stickX=(moveX*c+moveZ*s)/size; input.stickY=(-moveX*s+moveZ*c)/size;
         if(currentDanger>=40&&p.dash<=0&&(Math.abs(moveX)+Math.abs(moveZ)>.1))dash();
         if(p.hp<p.maxHp-53)repair();
-        if(p.pulse<=0&&living.some(e=>dist(e,p)<5.9)&&(living.length>1||run.boss))pulse();
+        if(!observeBoss&&p.pulse<=0&&living.some(e=>dist(e,p)<5.9)&&(living.length>1||run.boss))pulse();
       }
       function activeFrame() {
         if(screen==='play'){ drive(.028); step(.028); }
@@ -143,8 +143,12 @@ async function benchmark(browser, candidate) {
           if(chapter===2&&run.wave===3&&!samples.has('third')){
             samples.add('third'); await sample('mission 3 / third encounter');
           }
-          if(run.boss&&run.hazards.length&&!samples.has('boss '+run.boss.phase)){
-            samples.add('boss '+run.boss.phase); await sample('boss '+(chapter+1)+' phase '+run.boss.phase);
+          const phase=run.boss?.phase;
+          observeBoss=chapter===2&&!!phase&&!samples.has('boss '+phase);
+          input.auto=!observeBoss;
+          if(run.boss&&run.hazards.length&&!samples.has('boss '+phase)){
+            samples.add('boss '+phase); await sample('boss '+(chapter+1)+' phase '+phase);
+            observeBoss=false; input.auto=true;
           }
           activeFrame();
         }
@@ -173,6 +177,7 @@ async function benchmark(browser, candidate) {
       run.boss.time=6; run.player.x=3; run.player.z=4; poseCamera(0);
       signatureAttack(run.boss,run.player,1.45,20);
       const pressure=run.hazards.length;
+      renderer.setPixelRatio(.90);
       for(let i=-8;i<=8;i++)shootOrb(run.boss,i*.13,8,13,0xffa858);
       burst(0,2,-5,0xff9755,65); visualStep(.025);
       await sample('enraged phase 3 overlap','overlap');
@@ -181,6 +186,7 @@ async function benchmark(browser, candidate) {
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
     assert.equal(report.cleared,3);
     assert.equal(report.pressure,6);
+    assert.ok(report.records.some(r=>r.name==='boss 3 phase 3'),'Did not sample live final phase');
     return report;
   } finally {
     await context.close();
@@ -190,8 +196,13 @@ async function benchmark(browser, candidate) {
 (async()=>{
   const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   try{
-    await benchmark(browser,false);
-    if(process.env.QA_CANDIDATE==='1')await benchmark(browser,true);
+    const base=await benchmark(browser,false);
+    if(process.env.QA_CANDIDATE==='1'){
+      const optimized=await benchmark(browser,true);
+      const peak=r=>r.records.find(sample=>sample.name==='enraged phase 3 overlap');
+      assert.ok(peak(optimized).calls<=peak(base).calls*.80,{base:peak(base),optimized:peak(optimized)});
+      console.log('PEAK_COMPARE '+JSON.stringify({baseline:peak(base),optimized:peak(optimized)}));
+    }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
