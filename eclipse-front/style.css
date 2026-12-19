@@ -25,6 +25,11 @@ body.touch #tips{display:none}body.touch .bottom{bottom:8.4rem}body.touch #world
 #radar{position:absolute;left:1rem;top:4.85rem;width:7.8rem;height:auto;background:#091a20b8;border:1px solid var(--line);border-top:2px solid #6aab9a69;padding:3px}
 #ready{position:absolute;top:32%;left:50%;transform:translate(-50%,-50%);box-shadow:0 6px 40px #041218c9}
 #world:focus{outline:none}
+#goal{color:var(--mint);margin-top:.4rem;font-size:.73rem}#goal-track{height:4px;margin-top:.3rem}
+#objective-markers{position:absolute;inset:0;pointer-events:none}.objective-marker{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;padding:.22rem .46rem;color:#e7fff7;background:#071a22e8;border:1px solid #8ff0df8a;font-size:.68rem;box-shadow:0 3px 12px #03111b99}
+.objective-marker::after{content:"";position:absolute;width:6px;height:6px;bottom:-4px;left:calc(50% - 3px);transform:rotate(45deg);border-right:1px solid #8ff0df8a;border-bottom:1px solid #8ff0df8a;background:#071a22}
+.record{color:var(--amber);font-size:.72rem;font-weight:750}
+.sector-actions{display:grid;gap:.26rem;flex:none}.sector-actions button[data-elite]{color:#ffd39e;border-color:#ffd39e5e;padding-block:.42rem}
 body.touch #gun{margin-right:4.75rem}
-@media(max-width:800px){#radar{top:7.1rem;left:.5rem;width:5.9rem}}
+@media(max-width:800px){#radar{top:8.5rem;left:.5rem;width:5.9rem}#goal{font-size:.68rem}}
 @media(max-width:520px){#bossbar{width:calc(100% - 1rem);top:4.05rem}.bottom{left:.6rem;right:.6rem}.meter{width:43vw}}
