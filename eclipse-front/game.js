@@ -283,6 +283,7 @@ function shape(kind) {
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
       floorEdge:()=>new T.RingGeometry(.975,1.025,48),
       floorStripe:()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+      inlay:()=>new T.PlaneGeometry(1,1),
       bevel:()=>{
         const s=new T.Shape();
         s.moveTo(-.43,-.43); s.lineTo(.43,-.43); s.lineTo(.43,.43); s.lineTo(-.43,.43); s.closePath();
@@ -300,6 +301,11 @@ function mesh(parent, kind, shade, x,y,z, sx,sy,sz, glow=false) {
   return m;
 }
 const box=(parent,shade,x,y,z,sx,sy,sz,glow=false)=>mesh(parent,"box",shade,x,y,z,sx,sy,sz,glow);
+// These illuminated strips are backed by opaque armor or a sight housing.
+function inlay(parent,shade,x,y,z,w,h,d,lit=true){
+  if(!touch) return box(parent,shade,x,y,z,w,h,d,lit);
+  return mesh(parent,"inlay",shade,x,y,z+d*.5,w,h,1,lit);
+}
 function textured(shade, weapon) {
   const key=(weapon?"gun":"panel")+shade;
   if(!cache.has(key)){
@@ -651,7 +657,7 @@ function batchStatic(parent) {
 }
 const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
 const cullOrigin=new T.Vector3(),cullFacing=new T.Quaternion();
-const cullTravel=1.25,cullTurn=.34;
+const cullTravel=.85,cullTurn=.22;
 function cullArena(){
   const batches=arena.userData.mobileBatches;
   if(!batches) return;
@@ -700,12 +706,15 @@ function mobileRigidMaterial(){
     lights:true,fog:true,vertexColors:true,uniforms,
     vertexShader:`
       #include <common>
-      #include <bsdfs>
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
       attribute float finishId;
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
+      float fifth(float x){
+        float square=x*x;
+        return square*square*x;
+      }
       void main(){
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mvPosition;
@@ -716,11 +725,17 @@ function mobileRigidMaterial(){
         if(finishId<1.5){
           vec3 n=normalize(normalMatrix*normal);
           vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
+          vec3 viewDir=normalize(-mvPosition.xyz);
           for(int i=0;i<NUM_DIR_LIGHTS;i++){
             vec3 d=directionalLights[i].direction;
             vec3 energy=directionalLights[i].color*max(dot(n,d),0.);
             light+=energy;
-            if(finishId>.5) highlight+=energy*BRDF_BlinnPhong(d,normalize(-mvPosition.xyz),n,metalSpecular,25.);
+            if(finishId>.5){
+              vec3 halfDir=normalize(d+viewDir);
+              float gloss=fifth(fifth(saturate(dot(n,halfDir))));
+              vec3 fresnel=mix(metalSpecular,vec3(1.),fifth(1.-saturate(dot(viewDir,halfDir))));
+              highlight+=energy*fresnel*(3.375*RECIPROCAL_PI*gloss);
+            }
           }
           baseLight*=light*RECIPROCAL_PI;
         }
@@ -1054,7 +1069,7 @@ function instrumentWeapon(g,action,slot,tier){
     // Knurled ocular bezel and four luminous index marks around the clear aperture.
     for(let i=0;i<24;i++){
       const a=tau*i/24, cardinal=i%6===0;
-      const tick=box(g,cardinal?trim:dark,.059*Math.sin(a),.218+.059*Math.cos(a),-.628,
+      const tick=inlay(g,cardinal?trim:dark,.059*Math.sin(a),.218+.059*Math.cos(a),-.628,
         cardinal?.008:.004,cardinal?.016:.008,.006,cardinal);
       tick.rotation.z=-a;
     }
@@ -1086,7 +1101,7 @@ function instrumentWeapon(g,action,slot,tier){
   box(mount,bare,0,y-.013,z+.009,.099,.003,.003);
   const bars=[];
   for(let i=0;i<5;i++){
-    const lamp=box(mount,trim,(i-2)*.018,y,z+.010,.013,.014,.004,true);
+    const lamp=inlay(mount,trim,(i-2)*.018,y,z+.010,.013,.014,.004);
     lamp.userData.bar=i+1;
     if(!touch){ lamp.userData.animateSeparately=true; bars.push(lamp); }
   }
@@ -1267,13 +1282,13 @@ function forgeGuardian(g,crown,core,k,palette){
     const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
     const tooth=box(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
     tooth.rotation.z=-a;
-    box(core,i%3?palette:trim,dx*.76,dy*.76,1.34,3.28/teeth,.078,.05,true).rotation.z=-a;
+    inlay(core,i%3?palette:trim,dx*.76,dy*.76,1.34,3.28/teeth,.078,.05).rotation.z=-a;
   }
   for(const side of [-1,1]){
     // Layered cheek guards frame the visor without obscuring the chest.
     mesh(g,"oct",armor,side*.48,4.16,.35,.73,1,.69).rotation.z=-side*.36;
     box(g,trim,side*.40,4.32,.697,.55,.075,.08).rotation.z=-side*.32;
-    box(g,palette,side*.29,4.11,.723,.36,.082,.04,true).rotation.z=-side*.23;
+    inlay(g,palette,side*.29,4.11,.723,.36,.082,.04).rotation.z=-side*.23;
     for(let i=0;i<3;i++){
       const shield=mesh(g,"oct",i===1?armor:0x344251,side*(.62+i*.29),1.55-i*.12,.48,.76,1.75-i*.16,.78);
       shield.rotation.z=side*(.24+i*.17);
@@ -1284,7 +1299,7 @@ function forgeGuardian(g,crown,core,k,palette){
       for(let i=0;i<2;i++){
         const x=side*(2.56+i*.61);
         box(crown,armor,x,4.18,-.25,.46,2.22-i*.64,.78);
-        box(crown,palette,x,4.25,.156,.11,1.65-i*.64,.04,true);
+        inlay(crown,palette,x,4.25,.156,.11,1.65-i*.64,.04);
         box(crown,trim,x,5.25-i*.32,-.25,.58,.12,.82);
       }
     }else{
@@ -1311,7 +1326,7 @@ function guardianModel(k) {
     for(let i=0;i<5;i++){
       const rib=box(g,i%2?edge:smoke,sign*(.96+i*.15),2.3+i*.33,.57+i*.06,1.75-i*.14,.18,.49);
       rib.rotation.z=sign*(.47-i*.1);
-      const seam=box(g,palette,sign*(.72+i*.18),2.36+i*.33,.86+i*.06,.64,.038,.04,true);
+      const seam=inlay(g,palette,sign*(.72+i*.18),2.36+i*.33,.86+i*.06,.64,.038,.04);
       seam.rotation.z=rib.rotation.z;
     }
     mesh(g,"oct",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
@@ -1323,7 +1338,7 @@ function guardianModel(k) {
       const a=.39+i*.46;
       const p=box(crown,smoke,sign*Math.sin(a)*3.65,3.26+Math.cos(a)*3.35,-.58,.60,1.05,.37);
       p.rotation.z=-sign*a;
-      const c=box(crown,0xff9e43,p.position.x,p.position.y,-.358,.08,.69,.05,true);
+      const c=inlay(crown,0xff9e43,p.position.x,p.position.y,-.358,.08,.69,.05);
       c.rotation.z=p.rotation.z;
     }
     mesh(g,"oct",smoke,sign*4.18,2.4,-.35,.39,.78,.51).rotation.z=sign*.63;
