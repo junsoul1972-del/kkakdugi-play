@@ -1,7 +1,14 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const show = (id, visible) => { $(id).hidden = !visible; };
+const show = (id, visible) => {
+  const node=$(id);
+  if(node.hidden!==!visible) node.hidden=!visible;
+};
+function setLabel(id,value){
+  const node=$(id);
+  if(node.textContent!==value) node.textContent=value;
+}
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tau = Math.PI * 2;
@@ -88,7 +95,14 @@ try {
   if(raw) try { profile=readProfile(JSON.parse(raw)); } catch {}
 } catch { persistenceAvailable=false; }
 input.auto=profile.autoAim??touch;
+let savePending=false;
+function flushReward(){
+  if(savePending) save();
+}
+window.addEventListener("pagehide",flushReward);
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushReward(); });
 function save() {
+  savePending=false;
   try { localStorage.setItem("eclipse-front-save-v1", JSON.stringify(profile)); persistenceAvailable=true; }
   catch { persistenceAvailable=false; }
   updateSaveStatus();
@@ -365,7 +379,7 @@ function makeArena(n) {
         #include <colorspace_fragment>
       }`
   }));
-  dome.renderOrder=-10; scene.add(dome); arena.sky=dome;
+  dome.renderOrder=touch?10:-10; scene.add(dome); arena.sky=dome;
   box(arena,0x17252e,0,-.75,0,34,1.25,24);
   box(arena,0x151f28,0,-2.1,0,35,1.35,25);
   for (let ix=0;ix<12;ix++) for(let iz=0;iz<8;iz++) {
@@ -479,6 +493,28 @@ function makeLandmark(parent,index) {
   }
   mesh(parent,"oct",shade,0,index===1?9:8.7,-15.2,index===1?.63:1.42,index===1?3.2:1.57,.56,true);
 }
+// A box face has one normal. Evaluate the arena's fixed Lambert lights once
+// per vertex; retain the original texture, fog and tone map per pixel.
+function mobilePanelMaterial(source){
+  const mat=new T.MeshBasicMaterial({map:source.map});
+  mat.onBeforeCompile=shader=>{
+    const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
+    shader.uniforms.panelSky={value:lightColor(skyLight)};
+    shader.uniforms.panelGround={value:lightColor(skyLight,skyLight.groundColor)};
+    shader.uniforms.panelKey={value:lightColor(artLight)};
+    shader.uniforms.panelRim={value:lightColor(dawnLight)};
+    shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
+    shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
+    shader.vertexShader="uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+      shader.vertexShader.replace("#include <color_vertex>",`
+        #include <color_vertex>
+        vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
+        vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
+          +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
+      `);
+  };
+  return mat;
+}
 function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
@@ -491,9 +527,10 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const id="instance-palette:"+family;
+    const panel=touch&&first.geometry===shape("box")&&first.material.isMeshLambertMaterial;
+    const id=(panel?"panel-palette:":"instance-palette:")+family;
     if(family&&!cache.has(id)){
-      const neutral=first.material.clone();
+      const neutral=panel?mobilePanelMaterial(first.material):first.material.clone();
       neutral.color.setHex(0xffffff);
       cache.set(id,neutral);
     }
@@ -531,18 +568,24 @@ function combineRigidMeshes(parent) {
       }
       material=cache.get(id);
     }
-    const count=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
+    // Preserve shared vertices on turned parts instead of expanding each triangle.
+    const count=meshes.reduce((sum,item)=>sum+item.geometry.attributes.position.count,0);
+    const elements=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
+    const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
+    let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
     const colors=palette?new Uint8Array(count*3):null;
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
       const {index,attributes:{position,normal:normalAttr,uv}}=item.geometry;
-      const vertices=index?.count||position.count;
+      if(indices){
+        const end=index?.count||position.count;
+        for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
+      }
       const shade=item.material.color;
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
-      for(let v=0;v<vertices;v++,offset++){
-        const i=index?index.getX(v):v;
+      for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
         normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
         uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
@@ -551,6 +594,7 @@ function combineRigidMeshes(parent) {
     }
     const geo=new T.BufferGeometry();
     geo.userData.rigidBatch=true;
+    if(indices) geo.setIndex(new T.BufferAttribute(indices,1));
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
@@ -979,6 +1023,21 @@ function enterHome(panel="deploy") {
   releaseLook();
   clearInput(); renderHome(panel);
 }
+let previewAssets=null;
+function primeMobileArena(){
+  if(renderer||entryPending||screen!=="home"||document.hidden) return;
+  try{ init3D(); }catch{ return; }
+  const zone=Math.min(2,profile.cleared);
+  makeArena(zone);
+  camera.position.set(3.8,eyeHeight,8);
+  camera.rotation.set(-.045,.12,0);
+  modelGun(0);
+  held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
+  held.rotation.set(0,.24,.084);
+  previewAssets={index:zone,elite:false};
+  prepareEffects(previewAssets);
+  warmEncounterAssets(previewAssets);
+}
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
   if(entryPending) return;
@@ -1001,30 +1060,41 @@ function requestStart(index,elite=false){
         $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
       }
     }
-  },45);
+  },18);
 }
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
   const begin=performance.now();
-  let previous=0, slow=0, stable=0;
-  for(let i=0;i<12;i++){
-    const now=await new Promise(resolve=>requestAnimationFrame(resolve));
-    if(screen!=="play"||run!==session||graphicsLost) return;
-    const elapsed=now-previous;
-    previous=now;
-    if(i>=2){
-      if(elapsed>35) slow++;
-      stable=elapsed<=35?stable+1:0;
-      if(slow>=2&&mobileRatio>.50){
+  const gl=renderer.getContext();
+  function markFrame(){
+    const marker=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    gl.flush();
+    return marker;
+  }
+  let fence=markFrame(), previous=0, samples=0, stable=0;
+  try{
+    for(let i=0;i<120;i++){
+      const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+      if(screen!=="play"||run!==session||graphicsLost) return;
+      if(now-begin>1800) break;
+      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      if(fence){ gl.deleteSync(fence); fence=null; }
+      const elapsed=now-previous;
+      if(previous){
+        samples++;
+        stable=elapsed<=51?stable+1:0;
+      }
+      if((previous?elapsed>51:now-begin>160)&&mobileRatio>.50){
         mobileRatio=.50;
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=3||now-begin>1300) break;
+      if(stable>=2||samples>=5) break;
+      previous=now;
+      renderFrame();
+      fence=markFrame();
     }
-    renderFrame();
-  }
-  renderFrame();
+  }finally{ if(fence) gl.deleteSync(fence); }
 }
 function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
@@ -1045,7 +1115,12 @@ function start(index,elite=false) {
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
   retireRunVisuals();
-  makeArena(index);
+  const preview=previewAssets;
+  previewAssets=null;
+  if(preview?.index!==index){
+    if(preview) releaseEffects(preview);
+    makeArena(index);
+  }
   modelGun(0);
   const maxHp=124+profile.armor*26+(level()-1)*7;
   run={
@@ -1056,43 +1131,63 @@ function start(index,elite=false) {
     clock:0, between:0, kills:0, reward:0, notice:0, flash:0, shake:0, boss:null, objective:null, radarAt:-1, hudAt:-1, ready:touch, repairs:0,
     augments:{damage:0,pulse:0}
   };
-  const sparkCapacity=touch?96:216;
-  run.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
-  run.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  run.sparkMesh.setColorAt(0,new T.Color(0xffffff));
-  run.sparkMesh.count=0; run.sparkMesh.frustumCulled=false;
-  effectLayer.add(run.sparkMesh);
-  if(touch) run.mobileFx=createMobileEffects();
+  if(preview?.index===index){
+    run.sparkMesh=preview.sparkMesh;
+    run.mobileFx=preview.mobileFx;
+    run.reserveBoss=preview.reserveBoss;
+  }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
-  if(touch) warmEncounterAssets();
+  if(touch){
+    weaponAudio();
+    warmEncounterAssets(run);
+    poseCamera(0);
+  }
   renderFrame();
   updateHud(); show("ready",!run.ready);
 }
-function warmEncounterAssets(){
-  const offer=chapters[run.index];
+function prepareEffects(assets){
+  const sparkCapacity=touch?96:216;
+  assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
+  assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
+  effectLayer.add(assets.sparkMesh);
+  if(touch) assets.mobileFx=createMobileEffects();
+}
+function warmEncounterAssets(assets){
+  const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
+  const key=assets.index+":"+tier+":"+assets.elite;
+  if(assets.reserveBoss&&warmedEncounters.has(key)) return;
+  const offer=chapters[assets.index];
   const types=new Set(offer.rounds.flat());
-  if(run.elite){ types.add("medic"); types.add("sniper"); }
+  if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
   for(const type of types) precache.add(enemyTemplate(type).clone());
-  run.reserveBoss=guardianModel(run.index);
-  renderer.compile(scene,camera);
+  assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
   held.add(rifle.g);
-  renderer.compile(viewScene,viewCamera);
-  const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
-  const key=run.index+":"+tier+":"+run.elite;
   if(!warmedEncounters.has(key)){
     // Upload the visible meshes under the loading panel before the first playable frame.
     const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
     rifle.flash.visible=pistol.flash.visible=true;
-    const instances=[run.sparkMesh,...Object.values(run.mobileFx.pools)];
-    for(const pool of instances) pool.count=1;
+    const instances=[assets.sparkMesh,...Object.values(assets.mobileFx.pools)];
+    const sample=new T.Matrix4();
+    for(const pool of instances){
+      pool.count=pool===assets.sparkMesh?12:2;
+      for(let i=0;i<pool.count;i++){
+        sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
+        pool.setMatrixAt(i,sample);
+        pool.setColorAt(i,pool.material.color);
+      }
+      pool.instanceMatrix.needsUpdate=true;
+      pool.instanceColor.needsUpdate=true;
+    }
     renderer.autoClear=true;
     renderer.render(scene,camera);
     renderer.autoClear=false;
@@ -1103,28 +1198,28 @@ function warmEncounterAssets(){
     viewScene.remove(casing);
     const gl=renderer.getContext();
     if(!gl.isContextLost()){
-      gl.finish();
       warmedEncounters.add(key);
     }
   }
-  weaponAudio();
-  actorLayer.remove(precache,run.reserveBoss.g);
+  actorLayer.remove(precache,assets.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;
-  poseCamera(0);
 }
 function retireRunVisuals(){
   if(!run) return;
   disposeHazards();
   for(const casing of run.player.cases) viewScene.remove(casing.g);
-  effectLayer.remove(run.sparkMesh);
-  run.sparkMesh.dispose();
-  if(run.mobileFx){
-    const {pools,warningFill}=run.mobileFx;
+  releaseEffects(run);
+}
+function releaseEffects(assets){
+  effectLayer.remove(assets.sparkMesh);
+  assets.sparkMesh.dispose();
+  if(assets.mobileFx){
+    const {pools,warningFill}=assets.mobileFx;
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
     warningFill.dispose();
   }
-  const guardian=run.boss||run.reserveBoss;
+  const guardian=assets.boss||assets.reserveBoss;
   if(guardian){
     actorLayer.remove(guardian.g);
     guardian.g.traverse(item=>{
@@ -1310,9 +1405,14 @@ function exitGraphics(toHome=false){
   setModal(screen==="pause"||screen==="upgrade"||screen==="result");
   if(screen==="play"&&run.ready){ $("world").focus?.(); captureLook(); }
 }
-function bank(credit,xp) {
+function bank(credit,xp,defer=false) {
   if(run.elite) credit=Math.round(credit*1.45);
-  profile.credits+=credit; profile.xp+=xp; run.reward+=credit; save();
+  profile.credits+=credit; profile.xp+=xp; run.reward+=credit;
+  if(!defer||!window.requestIdleCallback){ save(); return; }
+  if(!savePending){
+    savePending=true;
+    window.requestIdleCallback(flushReward,{timeout:250});
+  }
 }
 function finish(victory) {
   if(screen!=="play") return;
@@ -1549,7 +1649,7 @@ function damage(enemy, amount, weak=false) {
     return;
   }
   actorLayer.remove(enemy.g);
-  bank(10+run.index*3,18+run.index*4);
+  bank(10+run.index*3,18+run.index*4,touch);
   const p=run.player;
   p.hp=Math.min(p.maxHp,p.hp+(profile.talent==="vamp"?12:5)+(profile.relic===0?5:0));
   burst(enemy.x,.8,enemy.z,foes[enemy.type].color,17);
@@ -1991,7 +2091,7 @@ function syncSparks(){
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
-  $("objective").textContent=boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`;
+  setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
   if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
   const goal=run.objective;
@@ -2001,23 +2101,23 @@ function updateHud() {
     const completed=goal.nodes.filter(node=>node.done).length;
     if(goal.kind==="hold"){
       const progress=Math.round(goal.progress/goal.required*100);
-      $("goal").textContent=`중계기 점령 ${progress}%${completed?" · 완료":goal.contested?" · 적 접근":goal.inside?" · 점령 중":""}`;
+      setLabel("goal",`중계기 점령 ${progress}%${completed?" · 완료":goal.contested?" · 적 접근":goal.inside?" · 점령 중":""}`);
       $("goal-track").firstElementChild.style.transform=`scaleX(${progress/100})`;
-    }else $("goal").textContent=`${goalInfo[goal.kind].label} ${completed}/${goal.nodes.length}`;
+    }else setLabel("goal",`${goalInfo[goal.kind].label} ${completed}/${goal.nodes.length}`);
     updateGoalMarkers(goal);
   }else show("bearing",false);
   show("bossbar",!!boss);
   if(boss){
-    $("bossname").textContent=chapters[run.index].boss;
-    $("phase").textContent=`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`;
+    setLabel("bossname",chapters[run.index].boss);
+    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
-  $("health").textContent=Math.ceil(p.hp)+" / "+p.maxHp;
+  setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
-  $("skills").textContent=`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`;
-  $("ammo").textContent=p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`;
-  $("gunname").textContent=w.name+(input.ads?" · 정밀 조준":"");
-  $("auto").textContent=input.auto?"자동 사격 켜짐":"자동 사격 꺼짐";
+  setLabel("skills",`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
+  setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
+  setLabel("gunname",w.name+(input.ads?" · 정밀 조준":""));
+  setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
   $("auto").setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
@@ -2036,14 +2136,14 @@ function updateCombatFeedback(){
   const danger=Number.isFinite(countdown)&&!run.between;
   show("danger",danger);
   if(danger){
-    $("danger-time").textContent=`${Math.max(.1,countdown).toFixed(1)}초`;
+    setLabel("danger-time",`${Math.max(.1,countdown).toFixed(1)}초`);
     $("danger-fill").style.transform=`scaleX(${clamp(1-countdown/1.6,0,1)})`;
   }
   const visible=impact?.until>run.clock;
   show("impact",visible);
   if(visible){
     const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":impact.armored?"장갑":"";
-    $("impact").textContent=label?`${label} · ${impact.damage}`:String(impact.damage);
+    setLabel("impact",label?`${label} · ${impact.damage}`:String(impact.damage));
     $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
     $("impact").dataset.kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
   }
@@ -2399,4 +2499,8 @@ $("deploy").onclick=()=>renderHome(homePanel==="deploy"?"":"deploy");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
+if(touch){
+  if(window.requestIdleCallback) window.requestIdleCallback(primeMobileArena,{timeout:450});
+  else setTimeout(primeMobileArena,80);
+}
 requestAnimationFrame(frame);
