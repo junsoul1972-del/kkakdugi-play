@@ -250,18 +250,20 @@ const cache = new Map();
 let metalGrain, panelGrain;
 function grain(industrial) {
   const single=touch&&renderer?.capabilities?.isWebGL2;
-  const side=128,channels=single?1:4,data=new Uint8Array(side*side*channels);
+  const side=renderer?.capabilities?.isWebGL2?192:128;
+  const scale=128/side,channels=single?1:4,data=new Uint8Array(side*side*channels);
   let seed=128937;
   for(let y=0;y<side;y++) for(let x=0;x<side;x++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     const noise=seed>>>24;
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
-    const edge=Math.min(x,y,127-x,127-y);
-    const bolt=(Math.min(x,127-x)-10)**2+(Math.min(y,127-y)-10)**2;
+    const u=x*scale,v=y*scale;
+    const edge=Math.floor(Math.min(x,y,side-1-x,side-1-y)*scale);
+    const bolt=(Math.min(u,128-u)-10)**2+(Math.min(v,128-v)-10)**2;
     const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
-      y>105&&y<110&&x>42&&x<85&&x%5<3?-52:0):
-      (y%37===1&&x>30&&x<104?21:0);
+      v>105&&v<110&&u>42&&u<85&&u%5<3?-52:0):
+      (y%37===1&&u>30&&u<104?21:0);
     const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
@@ -276,6 +278,10 @@ function grain(industrial) {
     for(let w=side;w>=1;w>>=1){
       map.mipmaps.push({data:src,width:w,height:w});
       if(w===1) break;
+      if(w===3){
+        src=Uint8Array.of(Math.round(src.reduce((sum,x)=>sum+x,0)/9));
+        continue;
+      }
       const dst=new Uint8Array(w*w/4);
       for(let y=0,k=0;y<w;y+=2) for(let x=0;x<w;x+=2){
         const i=y*w+x,j=i+w;
@@ -827,6 +833,7 @@ function batchStatic(parent,index) {
     const first=items[0], family=first.material.userData.mobileBatch;
     const floor=touch&&first.geometry===shape("floorStripe");
     const panel=touch&&(floor||first.geometry===shape("box"));
+    if(panel&&!floor) items.sort((a,b)=>a.position.lengthSq()-b.position.lengthSq());
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
       const neutral=panel?mobilePanelMaterial(palette.map,deckShade(index)):first.material.clone();
@@ -842,7 +849,9 @@ function batchStatic(parent,index) {
     }
     const surface=touch&&!panel&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
     const batch=new T.InstancedMesh(geometry,surface,items.length);
-    if(floor) batch.renderOrder=2;
+    // Opaque actors occlude the architecture. Submit nearby cover before
+    // the distant skyline so hidden fragments can fail depth testing early.
+    if(panel) batch.renderOrder=floor?2:1;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -917,12 +926,18 @@ function mobileRigidMaterial(){
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
+  uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
   const mat=new T.ShaderMaterial({
-    lights:true,fog:true,vertexColors:true,uniforms,
+    lights:true,fog:true,toneMapped:false,vertexColors:true,uniforms,
     vertexShader:`
       #include <common>
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      vec3 displayMetal(vec3 v){
+        return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;
+      }
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
@@ -952,8 +967,14 @@ function mobileRigidMaterial(){
               highlight+=energy*fresnel*(3.375*RECIPROCAL_PI*gloss);
             }
           }
-          baseLight*=light*RECIPROCAL_PI;
-        }
+          vec3 albedo=baseLight*light*RECIPROCAL_PI;
+          baseLight=displayMetal(albedo+highlight);
+          if(finishId>.5){
+            // Interpolate the brushed finish in display space. Keep the
+            // specular lobe independent of the grain, as on the receiver.
+            highlight=(baseLight-displayMetal(albedo*.64+highlight))/.36;
+          }
+        }else baseLight=sRGBTransferOETF(vec4(color.rgb,1.)).rgb;
       }`,
     fragmentShader:`
       #include <common>
@@ -962,12 +983,9 @@ function mobileRigidMaterial(){
       varying vec3 baseLight, highlight, surface;
       void main(){
         vec3 rgb=baseLight;
-        if(surface.z<1.5){
-          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).r+highlight;
-          rgb=toneMapping(rgb);
-        }
+        if(surface.z>.5&&surface.z<1.5)
+          rgb+=highlight*(texture2D(metalMap,surface.xy).r-1.);
         gl_FragColor=vec4(rgb,1.);
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }`
   });
@@ -1392,8 +1410,8 @@ function instrumentWeapon(g,action,slot,tier){
       }
     }
     // Knurled ocular bezel and four luminous index marks around the clear aperture.
-    for(let i=0;i<24;i++){
-      const a=tau*i/24, cardinal=i%6===0;
+    for(let i=0;i<36;i++){
+      const a=tau*i/36, cardinal=i%9===0;
       const tick=inlay(g,cardinal?trim:dark,.059*Math.sin(a),.218+.059*Math.cos(a),-.628,
         cardinal?.008:.004,cardinal?.016:.008,.006,cardinal);
       tick.rotation.z=-a;
@@ -1645,7 +1663,7 @@ function forgeGuardian(g,crown,core,k,palette){
   const armor=[0x395a69,0x423c58,0x532631][k];
   // The eye and its segmented aperture share a pivot at the weak point.
   core.position.y=2.99;
-  const teeth=8+2*k;
+  const teeth=12+3*k;
   // Bright radial ticks sit behind the turning aperture, on the fixed hull.
   for(let i=0;i<24;i++){
     const a=tau*i/24;
