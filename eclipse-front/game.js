@@ -448,21 +448,26 @@ function adjustMobileResolution(frameTime) {
   const target=1000/45;
   if(frameTime>target) missedRefreshes++;
   frameMs+=(Math.min(50,frameTime)-frameMs)*.09;
-  resolutionTime+=frameTime;
-  if(++resolutionFrames<10 || resolutionTime<550) return;
-  const stressed=resolutionTime/resolutionFrames>target+.35;
+  resolutionTime+=Math.min(50,frameTime);
+  // Thirty samples cover complete 60 Hz cadence patterns at 45 and 50 FPS.
+  // A single late refresh should not trigger an expensive canvas resize.
+  if(++resolutionFrames<30 && resolutionTime<950) return;
+  const average=resolutionTime/resolutionFrames;
+  const stressed=average>target+.65&&missedRefreshes>=4;
   const smooth=missedRefreshes<=2&&frameMs<19;
   resolutionFrames=0; resolutionTime=0; missedRefreshes=0;
   if(stressed){
     fastFrames=0;
     slowWindows++;
-    const floor=slowWindows>=4?.72:.84;
-    const lower=Math.max(floor,mobileRatio*(frameMs>31?.80:.90));
+    // Raster work scales with area. Estimate the new linear scale once
+    // instead of cycling through several intermediate framebuffer sizes.
+    const floor=slowWindows>=3||average>=35?.72:.84;
+    const lower=Math.max(floor,mobileRatio*Math.sqrt(20/average));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
     if(!smooth){ fastFrames=0; return; }
-    if(++fastFrames<5+Math.min(slowWindows,4)*2) return;
+    if(++fastFrames<4+Math.min(slowWindows,3)) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.1);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
