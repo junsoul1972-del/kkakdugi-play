@@ -1616,9 +1616,11 @@ function primeMobileArena(){
   cullArena();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
-  // Queue shader linking before building the rigs. Draw only once, after all
-  // programs have been submitted, so link queries cannot stall behind draws.
+  // Link the shared weapon/actor program while the actual rigs are built.
+  const sample=new T.Mesh(shape("box"),mobileRigidMaterial());
+  scene.add(sample);
   renderer.compile(scene,camera);
+  scene.remove(sample);
   renderer.compile(viewScene,viewCamera);
   renderer.getContext().flush();
   modelGun(0);
@@ -1666,8 +1668,12 @@ async function settleOpening(session){
   }
   let fence=markFrame();
   try{
-    for(let i=0;i<120;i++){
-      const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+    for(;;){
+      // Yield to the event loop before polling a WebGL fence. A timer
+      // lets the HUD join the next paint as soon as the GPU is ready.
+      if(fence) await new Promise(resolve=>setTimeout(resolve,8));
+      else await new Promise(resolve=>requestAnimationFrame(resolve));
+      const now=performance.now();
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
@@ -1748,7 +1754,7 @@ function prepareEffects(assets){
 }
 function primeEffects(assets,draw){
   const instances=assets.mobileFx.list;
-  const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
+  const preview={x:3.32,y:1.39,z:4,size:.38,tint:new T.Color(0xffcc83)};
   streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
   const sample=new T.Matrix4();
   for(const pool of instances){
@@ -1809,16 +1815,14 @@ function warmEncounterAssets(assets){
     casing.position.set(.1,0,-.58);
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
-    // Use the combat viewport from the first draw, limiting only pixel work.
-    const clip=renderer.getScissor(new T.Vector4());
-    const clipped=renderer.getScissorTest();
-    renderer.setScissor(Math.max(0,innerWidth/2-88),Math.max(0,innerHeight/2-88),176,176);
-    renderer.setScissorTest(true);
+    const viewport=renderer.getViewport(new T.Vector4());
+    const scale=Math.min(1,128/Math.max(viewport.z,viewport.w));
+    renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       renderer.compile(actorLayer,camera,scene);
       renderer.compile(viewScene,viewCamera);
       primeEffects(assets,primeDrawPaths);
-    }finally{ renderer.setScissor(clip); renderer.setScissorTest(clipped); }
+    }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
     const gl=renderer.getContext();
@@ -3062,6 +3066,20 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
+  if(previewSparks&&touch){
+    // Exercise the first dynamic tracer upload below the deck without
+    // advancing gameplay, consuming ammunition or emitting sound.
+    const {pools,transform}=run.mobileFx;
+    const trace=pools.tracers;
+    transform.position.set(3,-.45,3);
+    transform.rotation.set(0,0,0);
+    transform.scale.set(.018,.018,1);
+    transform.updateMatrix();
+    trace.setMatrixAt(0,transform.matrix);
+    trace.setColorAt(0,previewSparks[0].tint);
+    trace.count=1;trace.visible=true;
+    uploadInstances(trace);
+  }
   drawLayers();
 }
 function step(dt,present=true) {
@@ -3279,7 +3297,10 @@ function toggleAuto() {
   if(screen==="play") updateHud();
 }
 $("auto").onclick=toggleAuto;
-$("deploy").onclick=()=>renderHome(homePanel==="deploy"?"":"deploy");
+$("deploy").onclick=()=>{
+  if(touch&&homePanel!=="deploy") weaponAudio();
+  renderHome(homePanel==="deploy"?"":"deploy");
+};
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
