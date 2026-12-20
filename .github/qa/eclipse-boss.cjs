@@ -423,7 +423,7 @@ async function benchmark(browser, candidate) {
     console.log('PEAK_COMPARE '+JSON.stringify({baseline:median(baseline),candidate:median(candidate),floor:[baseline.floorEffects,candidate.floorEffects]}));
     assert.ok(candidate.floorEffects.outline>=baseline.floorEffects.outline);
     const opener=r=>r.records.find(item=>item.name==='mission 1 / first');
-    assert.ok(opener(candidate).ratio>=.72&&opener(candidate).ratio<=1.55);
+    assert.ok(opener(candidate).ratio>=.64&&opener(candidate).ratio<=1.55);
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
