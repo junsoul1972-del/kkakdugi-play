@@ -240,6 +240,7 @@ let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight,
 let viewScene, viewCamera, held, gunRig;
 let damageOverlay;
 let frontPass=false;
+const spentDepth=[0x1801]; // WebGL2 DEPTH attachment on the default framebuffer
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -852,7 +853,7 @@ function buildPanels(parent,items,floor,palette,index){
       attribute vec4 lit,shade;
       varying vec2 grainUV;
       varying vec3 floorCoord;
-      varying vec3 base,delta;
+      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 base,delta;
       void main(){
         floorCoord=vec3(position.xz/vec2(34.,24.)+.5,lit.a);
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
@@ -867,7 +868,7 @@ function buildPanels(parent,items,floor,palette,index){
       uniform sampler2D grain,deck;
       varying vec3 floorCoord;
       varying vec2 grainUV;
-      varying vec3 base,delta;
+      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 base,delta;
       void main(){
         vec3 rgb=base;
         if(any(notEqual(delta,vec3(0.)))) rgb+=delta*(texture2D(grain,grainUV).r-1.);
@@ -973,6 +974,7 @@ function mobileRigidMaterial(){
   const id="mobile-rigid";
   if(cache.has(id)) return cache.get(id);
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
+  uniforms.burst={value:new T.Vector4(0,0,0,0)};
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
   uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
@@ -995,6 +997,7 @@ function mobileRigidMaterial(){
         return encodeRig(ACESFilmicToneMapping(v));
       }
       uniform vec3 metalSpecular;
+      uniform vec4 burst;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
         float square=x*x;
@@ -1012,6 +1015,12 @@ function mobileRigidMaterial(){
           vec3 n=normalize(normalMatrix*normal);
           vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
           vec3 viewDir=normalize(-mvPosition.xyz);
+          if(burst.w>0.){
+            vec3 toFlash=burst.xyz-mvPosition.xyz;
+            float dist2=dot(toFlash,toFlash)+.002;
+            float incidence=max(0.,dot(n,toFlash))*inversesqrt(dist2);
+            light+=vec3(1.,.385,.095)*(burst.w*incidence/(.022+dist2));
+          }
           for(int i=0;i<NUM_DIR_LIGHTS;i++){
             vec3 d=directionalLights[i].direction;
             vec3 energy=directionalLights[i].color*max(dot(n,d),0.);
@@ -1954,6 +1963,9 @@ function requestStart(index,elite=false){
   entryPending=true;
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
+  // Start offline gunshot rendering during the input gesture, in parallel
+  // with the first animation frame and its GPU fences.
+  weaponAudio();
   async function enter(){
     try {
       start(index,elite);
@@ -2050,7 +2062,7 @@ function start(index,elite=false) {
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
   if(touch){
-    weaponAudio();
+    if(!entryPending) weaponAudio();
     warmEncounterAssets(run);
   }
   if(touch&&entryPending){
@@ -2151,7 +2163,7 @@ function warmEncounterAssets(assets){
     try{
       // The menu has already linked the shared actor program.
       if(assets!==previewAssets) renderer.compile(actorLayer,camera,scene);
-      renderer.compile(held,viewCamera,viewScene);
+      // The immediate draw initializes the same weapon materials and VAOs.
       primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
@@ -2863,7 +2875,7 @@ function mobileParticles(){
     vertexShader:`
       attribute vec4 centerRadius;
       attribute vec3 tint;
-      varying vec3 effectColor;
+      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 effectColor;
       void main(){
         vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
         center.xy+=position.xy*max(centerRadius.w,-centerRadius.w*position.z);
@@ -2871,7 +2883,7 @@ function mobileParticles(){
         effectColor=tint;
       }`,
     fragmentShader:`
-      varying vec3 effectColor;
+      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 effectColor;
       void main(){
         gl_FragColor=vec4(effectColor,1.);
       }`
@@ -2913,12 +2925,12 @@ function effectSurface(alpha=1){
     vertexShader:`
       #include <colorspace_pars_fragment>
       uniform float alpha;
-      varying vec4 tint;
+      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec4 tint;
       void main(){
         tint=sRGBTransferOETF(vec4(instanceColor,alpha));
         gl_Position=projectionMatrix*(modelViewMatrix*(instanceMatrix*vec4(position,1.)));
       }`,
-    fragmentShader:`varying vec4 tint;
+    fragmentShader:`${renderer.capabilities?.isWebGL2?"flat ":""}varying vec4 tint;
       void main(){gl_FragColor=tint;}`
   });
   if(alpha===1) cache.set("effect-surface",surface);
@@ -3428,6 +3440,12 @@ function drawLayers(){
     // the lens and damage vignette in the last pass for correct blending.
     const gl=renderer.getContext(),sky=scene.background;
     const mask=viewCamera.layers.mask;
+    const burst=cache.get("mobile-rigid")?.uniforms.burst.value;
+    if(burst&&gunRig?.flash.visible){
+      gunRig.flash.updateWorldMatrix(true,false);
+      const e=gunRig.flash.matrixWorld.elements;
+      burst.set(e[12],e[13],e[14],(run?.player?.muzzle||.04)*5);
+    }
     renderer.setClearColor(sky);
     scene.background=null;
     try{
@@ -3435,12 +3453,15 @@ function drawLayers(){
       gl.depthRange(0,.125);
       renderer.render(viewScene,viewCamera);
       renderer.autoClear=false;
+      if(burst) burst.w=0;
       gl.depthRange(.125,1);
       renderer.render(scene,camera);
       gl.depthRange(0,.125);
       viewCamera.layers.set(1);
       renderer.render(viewScene,viewCamera);
+      gl.invalidateFramebuffer?.(gl.FRAMEBUFFER,spentDepth);
     }finally{
+      if(burst) burst.w=0;
       gl.depthRange(0,1);
       scene.background=sky;
       viewCamera.layers.mask=mask;
