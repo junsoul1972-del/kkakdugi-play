@@ -331,7 +331,7 @@ function init3D() {
   const options={canvas,antialias:!touch,alpha:false,powerPreference:"high-performance"};
   if(touch){
     const context=canvas.getContext("webgl2",{antialias:false,alpha:false,depth:true,stencil:false,
-      powerPreference:options.powerPreference,desynchronized:true});
+      powerPreference:options.powerPreference,desynchronized:false});
     if(context) options.context=context;
   }
   renderer=new T.WebGLRenderer(options);
