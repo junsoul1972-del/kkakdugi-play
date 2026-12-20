@@ -381,7 +381,9 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
+  // Match the first fallback rung so a slow opening does not trigger a
+  // second allocation for a two-percentage-point size change.
+  mobileRatio=Math.min(devicePixelRatio,touch?.44:1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -1704,6 +1706,10 @@ function primeMobileArena(){
   renderer.compile(scene,camera);
   scene.remove(sample);
   renderer.compile(viewScene,viewCamera);
+  // Queue immutable texture transfers while the CPU builds the two rigs.
+  renderer.initTexture(panelGrain);
+  renderer.initTexture(metalGrain);
+  renderer.initTexture(cache.get("panel-palette").uniforms.palette.value);
   renderer.getContext().flush();
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
@@ -1826,7 +1832,6 @@ function start(index,elite=false) {
   if(touch){
     weaponAudio();
     warmEncounterAssets(run);
-    poseCamera(0);
   }
   renderFrame(touch?openingSparks:undefined);
   updateHud(); show("ready",!run.ready);
