@@ -1272,11 +1272,11 @@ function rifleModel(g,mag,action) {
   turned(g,"rounded scope",dark,[[.053,-.817],[.068,-.817],[.075,-.802],[.075,-.785],[.059,-.773],[.058,-.681],[.067,-.67],[.067,-.644],[.058,-.633],[.050,-.633],[.05,-.669],[.047,-.782],[.053,-.817]],0,.218);
   turned(g,"optic rear ring",steel,[[.050,-.656],[.064,-.656],[.068,-.649],[.067,-.636],[.058,-.629],[.050,-.629],[.050,-.656]],0,.218);
   turned(g,"optic copper seal",accent,[[.049,-.634],[.052,-.627],[.054,-.627],[.055,-.633]],0,.218);
-  for(let i=0;i<32;i++){
-    const angle=i*Math.PI/16;
-    const mark=inlay(g,i%8===0?0xffb360:0xb6c6bd,.059*Math.sin(angle),.218+.059*Math.cos(angle),-.628,
-      i%8===0?.003:.0013,i%8===0?.008:.004,.001);
-    mark.rotation.z=-angle;
+  for(let i=0;i<4;i++){
+    const angle=(i+.5)*Math.PI/2;
+    const x=.059*Math.sin(angle),y=.218+.059*Math.cos(angle);
+    hardware(g,"optic fastener",bare,x,y,-.623,.0046,.005);
+    inlay(g,dark,x,y,-.620,.006,.0013,.0006,false).rotation.z=angle;
   }
   const dial=hardware(g,"optic dial",steel,.078,.219,-.718,.024,.031);
   dial.rotation.y=Math.PI/2;
@@ -3465,8 +3465,8 @@ function poseCamera(dt) {
   p.adsBlend=ramp(0,1,p.aimTime);
   // Magnification is the ratio of focal lengths, not of FOV angles.
   const magnification=1+(p.slot===0?1.5:.5)*p.adsBlend;
-  const fov=360/Math.PI*Math.atan(Math.tan(67*Math.PI/360)/magnification)+(p.dashTime>0?4:0);
-  if(Math.abs(camera.fov-fov)>.025){ camera.fov=fov; camera.updateProjectionMatrix(); }
+  const fov=(p.adsBlend?360/Math.PI*Math.atan(Math.tan(67*Math.PI/360)/magnification):67)+(p.dashTime>0?4:0);
+  if(camera.fov!==fov){ camera.fov=fov; camera.updateProjectionMatrix(); }
   const opticFov=55+((p.slot===0?16:36)-55)*p.adsBlend;
   if(viewCamera.fov!==opticFov){ viewCamera.fov=opticFov; viewCamera.updateProjectionMatrix(); }
   p.stride+=dt*(p.dashTime>0?18:p.moving?12:2);
@@ -3611,6 +3611,7 @@ function step(dt,present=true) {
 }
 function presentCombat(dt){
   const p=run.player;
+  poseCamera(dt);
   const cross=$("cross");
   const state=p.hitConfirm>0?2:run.hasAimLock?1:0;
   if(run.reticle!==state){
@@ -3633,7 +3634,6 @@ function presentCombat(dt){
       cross.style.setProperty("--spread",radius+"px");
     }
   }
-  poseCamera(dt);
   if(run.clock>=run.hudAt){
     run.hudAt=run.clock+(touch?.062:.036);
     // Stagger canvas painting and text updates, with a deadline on slow screens.

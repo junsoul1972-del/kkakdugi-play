@@ -26,7 +26,7 @@ for(const mobile of [true,false]){
    await p.evaluate(()=>reload());const c=await advance(16);assert.equal(c[4],0);
    const d=await advance(150);assert.equal(d[4],slot+1);
    if(mobile)await p.locator('#touch-aim').tap();else await p.mouse.up({button:'right'});
-   const e=await advance(24);assert(!e[3]&&e[0]===67&&e[1]===55);
+   const e=await advance(24);console.log("OPTICS OUT "+JSON.stringify(e));assert(!e[3]&&e[0]===67&&e[1]===55);
  }
  if(mobile){
    await p.setViewportSize({width:412,height:839});await p.evaluate(()=>{resize();start(0);input.auto=true});

@@ -115,4 +115,3 @@ body.touch #home{background-color:#031214}
 #cross.ads:not(.scope) b{opacity:0}
 #touch-aim[aria-pressed="true"]{color:#051e24;background:#84efdc;border-color:#c3fff4}
 body.touch .touch-actions button:last-child{grid-column:auto}
-
