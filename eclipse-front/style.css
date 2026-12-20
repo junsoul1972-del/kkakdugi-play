@@ -68,3 +68,9 @@ body.touch #touch-fire{right:max(1.3rem,env(safe-area-inset-right))}
 body.touch #cross,body.touch #impact,body.touch #radar{will-change:transform}
 body.touch #cross{filter:none}
 body.touch #cross :is(i,b){box-shadow:0 1px 2px #000}
+#bossbar[data-state="2"] #bosshp{background:linear-gradient(90deg,#ffac45,#ff7249)}
+#bossbar[data-state="3"] #bosshp{background:linear-gradient(90deg,#ff7844,#ff3d58)}
+#bossbar[data-state="open"]{border-color:#87ffdf;background:#08272df5}
+#bossbar[data-state="open"] #phase{color:#a2ffe9}
+#exposure{position:absolute;bottom:0;left:0;height:3px;width:100%;transform-origin:left;background:linear-gradient(90deg,#4ee3b4,#dcfff6);visibility:hidden}
+#bossbar[data-state="open"] #exposure{visibility:visible}

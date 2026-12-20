@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','1e9a441:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','582cf98:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -206,7 +206,7 @@ async function benchmark(browser, candidate) {
           if(boss.arrival||targets()[0]!==boss||boss.hp!==hp-10||!$('boss-arrival').hidden||run.player.mag[0]!==ammo) throw Error('Boss did not become targetable on landing');
           const initial=boss.crown.scale.x;
           boss.hp=boss.max*.30; boss.time=1;for(let t=0;t<20;t++)bossStep(1/60);renderFrame();
-          if(boss.phase!==3||boss.crown.scale.x<=initial||boss.coreGroup.scale.x<=1||Math.abs(boss.coreGroup.position.y-2.99)>.01)throw Error("phase armor");
+          updateHud();if($("bossbar").dataset.state!=="open"||!$("exposure").style.transform.startsWith("scaleX("))throw Error("exposure timer");if(boss.phase!==3||boss.crown.scale.x<=initial||boss.coreGroup.scale.x<=1||Math.abs(boss.coreGroup.position.y-2.99)>.01)throw Error("phase armor");
           report.push({index:index+1,weaponProtected:true,descent:true,landed:true,iris:boss.coreGroup.scale.x,crown:boss.crown.scale.x});
         }
         profile=readProfile({muted:true}); start(0);

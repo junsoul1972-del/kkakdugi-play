@@ -834,7 +834,7 @@ function mobileRigidMaterial(){
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float finishId=color.a*2.;
-        surface=vec3(uv,finishId);
+        surface=vec3(uv*4.,finishId);
         baseLight=color.rgb;
         highlight=vec3(0.);
         if(finishId<1.5){
@@ -905,7 +905,12 @@ function combineRigidMeshes(parent) {
     const elements=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
     const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
     let cursor=0;
-    const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
+    // Keep positions exact for culling. Align normals and texture coordinates
+    // to four bytes each, retaining signed UVs on bevels and turned metal.
+    const packed=key==="rigid";
+    const positions=new Float32Array(count*3);
+    const normals=packed?new Int8Array(count*4):new Float32Array(count*3);
+    const uvs=packed?new Int16Array(count*2):new Float32Array(count*2);
     // Pack the finish into the fourth byte to avoid RGB8 repacking on mobile.
     const stride=key==="rigid"?4:3;
     const colors=palette?new Uint8Array(count*stride):null;
@@ -928,8 +933,20 @@ function combineRigidMeshes(parent) {
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
-        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
-        uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
+        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
+        if(packed){
+          const j=offset*4;
+          normals[j]=Math.round(127*normal.x);
+          normals[j+1]=Math.round(127*normal.y);
+          normals[j+2]=Math.round(127*normal.z);
+          if(code===128){
+            uvs[offset*2]=Math.round(clamp(uv.getX(i),-4,4)*8191.75);
+            uvs[offset*2+1]=Math.round(clamp(uv.getY(i),-4,4)*8191.75);
+          }
+        }else{
+          normal.toArray(normals,offset*3);
+          uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
+        }
         if(colors){
           const k=offset*stride;
           colors[k]=r; colors[k+1]=g; colors[k+2]=b;
@@ -942,8 +959,8 @@ function combineRigidMeshes(parent) {
     if(indicators.length) geo.userData.indicators=indicators;
     if(indices) geo.setIndex(new T.BufferAttribute(indices,1));
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
-    geo.setAttribute("normal",new T.BufferAttribute(normals,3));
-    geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
+    geo.setAttribute("normal",new T.BufferAttribute(normals,packed?4:3,packed));
+    geo.setAttribute("uv",new T.BufferAttribute(uvs,2,packed));
     if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,stride,true));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
@@ -1278,7 +1295,8 @@ function instrumentWeapon(g,action,slot,tier){
     box(action,accent,0,.054,-.229,.026,.005,.002).rotation.z=.64;
     for(const side of [-1,1]){
       box(action,grip,side*.048,.061,-.266,.016,.057,.016).rotation.z=-side*.19;
-      box(action,trim,side*.044,.142,-.301,.012,.009,.005,true);
+      inlay(action,trim,side*.044,.142,-.301,.012,.009,.005);
+      inlay(action,accent,side*.047,.132,-.299,.017,.0025,.003);
       for(let i=0;i<4;i++) box(action,bare,side*.048,.111,-.456-i*.018,.019,.006,.006);
     }
   }
@@ -1346,15 +1364,26 @@ function stamp(parent,text,x,y,z,lens=false) {
   if(!document.createElement) return;
   const id="stamp:"+text;
   if(!cache.has(id)){
-    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?64:48;
+    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?128:48;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
     ctx.fillText(text,6,21,243);
     ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
     for(let i=0;i<24;i++) ctx.fillRect(82+i*7,37,i%3===0?4:2,6);
     if(lens){
-      ctx.fillStyle="rgba(104,173,171,.18)";
-      ctx.fillRect(0,48,256,16);
+      // Lens coating and range marks share the receiver texture and draw.
+      const glass=ctx.createRadialGradient(128,88,8,128,88,40);
+      glass.addColorStop(0,"rgba(67,205,198,.045)");
+      glass.addColorStop(.78,"rgba(31,122,140,.19)");
+      glass.addColorStop(1,"rgba(125,238,234,.58)");
+      ctx.fillStyle=glass;ctx.fillRect(88,48,80,80);
+      ctx.strokeStyle="rgba(169,255,242,.78)";ctx.lineWidth=2;
+      for(const start of [.12,Math.PI+.12]){
+        ctx.beginPath();ctx.arc(128,88,30,start,start+1.02);ctx.stroke();
+      }
+      ctx.fillStyle="#a6e8e1";
+      for(const x of [98,146]) ctx.fillRect(x,87,12,2);
+      for(let i=0;i<3;i++) ctx.fillRect(123+i,101+6*i,10-2*i,1.5);
     }
     // The marking is immutable. Upload the CPU pixels directly on phones
     // instead of synchronizing two canvas contexts during the first shot.
@@ -1376,8 +1405,9 @@ function stamp(parent,text,x,y,z,lens=false) {
     if(lens){
       const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
       const uv=plane.attributes.uv;
-      for(let i=0;i<uv.count;i++) uv.setY(i,.25+.75*uv.getY(i));
-      for(let i=0;i<glass.attributes.uv.count;i++) glass.attributes.uv.setXY(i,.5,.125);
+      for(let i=0;i<uv.count;i++) uv.setY(i,.625+.375*uv.getY(i));
+      const guv=glass.attributes.uv;
+      for(let i=0;i<guv.count;i++) guv.setXY(i,(89+78*guv.getX(i))/256,(1+78*guv.getY(i))/128);
       const combined=new T.BufferGeometry();
       for(const name of ["position","normal","uv"]){
         const a=plane.attributes[name],b=glass.attributes[name];
@@ -1827,8 +1857,18 @@ function primeDrawPaths(){
   }
   actorLayer.traverse(limit);
   held.traverse(limit);
+  // Upload complete instance buffers but only sample each static batch.
+  // Restore the culling result before the first visible frame.
+  const samples=arena.userData.mobileBatches||[];
+  for(const entry of samples){
+    entry.warmCount=entry.batch.count;
+    entry.batch.count=Math.min(4,entry.warmCount);
+  }
   try{ drawLayers(); }
-  finally{ for(const [geo,count] of ranges) geo.setDrawRange(0,count); }
+  finally{
+    for(const entry of samples) entry.batch.count=entry.warmCount;
+    for(const [geo,count] of ranges) geo.setDrawRange(0,count);
+  }
 }
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
@@ -2295,7 +2335,7 @@ function pulse() {
   waveEffect(p.x,p.z,6.9,color.aqua,.38);
   sound(120,.42,.16,"sawtooth",.29);
   for(const enemy of targets()) if(enemy.hp>0 && dist(enemy,p)<6.9){
-    if(enemy===run.boss){ enemy.stun=2.1; damage(enemy,power); }
+    if(enemy===run.boss){ enemy.stun=enemy.exposureDuration=2.1; damage(enemy,power); }
     else { enemy.wind=0; enemy.attack=1.45; damage(enemy,power); }
   }
   const nearby=run.bullets.filter(b=>dist(b,p)<7);
@@ -2806,7 +2846,7 @@ function bossStep(dt) {
   e.stun=Math.max(0,e.stun-dt);
   const phase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
   if(phase>e.phase){
-    e.phase=phase; e.time=1.65; e.stun=.8; run.shake=.55;
+    e.phase=phase; e.time=1.65; e.stun=e.exposureDuration=.8; run.shake=.55;
     clearEnemyFire();
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
     announce(phase===2?"페이즈 2 · 코어 개방":"페이즈 3 · 과부하",1.65);
@@ -2932,6 +2972,9 @@ function updateHud(includeRadar=true) {
   if(boss){
     setLabel("bossname",chapters[run.index].boss);
     setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
+    const bar=$("bossbar"),state=boss.stun>0?"open":String(boss.phase);
+    if(bar.dataset.state!==state) bar.dataset.state=state;
+    if(boss.stun>0) $("exposure").style.transform=`scaleX(${boss.stun/(boss.exposureDuration||2.1)})`;
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
