@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,devices}=require('playwright');
 const url='https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
-const code=file=>execFileSync('git',['show','14bd3d0:eclipse-front/'+file],{maxBuffer:1048576});
+const code=file=>execFileSync('git',['show','d0d32c2:eclipse-front/'+file],{maxBuffer:1048576});
 async function cold(fresh) {
  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
  try{
@@ -10,13 +10,13 @@ async function cold(fresh) {
   p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>{
     const original=requestAnimationFrame.bind(window), windows=[];
-    let last=0,readyAt=0;
+    let last=0,readyAt=0,spikes=[];
     window.measureFirst=new Promise(resolve=>{
       window.requestAnimationFrame=callback=>original(now=>{
         const play=callback.name==="frame" && !entryPending && screen==="play";
         callback(now);
         if(!play)return;
-        if(last) windows.push(now-last);
+        if(last){windows.push(now-last);if(now-last>=95)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length]);}
         else readyAt=now;
         last=now;
         if(windows.length===90){
@@ -24,7 +24,7 @@ async function cold(fresh) {
             const sorted=list.slice().sort((a,b)=>a-b);
             return {p50:sorted[Math.ceil(sorted.length*.5)-1],p95:sorted[Math.ceil(sorted.length*.95)-1],long:list.filter(n=>n>=100).length,count:list.length,max:sorted.at(-1)};
           };
-          resolve({first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:renderer.getPixelRatio()});
+          resolve({spikes,first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:renderer.getPixelRatio()});
         }
       });
     });
@@ -46,6 +46,7 @@ async function cold(fresh) {
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,...result}));
  }finally{await browser.close();}
 }
-(async()=>{await cold(false);await cold(true);})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(let i=0;i<3;i++){await cold(false);await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 

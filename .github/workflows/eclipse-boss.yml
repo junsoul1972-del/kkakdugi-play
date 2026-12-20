@@ -1,7 +1,7 @@
 name: Measure mobile frame pacing
 on:
   push:
-    branches: [qa/eclipse-opening-v10]
+    branches: [qa/eclipse-opening-v11]
 permissions:
   contents: read
 jobs:
@@ -20,4 +20,5 @@ jobs:
         run: node .github/qa/eclipse-cold.cjs
       - name: Play all chapters through enraged phase three
         run: node .github/qa/eclipse-boss.cjs
+
 

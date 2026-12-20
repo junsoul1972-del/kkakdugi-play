@@ -531,18 +531,24 @@ function combineRigidMeshes(parent) {
       }
       material=cache.get(id);
     }
-    const count=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
+    // Preserve shared vertices on turned parts instead of expanding each triangle.
+    const count=meshes.reduce((sum,item)=>sum+item.geometry.attributes.position.count,0);
+    const elements=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
+    const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
+    let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
     const colors=palette?new Uint8Array(count*3):null;
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
       const {index,attributes:{position,normal:normalAttr,uv}}=item.geometry;
-      const vertices=index?.count||position.count;
+      if(indices){
+        const end=index?.count||position.count;
+        for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
+      }
       const shade=item.material.color;
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
-      for(let v=0;v<vertices;v++,offset++){
-        const i=index?index.getX(v):v;
+      for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
         normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
         uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
@@ -551,6 +557,7 @@ function combineRigidMeshes(parent) {
     }
     const geo=new T.BufferGeometry();
     geo.userData.rigidBatch=true;
+    if(indices) geo.setIndex(new T.BufferAttribute(indices,1));
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
@@ -979,6 +986,27 @@ function enterHome(panel="deploy") {
   releaseLook();
   clearInput(); renderHome(panel);
 }
+let previewZone=-1;
+function primeMobileArena(){
+  if(renderer||entryPending||screen!=="home"||document.hidden) return;
+  try{ init3D(); }catch{ return; }
+  const zone=Math.min(2,profile.cleared);
+  makeArena(zone);
+  previewZone=zone;
+  camera.position.set(3.8,eyeHeight,8);
+  camera.rotation.set(-.045,.12,0);
+  modelGun(0);
+  held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
+  held.rotation.set(0,.24,.084);
+  const preview=group(actorLayer);
+  for(const type of new Set(chapters[zone].rounds[0])) preview.add(enemyTemplate(type).clone());
+  renderer.render(scene,camera);
+  renderer.autoClear=false;
+  renderer.clearDepth();
+  renderer.render(viewScene,viewCamera);
+  renderer.autoClear=true;
+  actorLayer.remove(preview);
+}
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
   if(entryPending) return;
@@ -1001,18 +1029,24 @@ function requestStart(index,elite=false){
         $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
       }
     }
-  },45);
+  },18);
 }
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
   const begin=performance.now();
+  const gl=renderer.getContext();
+  const fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  gl.flush();
   let previous=0, slow=0, stable=0;
-  for(let i=0;i<12;i++){
+  try{
+  for(let i=0;i<60;i++){
     const now=await new Promise(resolve=>requestAnimationFrame(resolve));
     if(screen!=="play"||run!==session||graphicsLost) return;
     const elapsed=now-previous;
     previous=now;
-    if(i>=2){
+    if(now-begin>1800) break;
+    if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+    if(i>=1){
       if(elapsed>35) slow++;
       stable=elapsed<=35?stable+1:0;
       if(slow>=2&&mobileRatio>.50){
@@ -1020,11 +1054,11 @@ async function settleOpening(session){
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=3||now-begin>1300) break;
+      if(stable>=3||slow>=4) break;
     }
     renderFrame();
   }
-  renderFrame();
+  }finally{ if(fence) gl.deleteSync(fence); }
 }
 function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
@@ -1045,7 +1079,8 @@ function start(index,elite=false) {
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
   retireRunVisuals();
-  makeArena(index);
+  if(previewZone!==index) makeArena(index);
+  previewZone=-1;
   modelGun(0);
   const maxHp=124+profile.armor*26+(level()-1)*7;
   run={
@@ -1079,12 +1114,10 @@ function warmEncounterAssets(){
   const precache=group(actorLayer);
   for(const type of types) precache.add(enemyTemplate(type).clone());
   run.reserveBoss=guardianModel(run.index);
-  renderer.compile(scene,camera);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
   held.add(rifle.g);
-  renderer.compile(viewScene,viewCamera);
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
   const key=run.index+":"+tier+":"+run.elite;
   if(!warmedEncounters.has(key)){
@@ -1103,7 +1136,6 @@ function warmEncounterAssets(){
     viewScene.remove(casing);
     const gl=renderer.getContext();
     if(!gl.isContextLost()){
-      gl.finish();
       warmedEncounters.add(key);
     }
   }
@@ -2399,4 +2431,8 @@ $("deploy").onclick=()=>renderHome(homePanel==="deploy"?"":"deploy");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
+if(touch){
+  if(window.requestIdleCallback) window.requestIdleCallback(primeMobileArena,{timeout:450});
+  else setTimeout(primeMobileArena,80);
+}
 requestAnimationFrame(frame);
