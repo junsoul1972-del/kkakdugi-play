@@ -34,7 +34,7 @@ async function cold(fresh) {
     const type=name.endsWith('.css')?'text/css':name.endsWith('.html')?'text/html':'application/javascript';
     await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fresh?fs.readFileSync('eclipse-front/'+name):code(name)});
   });
-  assert.equal((await p.goto(url)).status(),200);
+  const opened=Date.now();assert.equal((await p.goto(url)).status(),200);
   await p.locator('#deploy').tap();
   const start=Date.now();
   await p.getByRole('button',{name:'진입',exact:true}).tap();
@@ -45,10 +45,11 @@ async function cold(fresh) {
   assert.ok(result.kills>0);
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}").xp>=18);
   assert.deepEqual(errors,[]);
-  console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,...result}));
+  console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
  }finally{await browser.close();}
 }
 (async()=>{for(let i=0;i<3;i++){await cold(false);await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 
 

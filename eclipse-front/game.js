@@ -1023,26 +1023,20 @@ function enterHome(panel="deploy") {
   releaseLook();
   clearInput(); renderHome(panel);
 }
-let previewZone=-1;
+let previewAssets=null;
 function primeMobileArena(){
   if(renderer||entryPending||screen!=="home"||document.hidden) return;
   try{ init3D(); }catch{ return; }
   const zone=Math.min(2,profile.cleared);
   makeArena(zone);
-  previewZone=zone;
   camera.position.set(3.8,eyeHeight,8);
   camera.rotation.set(-.045,.12,0);
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
-  const preview=group(actorLayer);
-  for(const type of new Set(chapters[zone].rounds[0])) preview.add(enemyTemplate(type).clone());
-  renderer.render(scene,camera);
-  renderer.autoClear=false;
-  renderer.clearDepth();
-  renderer.render(viewScene,viewCamera);
-  renderer.autoClear=true;
-  actorLayer.remove(preview);
+  previewAssets={index:zone,elite:false};
+  prepareEffects(previewAssets);
+  warmEncounterAssets(previewAssets);
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -1121,8 +1115,12 @@ function start(index,elite=false) {
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
   retireRunVisuals();
-  if(previewZone!==index) makeArena(index);
-  previewZone=-1;
+  const preview=previewAssets;
+  previewAssets=null;
+  if(preview?.index!==index){
+    if(preview) releaseEffects(preview);
+    makeArena(index);
+  }
   modelGun(0);
   const maxHp=124+profile.armor*26+(level()-1)*7;
   run={
@@ -1133,43 +1131,55 @@ function start(index,elite=false) {
     clock:0, between:0, kills:0, reward:0, notice:0, flash:0, shake:0, boss:null, objective:null, radarAt:-1, hudAt:-1, ready:touch, repairs:0,
     augments:{damage:0,pulse:0}
   };
-  const sparkCapacity=touch?96:216;
-  run.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
-  run.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  run.sparkMesh.setColorAt(0,new T.Color(0xffffff));
-  run.sparkMesh.count=0; run.sparkMesh.frustumCulled=false;
-  effectLayer.add(run.sparkMesh);
-  if(touch) run.mobileFx=createMobileEffects();
+  if(preview?.index===index){
+    run.sparkMesh=preview.sparkMesh;
+    run.mobileFx=preview.mobileFx;
+    run.reserveBoss=preview.reserveBoss;
+  }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
-  if(touch) warmEncounterAssets();
+  if(touch){
+    weaponAudio();
+    warmEncounterAssets(run);
+    poseCamera(0);
+  }
   renderFrame();
   updateHud(); show("ready",!run.ready);
 }
-function warmEncounterAssets(){
-  const offer=chapters[run.index];
+function prepareEffects(assets){
+  const sparkCapacity=touch?96:216;
+  assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
+  assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
+  effectLayer.add(assets.sparkMesh);
+  if(touch) assets.mobileFx=createMobileEffects();
+}
+function warmEncounterAssets(assets){
+  const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
+  const key=assets.index+":"+tier+":"+assets.elite;
+  if(assets.reserveBoss&&warmedEncounters.has(key)) return;
+  const offer=chapters[assets.index];
   const types=new Set(offer.rounds.flat());
-  if(run.elite){ types.add("medic"); types.add("sniper"); }
+  if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
   for(const type of types) precache.add(enemyTemplate(type).clone());
-  run.reserveBoss=guardianModel(run.index);
+  assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
   held.add(rifle.g);
-  const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
-  const key=run.index+":"+tier+":"+run.elite;
   if(!warmedEncounters.has(key)){
     // Upload the visible meshes under the loading panel before the first playable frame.
     const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
     rifle.flash.visible=pistol.flash.visible=true;
-    const instances=[run.sparkMesh,...Object.values(run.mobileFx.pools)];
+    const instances=[assets.sparkMesh,...Object.values(assets.mobileFx.pools)];
     const sample=new T.Matrix4();
     for(const pool of instances){
-      pool.count=pool===run.sparkMesh?12:2;
+      pool.count=pool===assets.sparkMesh?12:2;
       for(let i=0;i<pool.count;i++){
         sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
         pool.setMatrixAt(i,sample);
@@ -1191,24 +1201,25 @@ function warmEncounterAssets(){
       warmedEncounters.add(key);
     }
   }
-  weaponAudio();
-  actorLayer.remove(precache,run.reserveBoss.g);
+  actorLayer.remove(precache,assets.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;
-  poseCamera(0);
 }
 function retireRunVisuals(){
   if(!run) return;
   disposeHazards();
   for(const casing of run.player.cases) viewScene.remove(casing.g);
-  effectLayer.remove(run.sparkMesh);
-  run.sparkMesh.dispose();
-  if(run.mobileFx){
-    const {pools,warningFill}=run.mobileFx;
+  releaseEffects(run);
+}
+function releaseEffects(assets){
+  effectLayer.remove(assets.sparkMesh);
+  assets.sparkMesh.dispose();
+  if(assets.mobileFx){
+    const {pools,warningFill}=assets.mobileFx;
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
     warningFill.dispose();
   }
-  const guardian=run.boss||run.reserveBoss;
+  const guardian=assets.boss||assets.reserveBoss;
   if(guardian){
     actorLayer.remove(guardian.g);
     guardian.g.traverse(item=>{
