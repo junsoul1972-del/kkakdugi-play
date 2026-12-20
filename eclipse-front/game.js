@@ -59,10 +59,29 @@ const keys = new Set();
 const touch = matchMedia("(pointer: coarse)").matches || matchMedia("(hover: none)").matches;
 document.body.classList.toggle("touch", touch);
 show("touch", touch);
-const input = { shoot:false, tap:false, ads:false, auto:touch, stickX:0, stickY:0, yaw:0, pitch:0, lock:false, manualLook:0 };
-const defaults = { xp:0, credits:0, cleared:0, best:[], eliteBest:[], distinctions:{}, weapon:0, armor:0, pulse:0, talent:"", relic:-1, muted:false };
-let profile = { ...defaults };
-try { profile = { ...defaults, ...JSON.parse(localStorage.getItem("eclipse-front-save-v1") || "{}") }; } catch {}
+const input = { shoot:false, tap:0, ads:false, auto:touch, stickX:0, stickY:0, yaw:0, pitch:0, lock:false, manualLook:0 };
+const medals=["완수","신속 대응","무수리"];
+let drag=null, stickId=null, fireId=null;
+function readProfile(saved) {
+  const data=saved&&typeof saved==="object"?saved:{};
+  const integer=(value,max)=>Number.isSafeInteger(value)?clamp(value,0,max):0;
+  const record=values=>chapters.map((_,i)=>integer(values?.[i],86400)||null);
+  const cleared=integer(data.cleared,chapters.length), distinctions={};
+  for(let i=0;i<chapters.length;i++){
+    const savedMedals=data.distinctions?.[i];
+    if(Array.isArray(savedMedals)) distinctions[i]=medals.filter(medal=>savedMedals.includes(medal));
+  }
+  return {
+    cleared,distinctions,best:record(data.best),eliteBest:record(data.eliteBest),
+    xp:integer(data.xp,Number.MAX_SAFE_INTEGER/4),credits:integer(data.credits,Number.MAX_SAFE_INTEGER/4),
+    weapon:integer(data.weapon,5),armor:integer(data.armor,5),pulse:integer(data.pulse,5),
+    talent:talents.some(perk=>perk.key===data.talent)?data.talent:"",
+    relic:Number.isInteger(data.relic)&&data.relic>=0&&data.relic<cleared?data.relic:-1,
+    muted:data.muted===true
+  };
+}
+let profile=readProfile();
+try { profile=readProfile(JSON.parse(localStorage.getItem("eclipse-front-save-v1"))); } catch {}
 function save() {
   try { localStorage.setItem("eclipse-front-save-v1", JSON.stringify(profile)); } catch {}
 }
@@ -969,7 +988,7 @@ function retireRunVisuals(){
     });
   }
 }
-const spawnPoints=[[-12,-7],[12,-7],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
+const spawnPoints=[[-11.1,-6.15],[11.1,-6.15],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
 function advance() {
   run.wave++; run.between=0;
   installGoal(chapters[run.index].goals[run.wave-1]);
@@ -1049,7 +1068,10 @@ function goalStep(dt) {
 }
 function announce(text, time=1.8) { $("notice").textContent=text; run.notice=time; }
 function clearInput() {
-  keys.clear(); input.shoot=false; input.tap=false; input.ads=false; input.stickX=0; input.stickY=0; input.manualLook=0;
+  const pointers=[[$("world"),drag?.id],[$("stick"),stickId],[$("touch-fire"),fireId]];
+  drag=null; stickId=null; fireId=null;
+  for(const [element,id] of pointers) if(id!=null&&element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
+  keys.clear(); input.shoot=false; input.tap=0; input.ads=false; input.stickX=0; input.stickY=0; input.manualLook=0;
   $("stick").firstElementChild.style.transform="";
 }
 function captureLook() {
@@ -1077,7 +1099,7 @@ function finish(victory) {
   const earned=[];
   if(victory){
     bank(chapters[index].reward,180+index*90);
-    const time=Math.round(clock);
+    const time=Math.max(1,Math.round(clock));
     profile.cleared=Math.max(profile.cleared,index+1);
     if(firstClear&&profile.relic<0) profile.relic=index;
     const times=elite?profile.eliteBest:profile.best;
@@ -1297,9 +1319,7 @@ function damage(enemy, amount, weak=false) {
   if(boss){
     burst(enemy.x,3,enemy.z,0xffad67,42); waveEffect(enemy.x,enemy.z,13,0xffbc7a,.65);
     run.between=1.1; run.shake=.9;
-    for(const bullet of run.bullets) if(bullet.g) effectLayer.remove(bullet.g);
-    disposeHazards();
-    run.bullets=[];
+    clearEnemyFire();
     return;
   }
   actorLayer.remove(enemy.g);
@@ -1310,8 +1330,8 @@ function damage(enemy, amount, weak=false) {
 }
 function fire(aim) {
   const p=run.player, w=weapons[p.slot];
-  if(p.reload>0||p.shot>0) return;
-  if(!p.mag[p.slot]){ reload(); return; }
+  if(p.reload>0||p.shot>0) return false;
+  if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
   const accuracy=(input.ads?.32:1)*(p.moving?1.68:1);
   const assist=aim.lock?.12:1;
@@ -1340,7 +1360,7 @@ function fire(aim) {
   gunshot(p.slot);
   if(!hit.enemy){
     if(hit.distance<w.range-.1) burst(end.x,end.y,end.z,color.gold,5);
-    return;
+    return true;
   }
   const {enemy,weak}=hit;
   p.hitConfirm=weak?.19:.12;
@@ -1348,7 +1368,11 @@ function fire(aim) {
   if(enemy===run.boss) factor=enemy.stun>0?(weak?2.0:1.2):(weak?1.26:.5);
   if(enemy.type==="shield" && !weak) factor*=.55;
   const relicBonus=weak&&profile.relic===1?1.19:1;
-  damage(enemy,w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14),weak);
+  const damageValue=w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14);
+  const remaining=enemy.hp;
+  damage(enemy,damageValue,weak);
+  showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak);
+  return true;
 }
 
 function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
@@ -1379,10 +1403,17 @@ function bulletStep(dt) {
   for(const shot of run.bullets){
     shot.life-=dt;
     if(shot.life<=0) continue;
-    shot.x+=shot.dx*dt; shot.z+=shot.dz*dt;
-    if(Math.abs(shot.x)>17||Math.abs(shot.z)>12||blocks(shot.x,shot.z)){
+    const distance=Math.hypot(shot.dx,shot.dz)*dt;
+    if(!distance) continue;
+    const dx=shot.dx*dt/distance,dz=shot.dz*dt/distance;
+    const stop=wallDistance(shot.x,shot.z,dx,dz,distance);
+    const hit=projectileContact(shot,run.player,dx,dz);
+    const traveled=Math.min(stop,hit);
+    shot.x+=dx*traveled; shot.z+=dz*traveled;
+    if(hit<=stop){ shot.life=0; harm(shot.damage); }
+    else if(stop<distance||Math.abs(shot.x)>17||Math.abs(shot.z)>12){
       shot.life=0; burst(shot.x,.85,shot.z,0xffa56d,3);
-    }else if(dist(shot,run.player)<.57){ shot.life=0; harm(shot.damage); }
+    }
     shot.g?.position.set(shot.x,.85,shot.z);
     if(screen!=="play") break;
   }
@@ -1390,6 +1421,13 @@ function bulletStep(dt) {
     if(shot.life<=0&&shot.g) effectLayer.remove(shot.g);
     return shot.life>0;
   });
+}
+function projectileContact(shot,p,dx,dz){
+  const x=p.x-shot.x,z=p.z-shot.z, length2=x*x+z*z, radius2=.57*.57;
+  if(length2<=radius2) return 0;
+  const along=x*dx+z*dz, across2=length2-along*along;
+  if(along<=0||across2>=radius2) return Infinity;
+  return along-Math.sqrt(Math.max(0,radius2-across2));
 }
 function hazard(type,x,z,size,delay,value,angle=0,length=45) {
   if(touch){
@@ -1428,19 +1466,29 @@ function disposeWarning(h) {
   if(!h.g) return;
   effectLayer.remove(h.g); h.fill.material.dispose();
 }
+function clearEnemyFire(){
+  for(const bullet of run.bullets) if(bullet.g) effectLayer.remove(bullet.g);
+  run.bullets=[];
+  disposeHazards();
+}
+function warningCovers(h,p){
+  const dx=p.x-h.x,dz=p.z-h.z;
+  if(h.type==="line"){
+    return Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle))<h.size &&
+      Math.abs(dx*Math.sin(h.angle)+dz*Math.cos(h.angle))<h.length/2;
+  }
+  const d=Math.hypot(dx,dz);
+  return d<h.size&&(h.type!=="ring"||d>h.size-2.5);
+}
 function hazardStep(dt) {
   for(const h of run.hazards){
+    if(h.source?.hp===0){ h.delay=0; disposeWarning(h); continue; }
     h.delay-=dt;
     const progress=clamp(1-h.delay/h.total,0,1);
     if(h.fill) h.fill.material.opacity=.12+progress*.35;
     if(h.delay>0) continue;
-    const p=run.player, dx=p.x-h.x,dz=p.z-h.z;
-    const d=Math.hypot(dx,dz);
-    let struck=d<h.size;
-    if(h.type==="ring") struck=d<h.size && d>h.size-2.5;
-    if(h.type==="line") struck=Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle))<h.size &&
-      Math.abs(dx*Math.sin(h.angle)+dz*Math.cos(h.angle))<h.length/2;
-    if(struck&&(!h.source||clearLine(h.source,p))) harm(h.value);
+    const p=run.player;
+    if(warningCovers(h,p)&&(!h.source||clearLine(h.source,p))) harm(h.value);
     if(h.type==="line"){
       const vx=Math.sin(h.angle)*h.length/2,vz=Math.cos(h.angle)*h.length/2;
       tracer(h.x-vx,.32,h.z-vz,h.x+vx,.32,h.z+vz,0xff975a,.19,h.size*.65);
@@ -1551,7 +1599,7 @@ function normalStep(dt) {
     }else if(e.type==="sniper"&&e.attack<=0&&d<19&&aligned){
       const angle=e.g.rotation.y, length=d+3;
       const laser=hazard("line",e.x+Math.sin(angle)*length/2,e.z+Math.cos(angle)*length/2,.59,.92,23+run.index*2,angle,length);
-      laser.source={x:e.x,z:e.z};
+      laser.source=e;
       tracer(e.x,1.04,e.z,p.x,1.33,p.z,0xff784d,.88,.025);
       sound(395,.13,.075,"triangle",1.8);
       e.attack=3.55; e.wind=.96;
@@ -1570,6 +1618,7 @@ function normalStep(dt) {
   const secured=goalStep(dt);
   if(secured&&!run.combatants.length && run.between===0){
     run.between=2.55;
+    clearEnemyFire();
     bank(23+run.index*7,32);
     p.hp=Math.min(p.maxHp,p.hp+28);
     if(run.wave===3) p.charges=Math.max(p.charges,1);
@@ -1585,9 +1634,7 @@ function bossStep(dt) {
   const phase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
   if(phase>e.phase){
     e.phase=phase; e.time=1.65; e.stun=.8; run.shake=.55;
-    disposeHazards();
-    run.bullets.forEach(b=>{ if(b.g) effectLayer.remove(b.g); });
-    run.bullets=[];
+    clearEnemyFire();
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
     announce(phase===2?"페이즈 2 · 코어 개방":"페이즈 3 · 과부하",1.65);
     sound(68,.6,.16,"sawtooth",2.5);
@@ -1703,7 +1750,38 @@ function updateHud() {
   $("auto").textContent=input.auto?"자동 사격 켜짐":"자동 사격 꺼짐";
   $("auto").setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
+  updateCombatFeedback();
   updateRadar();
+}
+function showImpact(enemy,damage,weak){
+  const previous=run.impact;
+  const combined=previous?.enemy===enemy&&previous.until>run.clock?previous.damage+damage:damage;
+  run.impact={enemy,damage:combined,weak,until:run.clock+(enemy.hp<=0?.84:.48)};
+}
+function updateCombatFeedback(){
+  const p=run.player, impact=run.impact;
+  let countdown=Infinity;
+  for(const warning of run.hazards) if(warning.delay>0&&warning.delay<countdown&&warning.source?.hp!==0&&
+      warningCovers(warning,p)&&(!warning.source||clearLine(warning.source,p))) countdown=warning.delay;
+  const danger=Number.isFinite(countdown)&&!run.between;
+  show("danger",danger);
+  if(danger){
+    $("danger-time").textContent=`${Math.max(.1,countdown).toFixed(1)}초`;
+    $("danger-fill").style.transform=`scaleX(${clamp(1-countdown/1.6,0,1)})`;
+  }
+  const visible=impact?.until>run.clock;
+  show("impact",visible);
+  if(visible){
+    const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":"";
+    $("impact").textContent=label?`${label} · ${impact.damage}`:String(impact.damage);
+    $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
+  }
+  const states={repair:p.charges>0&&p.repair===0&&p.hp<p.maxHp-1,pulse:p.pulse===0,dash:p.dash===0,
+    reload:!p.reload&&p.mag[p.slot]<weapons[p.slot].ammo};
+  if(touch) for(const [action,ready] of Object.entries(states)){
+    const button=touchControls.get(action);
+    if(button) button.disabled=!ready;
+  }
 }
 function updateGoalMarkers(goal) {
   const direction=camera.getWorldDirection(new T.Vector3());
@@ -1863,11 +1941,13 @@ function step(dt) {
     input.yaw+=aim.error*follow;
     input.pitch+=(aim.pitch-input.pitch)*follow;
   }
-  const manualFire=p.slot===0?input.shoot:input.tap;
+  const manualFire=p.slot===0?(input.shoot||input.tap>0):input.tap>0;
   if(manualFire || aim.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065){
-    fire(aim.lock&&manualFire&&Math.abs(aim.error)>.075?{direction:aimVector(input.yaw,input.pitch),lock:false}:aim);
-    input.tap=false;
+    const assisted=aim.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065;
+    const fired=fire(assisted?aim:{direction:aimVector(input.yaw+p.recoilYaw,input.pitch+p.recoilPitch),lock:false});
+    if(fired) input.tap=0;
   }
+  input.tap=Math.max(0,input.tap-dt);
   if(run.boss) bossStep(dt); else normalStep(dt);
   if(run.between>0){
     run.between=Math.max(0,run.between-dt);
@@ -1943,13 +2023,12 @@ document.addEventListener("pointerlockchange",()=>{
 window.addEventListener("mousemove",event=>{
   if(screen==="play"&&(input.lock||event.buttons&&event.target===$("world"))) look(event.movementX,event.movementY,.0023);
 });
-let drag=null;
 $("world").addEventListener("mousedown",event=>{
   if(screen!=="play") return;
   event.preventDefault();
   if(!run.ready){ beginCombat(); return; }
   if(!input.lock) captureLook();
-  if(event.button===0){ input.shoot=true; input.tap=true; }
+  if(event.button===0){ input.shoot=true; input.tap=.18; }
   if(event.button===2) input.ads=true;
 });
 $("world").addEventListener("pointerdown",event=>{
@@ -1976,7 +2055,6 @@ $("world").addEventListener("contextmenu",event=>event.preventDefault());
 window.addEventListener("blur",()=>{ if(screen==="play") pause(); else clearInput(); });
 document.addEventListener("visibilitychange",()=>{ if(document.hidden&&screen==="play") pause(); });
 const stick=$("stick");
-let stickId=null;
 function steer(event) {
   const r=stick.getBoundingClientRect();
   const dx=event.clientX-r.left-r.width/2,dz=event.clientY-r.top-r.height/2;
@@ -1988,13 +2066,22 @@ stick.onpointerdown=event=>{ if(stickId!==null) return; stickId=event.pointerId;
 stick.onpointermove=event=>{ if(stickId===event.pointerId) steer(event); };
 function releaseStick(event){ if(stickId!==event.pointerId) return; stickId=null; input.stickX=0; input.stickY=0; stick.firstElementChild.style.transform=""; }
 stick.onpointerup=releaseStick; stick.onpointercancel=releaseStick; stick.onlostpointercapture=releaseStick;
-$("touch").querySelectorAll("[data-act]").forEach(button=>button.onclick=()=>{ if(screen==="play") actions[button.dataset.act](); });
+const touchControls=new Map();
+$("touch").querySelectorAll("[data-act]").forEach(button=>{
+  touchControls.set(button.dataset.act,button);
+  button.onclick=()=>{ if(screen==="play") actions[button.dataset.act](); };
+});
 const fireButton=$("touch-fire");
 fireButton.onpointerdown=event=>{
-  if(screen!=="play") return;
-  fireButton.setPointerCapture(event.pointerId); input.shoot=true; input.tap=true;
+  if(screen!=="play"||fireId!==null) return;
+  fireId=event.pointerId;
+  fireButton.setPointerCapture(event.pointerId); input.shoot=true; input.tap=.18;
 };
-fireButton.onpointerup=fireButton.onpointercancel=fireButton.onlostpointercapture=()=>{ input.shoot=false; };
+fireButton.onpointerup=fireButton.onpointercancel=fireButton.onlostpointercapture=event=>{
+  if(fireId!==event.pointerId) return;
+  fireId=null; input.shoot=false;
+  if(event.type==="pointercancel") input.tap=0;
+};
 $("pause").onclick=pause;
 $("ready").onclick=beginCombat;
 $("gun").onclick=()=>{

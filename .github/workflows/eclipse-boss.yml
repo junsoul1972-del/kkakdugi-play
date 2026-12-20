@@ -1,7 +1,7 @@
-name: Measure final-boss mobile performance
+name: Check Eclipse Front bug fixes
 on:
   push:
-    branches: [qa/eclipse-front-mobile-render-batches]
+    branches: [qa/eclipse-front-combat-fixes]
 permissions:
   contents: read
 jobs:

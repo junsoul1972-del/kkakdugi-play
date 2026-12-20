@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync}=require('node:child_process');
-const oldGame=execFileSync('git',['show','ccf0c79:eclipse-front/game.js'],{maxBuffer:1024*1024});
+
 const { chromium, devices } = require('playwright');
 const address = 'https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
 
@@ -14,14 +14,67 @@ async function benchmark(browser, candidate) {
     });
     const page = await context.newPage();
     page.on('pageerror', error => console.error('Page error:', error.message));
-    await page.route(/\/eclipse-front\/game\.js/, async route => {
-      await route.fulfill({status:200,contentType:'application/javascript',body:candidate?fs.readFileSync('eclipse-front/game.js'):oldGame});
+    if(candidate) await page.route(/\/eclipse-front\/(?:game\.js|style\.css)?(?:\?.*)?$/, async route => {
+      const file=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html'; const type=file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/javascript'; await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fs.readFileSync('eclipse-front/'+file)});
     });
     assert.equal((await page.goto(address)).status(),200);
     await page.locator('#deploy').tap();
     await page.getByRole('button',{name:'진입',exact:true}).tap();
     assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'true');
 
+    if(candidate){
+      const stick=await page.locator('#stick').boundingBox();
+      const session=await page.context().newCDPSession(page);
+      const point={x:Math.round(stick.x+stick.width*.74),y:Math.round(stick.y+stick.height*.5)};
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      const held=await page.evaluate(()=>stickId!==null&&input.stickX>.2);
+      assert.ok(held,'virtual joystick did not respond');
+      await page.evaluate(()=>pause());
+      assert.ok(await page.evaluate(()=>stickId===null&&input.stickX===0));
+      await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.getByRole('button',{name:'계속',exact:true}).tap();
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      assert.ok(await page.evaluate(()=>stickId!==null&&input.stickX>.2));
+      await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await session.detach();
+      const regression=await page.evaluate(()=>{
+        profile.muted=true;
+        const expected=(show,detail)=>{if(!show)throw Error(detail);};
+        const migrated=readProfile({xp:312,credits:540,cleared:2,best:[23,'<img>'],eliteBest:null,distinctions:{0:['완수','완수','<script>'],1:null},armor:99,relic:2,muted:true});
+        expected(migrated.xp===312&&migrated.credits===540&&migrated.best[0]===23&&migrated.best[1]===null,'valid save fields lost');
+        expected(migrated.distinctions[0].length===1&&migrated.armor===5&&migrated.relic===-1,'broken save fields not sanitized');
+        const p=run.player;
+        p.x=0;p.z=8;
+        shootOrb({x:-2,z:8},Math.PI/2,160,10,0xffa858); bulletStep(.033);
+        expected(p.hp===p.maxHp-10,'fast projectile skipped player');
+        p.x=-7;p.z=2;
+        const hp=p.hp;
+        shootOrb({x:-7,z:-5},0,210,12,0xffa858); bulletStep(.04);
+        expected(p.hp===hp,'projectile crossed cover');
+        const sniper=run.combatants[0];
+        const canceled=hazard('disk',p.x,p.z,2,.006,18);canceled.source=sniper;
+        damage(sniper,sniper.hp);
+        hazardStep(.03);
+        expected(p.hp===hp&&!run.hazards.length,'dead sniper warning still hit');
+        const warning=hazard('disk',p.x,p.z,2,.4,18);
+        updateCombatFeedback();
+        expected(!$('danger').hidden&&$('danger-time').textContent==='0.4초','danger countdown missing');
+        shootOrb({x:0,z:-4},0,9,10,0xffa858);
+        for(const foe of run.combatants) damage(foe,foe.hp);
+        normalStep(.028);
+        expected(run.between>0&&!run.hazards.length&&!run.bullets.length,'enemy attack leaked beyond cleared wave');
+        showImpact(sniper,24,true); updateCombatFeedback();
+        expected($('impact').textContent==='격파 · 24','impact feedback missing');
+        swap(1); input.auto=false; run.player.shot=.05; input.tap=.18;
+        const ammo=run.player.mag[1]; step(.028);step(.028);step(.028);
+        expected(run.player.mag[1]===ammo-1,'buffered tap lost on pistol cooldown');
+        input.auto=true;
+        profile=readProfile({muted:true});
+        clearInput();
+        return {saved:true,projectile:true,remainingFire:true,feedback:true,fireBuffer:true};
+      });
+      console.log('REGRESSIONS '+JSON.stringify(regression));
+    }
     const report = await page.evaluate(async () => {
       let random = 128928;
       Math.random = () => { random = (Math.imul(1664525,random)+1013904223)>>>0; return random/4294967296; };
@@ -198,14 +251,7 @@ async function benchmark(browser, candidate) {
 (async()=>{
   const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   try{
-    const base=await benchmark(browser,false);
-    if(process.env.QA_CANDIDATE==='1'){
-      const optimized=await benchmark(browser,true);
-      const peak=r=>{const rows=r.records.filter(sample=>sample.name==='enraged phase 3 overlap'); return {p50:rows.map(x=>x.p50).sort((a,b)=>a-b)[1],p95:rows.map(x=>x.p95).sort((a,b)=>a-b)[1],calls:rows[1].calls,ratio:rows[1].ratio};};
-      console.log('PEAK_COMPARE '+JSON.stringify({baseline:peak(base),optimized:peak(optimized)}));
-      assert.ok(peak(optimized).calls<peak(base).calls*.92,'Boss rendering calls did not fall');
-      assert.ok(peak(optimized).p50<=peak(base).p50,'Median peak frame time regressed');
-    }
+    await benchmark(browser,true);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

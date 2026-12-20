@@ -7,7 +7,7 @@
 <title>일식 전선 · Eclipse Front</title>
 <link rel="stylesheet" href="style.css?v=2">
 <script defer src="three.min.js"></script>
-<script defer src="game.js?v=2"></script>
+<script defer src="game.js?v=4"></script>
 </head>
 <body>
 <canvas id="world" tabindex="-1" aria-label="3D 전장"></canvas>
@@ -32,6 +32,8 @@
   <div id="objective-markers" aria-hidden="true"></div>
   <button id="ready" class="primary" hidden>클릭해서 전투 시작</button>
   <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="danger" hidden><span>공격 범위 안</span><strong id="danger-time"></strong><div class="track"><b id="danger-fill"></b></div></div>
+  <div id="impact" hidden aria-hidden="true"></div>
   <div class="bottom">
     <div class="meter"><div><span>체력</span><strong id="health"></strong></div><div class="track"><b id="hp"></b></div><div class="cool" id="skills"></div></div>
     <button id="gun" aria-label="무기 교체" title="무기 교체"><strong id="ammo"></strong><span id="gunname"></span></button>
