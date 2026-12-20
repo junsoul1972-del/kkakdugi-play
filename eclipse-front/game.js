@@ -1921,13 +1921,12 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Submit a prepared level immediately. Allow a paint for the progress
-  // panel when a different mission still needs to build its geometry.
-  if(previewAssets?.index===index&&!elite) void enter();
+  // Hand off a prepared level at the next paint, outside the input task.
+  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
   else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
-const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
+const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
   const begin=performance.now();
@@ -1937,28 +1936,23 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(),presented=false;
+  let fence=markFrame();
   try{
-    for(;;){
-      // Give the browser a paint opportunity for the new canvas/HUD.
-      // On a busy GPU use the pending interval to prepare the next back
-      // buffer, including the real dynamic uploads, before accepting fire.
-      if(!presented||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
-      else await new Promise(resolve=>setTimeout(resolve,6));
-      const now=performance.now();
-      if(screen!=="play"||run!==session||graphicsLost) return;
-      if(now-begin>1800) break;
-      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
-        if(!presented){
-          presented=true;
-          gl.deleteSync(fence); fence=null;
-          renderFrame(openingSparks);
-          fence=markFrame();
-        }
-        continue;
+    // A complete first-shot draw is hidden behind the loading panel. Resolve
+    // its fence before submitting the clean opening frame for presentation.
+    for(let pass=0;pass<2;pass++){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      while(fence&&performance.now()-begin<1800&&
+            gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+        if(screen!=="play"||run!==session||graphicsLost) return;
+        await new Promise(resolve=>setTimeout(resolve,5));
       }
+      if(screen!=="play"||run!==session||graphicsLost) return;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      break;
+      if(!pass){
+        renderFrame();
+        fence=markFrame();
+      }
     }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
@@ -2010,7 +2004,11 @@ function start(index,elite=false) {
     weaponAudio();
     warmEncounterAssets(run);
   }
-  renderFrame(touch?openingSparks:undefined);
+  if(touch&&entryPending){
+    gunRig.flash.visible=true;
+    try{renderFrame(openingSparks);}
+    finally{gunRig.flash.visible=false;}
+  }else renderFrame();
   updateHud(); show("ready",!run.ready);
 }
 function prepareEffects(assets){
@@ -3411,11 +3409,11 @@ function renderFrame(previewSparks){
   syncSparks(previewSparks);
   updateMobileEffects();
   if(previewSparks&&touch){
-    // Exercise the first dynamic tracer upload below the deck without
+    // Exercise the first dynamic tracer upload behind the loader without
     // advancing gameplay, consuming ammunition or emitting sound.
     const {pools,transform}=run.mobileFx;
     const trace=pools.tracers;
-    transform.position.set(3,-.45,3);
+    transform.position.set(3.2,1.4,3);
     transform.rotation.set(0,0,0);
     transform.scale.set(.018,.018,1);
     transform.updateMatrix();
