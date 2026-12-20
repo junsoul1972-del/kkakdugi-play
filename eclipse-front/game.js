@@ -723,7 +723,8 @@ function batchStatic(parent) {
       const types=Float32Array.from(items,item=>palette.row(item)*(item.material.map?-1:1));
       geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
     }
-    const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
+    const surface=touch&&!panel&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
+    const batch=new T.InstancedMesh(geometry,surface,items.length);
     if(floor) batch.renderOrder=2;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
@@ -1765,7 +1766,7 @@ function primeEffects(assets,draw){
     for(let i=0;i<pool.count;i++){
       sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
       pool.setMatrixAt(i,sample);
-      pool.setColorAt(i,pool.material.color);
+      pool.setColorAt(i,preview.tint);
     }
     pool.instanceMatrix.needsUpdate=true;
     pool.instanceColor.needsUpdate=true;
@@ -1885,7 +1886,7 @@ function advance() {
 }
 function beginBossArrival(boss,chapter){
   if(touch&&run.index===2){
-    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.60;
+    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.54;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
@@ -2527,6 +2528,7 @@ function mobileParticles(){
   if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
     toneMapped:false,
     vertexShader:`
+      #include <colorspace_pars_fragment>
       attribute vec4 centerRadius;
       attribute vec3 tint;
       varying vec3 effectColor, local;
@@ -2535,7 +2537,7 @@ function mobileParticles(){
         center.xy+=position.xy*abs(centerRadius.w);
         gl_Position=projectionMatrix*center;
         local=vec3(position.xy,centerRadius.w);
-        effectColor=tint;
+        effectColor=sRGBTransferOETF(vec4(tint,1.)).rgb;
       }`,
     fragmentShader:`
       varying vec3 effectColor, local;
@@ -2543,7 +2545,6 @@ function mobileParticles(){
         float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
         if(d>1.) discard;
         gl_FragColor=vec4(effectColor,1.);
-        #include <colorspace_fragment>
       }`
   }));
   return new T.Mesh(geometry,cache.get("mobile-particles"));
@@ -2567,9 +2568,30 @@ function streamParticles(mesh,sparks,bullets){
     stream.needsUpdate=true;
   }
 }
+// Tracers, floor markings and attack warnings share one shader. Their tint
+// is constant per instance, so convert to display colour before rasterizing.
+function effectSurface(alpha=1){
+  if(alpha===1&&cache.has("effect-surface")) return cache.get("effect-surface");
+  const surface=new T.ShaderMaterial({
+    transparent:alpha<1,depthWrite:alpha===1,toneMapped:false,
+    uniforms:{alpha:{value:alpha}},
+    vertexShader:`
+      #include <colorspace_pars_fragment>
+      uniform float alpha;
+      varying vec4 tint;
+      void main(){
+        tint=sRGBTransferOETF(vec4(instanceColor,alpha));
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec4 tint;
+      void main(){gl_FragColor=tint;}`
+  });
+  if(alpha===1) cache.set("effect-surface",surface);
+  return surface;
+}
 function createMobileEffects() {
-  const bright=material(0xffffff,true);
-  const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,toneMapped:false});
+  const bright=effectSurface();
+  const warningFill=effectSurface(.30);
   const neutral=new T.Color(0xffffff);
   function instance(kind,shade,count){
     const g=new T.InstancedMesh(shape(kind),shade,count);
