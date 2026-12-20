@@ -1782,10 +1782,6 @@ function requestStart(index,elite=false){
       if(screen==="play"){
         $("hud").inert=true;
         await settleOpening(run);
-        // Commit the HUD and input together on a paint boundary rather than
-        // starting simulation between a timer tick and canvas presentation.
-        if(screen==="play"&&!graphicsLost&&!document.hidden)
-          await new Promise(resolve=>requestAnimationFrame(resolve));
       }
     }
     finally{
@@ -1797,9 +1793,8 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // A prepared level can submit the first frame on the tap itself.
-  // Still yield for the loading panel when we must build another arena.
-  if(previewAssets?.index===index&&!elite) void enter();
+  // Align the first draw with presentation, after the tap is dispatched.
+  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
   else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
