@@ -1215,7 +1215,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame();
+  let fence=markFrame(),checkedBuffer=false;
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1223,10 +1223,16 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      if(now-begin<=160||mobileRatio<=.50) break;
-      mobileRatio=.50;
-      renderer.setPixelRatio(mobileRatio);
-      renderFrame();
+      if(checkedBuffer||now-begin<=160) break;
+      checkedBuffer=true;
+      if(mobileRatio>.50){
+        mobileRatio=.50;
+        renderer.setPixelRatio(mobileRatio);
+      }
+      // Prime the same dynamic buffer path as the first hit. Place it below
+      // the floor so no flash, sound or damage leaks into the opening.
+      const sample={x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)};
+      renderFrame(Array(5).fill(sample));
       fence=markFrame();
     }
   }finally{ if(fence) gl.deleteSync(fence); }
@@ -2261,8 +2267,8 @@ function visualStep(dt) {
   run.traces=run.traces.filter(alive);
 }
 const sparkTransform=new T.Matrix4();
-function syncSparks(){
-  const {sparks,sparkMesh}=run;
+function syncSparks(sparks=run.sparks){
+  const {sparkMesh}=run;
   sparkMesh.count=sparks.length;
   sparkMesh.visible=sparks.length>0;
   for(let i=0;i<sparks.length;i++){
@@ -2477,9 +2483,9 @@ function poseCamera(dt) {
     spareCases.push(casing);
   }
 }
-function renderFrame(){
+function renderFrame(previewSparks){
   if(touch) cullArena();
-  syncSparks();
+  syncSparks(previewSparks);
   updateMobileEffects();
   renderer.autoClear=true;
   renderer.render(scene,camera);
