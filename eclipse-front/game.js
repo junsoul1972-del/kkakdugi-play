@@ -941,8 +941,15 @@ function mobileRigidMaterial(){
       #include <fog_pars_vertex>
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
+      // Approximate the display curve to within a single 8-bit level.
+      // Retain the linear segment at black and avoid repeated vector powers.
+      vec3 encodeRig(vec3 v){
+        vec3 a=sqrt(v), b=sqrt(a), c=sqrt(b);
+        vec3 curve=.662002687*a+.684122060*b-.323583601*c-.022541147*v;
+        return mix(v*12.92,curve,step(vec3(.0031308),v));
+      }
       vec3 displayMetal(vec3 v){
-        return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;
+        return encodeRig(ACESFilmicToneMapping(v));
       }
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
@@ -980,7 +987,7 @@ function mobileRigidMaterial(){
             // specular lobe independent of the grain, as on the receiver.
             highlight=(baseLight-displayMetal(albedo*.64+highlight))/.36;
           }
-        }else baseLight=sRGBTransferOETF(vec4(color.rgb,1.)).rgb;
+        }else baseLight=encodeRig(color.rgb);
       }`,
     fragmentShader:`
       #include <common>
@@ -1914,8 +1921,10 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Release the input handler before the first world draw.
-  window.setTimeout(enter,0);
+  // Submit a prepared level immediately. Allow a paint for the progress
+  // panel when a different mission still needs to build its geometry.
+  if(previewAssets?.index===index&&!elite) void enter();
+  else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
