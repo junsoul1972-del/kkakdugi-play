@@ -213,6 +213,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
+let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
 let entryPending=false;
 const warmedEncounters=new Set();
@@ -305,7 +306,6 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
-  renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.37;
@@ -329,25 +329,32 @@ function init3D() {
 function resize() {
   camera.aspect=viewCamera.aspect=innerWidth/innerHeight;
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight);
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
 }
 function mobileCeiling(pixels=340000){
   return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
 }
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
-  frameMs+=(Math.min(60,frameTime)-frameMs)*(frameTime>28?.105:.055);
+  // Ignore sub-millisecond timestamp rounding around a 60 Hz refresh.
+  const target=1000/60;
+  if(frameTime>target+1) missedRefreshes++;
+  frameMs+=(Math.min(50,frameTime)-frameMs)*.09;
   resolutionTime+=frameTime;
-  if(++resolutionFrames<8 || resolutionTime<580) return;
-  resolutionFrames=0; resolutionTime=0;
-  if(frameMs>28){
+  if(++resolutionFrames<10 || resolutionTime<400) return;
+  const stressed=missedRefreshes>=2||frameMs>19.5;
+  const smooth=missedRefreshes===0&&frameMs<=target+.6;
+  resolutionFrames=0; resolutionTime=0; missedRefreshes=0;
+  if(stressed){
     fastFrames=0;
-    const lower=Math.max(.50,mobileRatio-.12);
+    slowWindows++;
+    const lower=Math.max(.50,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
-    if(frameMs>19.5){ fastFrames=0; return; }
-    if(++fastFrames<8||run?.boss) return;
+    // Reserve headroom before the last boss and avoid oscillating between sizes.
+    if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
+    if(++fastFrames<12+Math.min(slowWindows,4)*3) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
@@ -1198,6 +1205,7 @@ function start(index,elite=false) {
     const entryRatio=openingRatio();
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
+    missedRefreshes=0; slowWindows=0;
   }
   retireRunVisuals();
   const preview=previewAssets;
@@ -1251,7 +1259,10 @@ function warmEncounterAssets(assets){
   const types=new Set(offer.rounds.flat());
   if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
-  for(const type of types) precache.add(enemyTemplate(type).clone());
+  for(const type of types){
+    const model=enemyTemplate(type);
+    if(!warmedEncounters.has(key)) precache.add(model);
+  }
   assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
@@ -1276,7 +1287,10 @@ function warmEncounterAssets(assets){
     }
     // Compile the same draw paths in a small viewport before combat.
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,112/Math.max(viewport.z,viewport.w));
+    // Upload all static buffers, but one instance suffices to warm each shader.
+    const batches=arena.userData.mobileBatches||[];
+    for(const {batch} of batches) batch.count=1;
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       renderer.autoClear=true;
@@ -1284,7 +1298,10 @@ function warmEncounterAssets(assets){
       renderer.autoClear=false;
       renderer.clearDepth();
       renderer.render(viewScene,viewCamera);
-    }finally{ renderer.setViewport(viewport); }
+    }finally{
+      renderer.setViewport(viewport);
+      for(const {batch,bounds} of batches) batch.count=bounds.length;
+    }
     for(const pool of instances) pool.count=0;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -1293,6 +1310,7 @@ function warmEncounterAssets(assets){
       warmedEncounters.add(key);
     }
   }
+  precache.clear();
   actorLayer.remove(precache,assets.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;
@@ -1345,6 +1363,10 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
+  if(touch&&run.index===2&&slowWindows>0&&mobileRatio>.50){
+    mobileRatio=.50;
+    renderer.setPixelRatio(mobileRatio);
+  }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
   ring(halo,chapter.color,0,.065,0,2.8);
@@ -1968,23 +1990,38 @@ function createMobileEffects() {
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
 }
+function uploadRange(attribute,count){
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0,count*attribute.itemSize);
+  attribute.needsUpdate=true;
+}
 function uploadInstances(pool){
-  for(const attribute of [pool.instanceMatrix,pool.instanceColor]){
-    attribute.clearUpdateRanges();
-    attribute.addUpdateRange(0,pool.count*attribute.itemSize);
-    attribute.needsUpdate=true;
-  }
+  uploadRange(pool.instanceMatrix,pool.count);
+  uploadRange(pool.instanceColor,pool.count);
 }
 function updateMobileEffects() {
   const fx=run.mobileFx;
   if(!fx) return;
   const {pools,transform,tint}=fx;
-  for(const pool of fx.list) pool.count=0;
-  function put(pool,x,y,z,sx,sy,sz,rx,ry,shade){
+  for(const pool of fx.list){
+    pool.count=0;
+    pool.userData.moved=pool===pools.tracers;
+  }
+  function put(pool,x,y,z,sx,sy,sz,rx,ry,shade,stationary=false){
     const i=pool.count;
     if(i>=pool.instanceMatrix.count) return;
+    pool.setColorAt(i,shade);
+    pool.count++;
+    // A warning stays in place while its tint brightens. Keep its transform
+    // on the GPU until the warning changes or moves to a different slot.
+    const slots=pool.userData.slots??=[];
+    const cached=slots[i];
+    if(stationary&&cached&&cached.x===x&&cached.y===y&&cached.z===z&&
+      cached.sx===sx&&cached.sy===sy&&cached.sz===sz&&cached.rx===rx&&cached.ry===ry) return;
+    slots[i]=stationary?{x,y,z,sx,sy,sz,rx,ry}:null;
+    pool.userData.moved=true;
     transform.position.set(x,y,z); transform.rotation.set(rx,ry,0); transform.scale.set(sx,sy,sz);
-    transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix); pool.setColorAt(i,shade); pool.count++;
+    transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix);
   }
   for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
   for(const trace of run.traces){
@@ -2007,24 +2044,26 @@ function updateMobileEffects() {
     const fill=mobileRatio>=.88||run.hazards.length<=3||warningCovers(h,run.player)||
       (h.type!=="line"&&Math.abs(Math.hypot(h.x-run.player.x,h.z-run.player.z)-h.size)<1.6);
     if(h.type==="line"){
-      if(fill) put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint);
+      if(fill) put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint,true);
       for(const side of [-1,1]){
         const edge=side*h.size;
-        put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint);
+        put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint,true);
       }
       continue;
     }
     const pool=h.type==="ring"?pools.bands:pools.discs;
-    if(fill) put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    if(fill) put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint,true);
     if(h.type==="ring"){
       const inner=h.size-2.5;
-      put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint);
+      put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint,true);
     }
-    put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint,true);
   }
   for(const pool of fx.list){
     pool.visible=pool.count>0;
-    if(pool.visible) uploadInstances(pool);
+    if(!pool.visible) continue;
+    if(pool.userData.moved) uploadInstances(pool);
+    else uploadRange(pool.instanceColor,pool.count);
   }
 }
 function seek(enemy,p,dt) {
@@ -2231,7 +2270,8 @@ function updateHud() {
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(input.ads?" · 정밀 조준":""));
   setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
-  $("auto").setAttribute("aria-pressed",String(input.auto));
+  const auto=$("auto");
+  if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
   updateRadar();
@@ -2258,13 +2298,14 @@ function updateCombatFeedback(){
     const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":impact.armored?"장갑":"";
     setLabel("impact",label?`${label} · ${impact.damage}`:String(impact.damage));
     $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
-    $("impact").dataset.kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
+    const kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
+    if($("impact").dataset.kind!==kind) $("impact").dataset.kind=kind;
   }
   const states={repair:p.charges>0&&p.repair===0&&p.hp<p.maxHp-1,pulse:p.pulse===0&&!run.boss?.arrival,dash:p.dash===0,
     reload:!p.reload&&p.mag[p.slot]<weapons[p.slot].ammo};
   if(touch) for(const [action,ready] of Object.entries(states)){
     const button=touchControls.get(action);
-    if(button) button.disabled=!ready;
+    if(button&&button.disabled===ready) button.disabled=!ready;
   }
 }
 function updateGoalMarkers(goal) {

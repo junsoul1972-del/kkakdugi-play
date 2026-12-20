@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','540b27f:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','f761981:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -290,7 +290,7 @@ async function benchmark(browser, candidate) {
         let last=0;
         for(let i=0;i<25;i++){
           const time=await new Promise(resolve=>qaFrame(resolve));
-          if(last&&i>5)elapsed.push(time-last);if(last&&mode==="run"&&run.index===2&&run.boss?.phase===3)intervals.push(time-last);
+          if(last&&i>5)elapsed.push(time-last);if(mode==="run"&&run.index===2&&run.boss?.phase===3&&(last||lastFrame))intervals.push(time-(last||lastFrame));
           if(last&&mode==='run')adjustMobileResolution(time-last);
           last=time;
           if(mode==='run')activeFrame();
@@ -342,7 +342,7 @@ async function benchmark(browser, candidate) {
         if(!passed)throw Error(JSON.stringify({chapter, screen, wave:run.wave,hp:run.player.hp,boss:run.boss?.hp,clock:run.clock,nodes:run.objective?.nodes.map(n=>n.done),enemies:run.combatants.map(e=>[e.type,e.hp,e.x,e.z]),player:[run.player.x,run.player.z],records}));
       }
       const sorted=intervals.slice().sort((a,b)=>a-b);
-      const finalPhase={count:sorted.length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,allLong:fullTimes.filter(x=>x>=100).length,counts};
+      const finalPhase={count:sorted.length,fps:1000*sorted.length/sorted.reduce((a,b)=>a+b,0),missed:sorted.filter(t=>t>17).length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,allLong:fullTimes.filter(x=>x>=100).length,counts};
       if(!sorted.length)throw Error("no phase 3");
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
       start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }
@@ -354,14 +354,17 @@ async function benchmark(browser, candidate) {
       renderer.setPixelRatio(.78); mobileRatio=.78;
       for(let i=-8;i<=8;i++)shootOrb(run.boss,i*.13,8,13,0xffa858);
       burst(0,2,-5,0xff9755,65); visualStep(.025);
+      renderFrame();
+      const initial=run.mobileFx.pools.borders.instanceMatrix.version;
       for(let i=0;i<3;i++) await sample('enraged phase 3 overlap','overlap');
+      const uploads=run.mobileFx.pools.borders.instanceMatrix.version-initial;
       const pools=run.mobileFx?.pools;
       const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
-      return {finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
+      return {uploads,finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
     },true);
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
     assert.deepEqual(issues,[]);assert.equal(report.cleared,3);
-    assert.equal(report.pressure,6);
+    assert.equal(report.pressure,6);if(candidate)assert.equal(report.uploads,0);
     assert.ok(report.records.some(r=>r.name==='boss 3 phase 3'),'Did not sample live final phase');
     return report;
   } finally {
