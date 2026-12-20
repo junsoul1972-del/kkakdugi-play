@@ -42,11 +42,14 @@ async function cold(fresh) {
   await p.locator('#loading').waitFor({state:'hidden'});
   const load=Date.now()-start;
   const result=await p.evaluate(()=>measureFirst);
+  assert.ok(result.kills>0);
+  await p.waitForFunction(()=>JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}").xp>=18);
   assert.deepEqual(errors,[]);
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,...result}));
  }finally{await browser.close();}
 }
 (async()=>{for(let i=0;i<3;i++){await cold(false);await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 
 

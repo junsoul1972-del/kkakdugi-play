@@ -1,7 +1,14 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const show = (id, visible) => { $(id).hidden = !visible; };
+const show = (id, visible) => {
+  const node=$(id);
+  if(node.hidden!==!visible) node.hidden=!visible;
+};
+function setLabel(id,value){
+  const node=$(id);
+  if(node.textContent!==value) node.textContent=value;
+}
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tau = Math.PI * 2;
@@ -88,7 +95,14 @@ try {
   if(raw) try { profile=readProfile(JSON.parse(raw)); } catch {}
 } catch { persistenceAvailable=false; }
 input.auto=profile.autoAim??touch;
+let savePending=false;
+function flushReward(){
+  if(savePending) save();
+}
+window.addEventListener("pagehide",flushReward);
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) flushReward(); });
 function save() {
+  savePending=false;
   try { localStorage.setItem("eclipse-front-save-v1", JSON.stringify(profile)); persistenceAvailable=true; }
   catch { persistenceAvailable=false; }
   updateSaveStatus();
@@ -1039,25 +1053,25 @@ async function settleOpening(session){
   gl.flush();
   let previous=0, slow=0, stable=0;
   try{
-  for(let i=0;i<60;i++){
-    const now=await new Promise(resolve=>requestAnimationFrame(resolve));
-    if(screen!=="play"||run!==session||graphicsLost) return;
-    const elapsed=now-previous;
-    previous=now;
-    if(now-begin>1800) break;
-    if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
-    if(i>=1){
-      if(elapsed>35) slow++;
-      stable=elapsed<=35?stable+1:0;
-      if(slow>=2&&mobileRatio>.50){
+    for(let i=0;i<60;i++){
+      const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+      if(screen!=="play"||run!==session||graphicsLost) return;
+      if(now-begin>1800) break;
+      if(!previous&&fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      const elapsed=now-previous;
+      if(previous){
+        if(elapsed>35) slow++;
+        stable=elapsed<=35?stable+1:0;
+      }
+      if(((!previous&&now-begin>160)||slow>=2)&&mobileRatio>.50){
         mobileRatio=.50;
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=3||slow>=4) break;
+      if(stable>=3||slow>=3) break;
+      previous=now;
+      renderFrame();
     }
-    renderFrame();
-  }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
 function start(index,elite=false) {
@@ -1342,9 +1356,14 @@ function exitGraphics(toHome=false){
   setModal(screen==="pause"||screen==="upgrade"||screen==="result");
   if(screen==="play"&&run.ready){ $("world").focus?.(); captureLook(); }
 }
-function bank(credit,xp) {
+function bank(credit,xp,defer=false) {
   if(run.elite) credit=Math.round(credit*1.45);
-  profile.credits+=credit; profile.xp+=xp; run.reward+=credit; save();
+  profile.credits+=credit; profile.xp+=xp; run.reward+=credit;
+  if(!defer||!window.requestIdleCallback){ save(); return; }
+  if(!savePending){
+    savePending=true;
+    window.requestIdleCallback(flushReward,{timeout:250});
+  }
 }
 function finish(victory) {
   if(screen!=="play") return;
@@ -1581,7 +1600,7 @@ function damage(enemy, amount, weak=false) {
     return;
   }
   actorLayer.remove(enemy.g);
-  bank(10+run.index*3,18+run.index*4);
+  bank(10+run.index*3,18+run.index*4,touch);
   const p=run.player;
   p.hp=Math.min(p.maxHp,p.hp+(profile.talent==="vamp"?12:5)+(profile.relic===0?5:0));
   burst(enemy.x,.8,enemy.z,foes[enemy.type].color,17);
@@ -2023,7 +2042,7 @@ function syncSparks(){
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
-  $("objective").textContent=boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`;
+  setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
   if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
   const goal=run.objective;
@@ -2033,23 +2052,23 @@ function updateHud() {
     const completed=goal.nodes.filter(node=>node.done).length;
     if(goal.kind==="hold"){
       const progress=Math.round(goal.progress/goal.required*100);
-      $("goal").textContent=`중계기 점령 ${progress}%${completed?" · 완료":goal.contested?" · 적 접근":goal.inside?" · 점령 중":""}`;
+      setLabel("goal",`중계기 점령 ${progress}%${completed?" · 완료":goal.contested?" · 적 접근":goal.inside?" · 점령 중":""}`);
       $("goal-track").firstElementChild.style.transform=`scaleX(${progress/100})`;
-    }else $("goal").textContent=`${goalInfo[goal.kind].label} ${completed}/${goal.nodes.length}`;
+    }else setLabel("goal",`${goalInfo[goal.kind].label} ${completed}/${goal.nodes.length}`);
     updateGoalMarkers(goal);
   }else show("bearing",false);
   show("bossbar",!!boss);
   if(boss){
-    $("bossname").textContent=chapters[run.index].boss;
-    $("phase").textContent=`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`;
+    setLabel("bossname",chapters[run.index].boss);
+    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
-  $("health").textContent=Math.ceil(p.hp)+" / "+p.maxHp;
+  setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
-  $("skills").textContent=`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`;
-  $("ammo").textContent=p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`;
-  $("gunname").textContent=w.name+(input.ads?" · 정밀 조준":"");
-  $("auto").textContent=input.auto?"자동 사격 켜짐":"자동 사격 꺼짐";
+  setLabel("skills",`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
+  setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
+  setLabel("gunname",w.name+(input.ads?" · 정밀 조준":""));
+  setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
   $("auto").setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
@@ -2068,14 +2087,14 @@ function updateCombatFeedback(){
   const danger=Number.isFinite(countdown)&&!run.between;
   show("danger",danger);
   if(danger){
-    $("danger-time").textContent=`${Math.max(.1,countdown).toFixed(1)}초`;
+    setLabel("danger-time",`${Math.max(.1,countdown).toFixed(1)}초`);
     $("danger-fill").style.transform=`scaleX(${clamp(1-countdown/1.6,0,1)})`;
   }
   const visible=impact?.until>run.clock;
   show("impact",visible);
   if(visible){
     const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":impact.armored?"장갑":"";
-    $("impact").textContent=label?`${label} · ${impact.damage}`:String(impact.damage);
+    setLabel("impact",label?`${label} · ${impact.damage}`:String(impact.damage));
     $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
     $("impact").dataset.kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
   }
