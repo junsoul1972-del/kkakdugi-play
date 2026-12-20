@@ -358,6 +358,7 @@ async function benchmark(browser, candidate) {
       const initial=run.mobileFx.pools.borders.instanceMatrix.version;
       for(let i=0;i<3;i++) await sample('enraged phase 3 overlap','overlap');
       const uploads=run.mobileFx.pools.borders.instanceMatrix.version-initial;
+      if(run.sparkMesh.geometry.isInstancedBufferGeometry&&run.sparkMesh.geometry.instanceCount!==run.sparks.length+run.bullets.length)throw Error("particle count");
       const pools=run.mobileFx?.pools;
       const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
       return {uploads,finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};

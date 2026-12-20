@@ -1356,13 +1356,16 @@ function start(index,elite=false) {
   updateHud(); show("ready",!run.ready);
 }
 function prepareEffects(assets){
-  const sparkCapacity=touch?96:216;
-  assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
-  assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  if(touch){
+    assets.mobileFx=createMobileEffects();
+    assets.sparkMesh=mobileParticles();
+  }else{
+    assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),216);
+    assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  }
   assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
   effectLayer.add(assets.sparkMesh);
-  if(touch) assets.mobileFx=createMobileEffects();
 }
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
@@ -1382,11 +1385,13 @@ function warmEncounterAssets(assets){
     // Upload the visible meshes under the loading panel before the first playable frame.
     const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
     rifle.flash.visible=pistol.flash.visible=true;
-    const instances=[assets.sparkMesh,...Object.values(assets.mobileFx.pools)];
+    const instances=assets.mobileFx.list;
+    const preview={x:3.2,y:1.4,z:4,size:.12,tint:new T.Color(0xffcc83)};
+    streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
     const sample=new T.Matrix4();
     for(const pool of instances){
       pool.visible=true;
-      pool.count=pool===assets.sparkMesh?12:2;
+      pool.count=2;
       for(let i=0;i<pool.count;i++){
         sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
         pool.setMatrixAt(i,sample);
@@ -1407,6 +1412,7 @@ function warmEncounterAssets(assets){
       renderer.render(viewScene,viewCamera);
     }finally{ renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
+    assets.sparkMesh.visible=false;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
     const gl=renderer.getContext();
@@ -1426,7 +1432,8 @@ function retireRunVisuals(){
 }
 function releaseEffects(assets){
   effectLayer.remove(assets.sparkMesh);
-  assets.sparkMesh.dispose();
+  if(assets.mobileFx) assets.sparkMesh.geometry.dispose();
+  else assets.sparkMesh.dispose();
   if(assets.mobileFx){
     const {pools,warningFill}=assets.mobileFx;
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
@@ -1466,9 +1473,12 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2&&slowWindows>0&&mobileRatio>.50){
-    mobileRatio=.50;
-    renderer.setPixelRatio(mobileRatio);
+  if(touch&&run.index===2&&slowWindows>0){
+    const budget=slowWindows>=3?.44:.50;
+    if(mobileRatio>budget){
+      mobileRatio=budget;
+      renderer.setPixelRatio(mobileRatio);
+    }
   }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
@@ -1955,7 +1965,7 @@ function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
   run.traces.push({g,life});
 }
 function burst(x,y,z,shade,count) {
-  const limit=run.sparkMesh.instanceMatrix.count;
+  const limit=touch?96:run.sparkMesh.instanceMatrix.count;
   // Reserve room for fresh impacts even when a finishing shot triggers
   // several overlapping bursts. Leave boss and hazard effects intact.
   const compact=touch&&mobileRatio<=.55&&!run.boss;
@@ -2078,6 +2088,60 @@ function hazardStep(dt) {
   }
   run.hazards=run.hazards.filter(h=>h.delay>0);
 }
+// A single interleaved upload carries both types of moving effect. Positive
+// radii are round enemy shots, negative radii are diamond-shaped sparks.
+function mobileParticles(){
+  const geometry=new T.InstancedBufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
+  geometry.setIndex([0,1,2,0,2,3]);
+  const stream=new T.InstancedInterleavedBuffer(new Float32Array((96+112)*7),7);
+  stream.setUsage(T.StreamDrawUsage);
+  geometry.setAttribute("centerRadius",new T.InterleavedBufferAttribute(stream,4,0));
+  geometry.setAttribute("tint",new T.InterleavedBufferAttribute(stream,3,4));
+  geometry.instanceCount=0;
+  if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
+    toneMapped:false,
+    vertexShader:`
+      attribute vec4 centerRadius;
+      attribute vec3 tint;
+      varying vec3 effectColor, local;
+      void main(){
+        vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
+        center.xy+=position.xy*abs(centerRadius.w);
+        gl_Position=projectionMatrix*center;
+        local=vec3(position.xy,centerRadius.w);
+        effectColor=tint;
+      }`,
+    fragmentShader:`
+      varying vec3 effectColor, local;
+      void main(){
+        float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
+        if(d>1.) discard;
+        gl_FragColor=vec4(effectColor,1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  return new T.Mesh(geometry,cache.get("mobile-particles"));
+}
+function streamParticles(mesh,sparks,bullets){
+  const geometry=mesh.geometry,stream=geometry.attributes.centerRadius.data;
+  const data=stream.array;
+  let cursor=0;
+  function put(x,y,z,r,tint){
+    if(cursor>=data.length) return;
+    data[cursor++]=x; data[cursor++]=y; data[cursor++]=z; data[cursor++]=r;
+    data[cursor++]=tint.r; data[cursor++]=tint.g; data[cursor++]=tint.b;
+  }
+  for(const b of bullets) if(b.life>0) put(b.x,.85,b.z,.198,b.tint);
+  for(const s of sparks) put(s.x,s.y,s.z,-.65*s.size,s.tint);
+  geometry.instanceCount=cursor/7;
+  mesh.visible=cursor>0;
+  if(cursor){
+    stream.clearUpdateRanges();
+    stream.addUpdateRange(0,cursor);
+    stream.needsUpdate=true;
+  }
+}
 function createMobileEffects() {
   const bright=material(0xffffff,true);
   const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,toneMapped:false});
@@ -2088,7 +2152,7 @@ function createMobileEffects() {
     g.count=0; g.frustumCulled=false; g.instanceMatrix.setUsage(T.DynamicDrawUsage);
     effectLayer.add(g); return g;
   }
-  const pools={bullets:instance("sphere",bright,112),discs:instance("disk",warningFill,48),
+  const pools={discs:instance("disk",warningFill,48),
     bands:instance("floorEdge",warningFill,48),lines:instance("floorStripe",warningFill,48),
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
@@ -2126,7 +2190,6 @@ function updateMobileEffects() {
     transform.position.set(x,y,z); transform.rotation.set(rx,ry,0); transform.scale.set(sx,sy,sz);
     transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix);
   }
-  for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
   for(const trace of run.traces){
     if(trace.r){
       const radius=clamp(1-trace.life/trace.total,.035,1)*trace.r;
@@ -2333,6 +2396,7 @@ function visualStep(dt) {
 const sparkTransform=new T.Matrix4();
 function syncSparks(sparks=run.sparks){
   const {sparkMesh}=run;
+  if(touch){ streamParticles(sparkMesh,sparks,run.bullets); return; }
   sparkMesh.count=sparks.length;
   sparkMesh.visible=sparks.length>0;
   for(let i=0;i<sparks.length;i++){
