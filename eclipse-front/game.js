@@ -331,14 +331,14 @@ function init3D() {
   const options={canvas,antialias:!touch,alpha:false,powerPreference:"high-performance"};
   if(touch){
     const context=canvas.getContext("webgl2",{antialias:false,alpha:false,depth:true,stencil:false,
-      powerPreference:options.powerPreference,desynchronized:true});
+      powerPreference:options.powerPreference,desynchronized:false});
     if(context) options.context=context;
   }
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?.50:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -422,7 +422,7 @@ function adjustMobileResolution(frameTime) {
   }else{
     // Reserve headroom before the last boss and avoid oscillating between sizes.
     if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
-    if(++fastFrames<12+Math.min(slowWindows,4)*3) return;
+    if(++fastFrames<(mobileRatio<.50&&!slowWindows?5:12+Math.min(slowWindows,4)*3)) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
@@ -603,50 +603,99 @@ function makeLandmark(parent,index) {
   }
   mesh(parent,"oct",shade,0,index===1?9:8.7,-15.2,index===1?.63:1.42,index===1?3.2:1.57,.56,true);
 }
-// Flat faces have constant lighting. Grade them once per vertex. For brushed
-// panels interpolate between the two ends of the grayscale grain texture.
-function mobilePanelMaterial(){
-  const mat=new T.MeshBasicMaterial({map:panelGrain,toneMapped:false});
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
-    const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
-    shader.uniforms.panelSky={value:lightColor(skyLight)};
-    shader.uniforms.panelGround={value:lightColor(skyLight,skyLight.groundColor)};
-    shader.uniforms.panelKey={value:lightColor(artLight)};
-    shader.uniforms.panelRim={value:lightColor(dawnLight)};
-    shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
-    shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
-    shader.vertexShader=`
-      #include <tonemapping_pars_fragment>
-      #include <colorspace_pars_fragment>
+// Bake the six local face colours of each static panel once per arena.
+// Each pair stores full brightness and the darker end of the brushed finish.
+function panelPalette(){
+  const width=12,height=1024;
+  const data=new Uint8Array(width*height*4);
+  const map=new T.DataTexture(data,width,height);
+  map.needsUpdate=true;
+  const key=artLight.position.clone().normalize(),rim=dawnLight.position.clone().normalize();
+  const n=new T.Vector3(),light=new T.Color(),tmp=new T.Color(),rgb=new T.Color();
+  const rows=new Map();
+  const fit=x=>(x*(x+.0245786)-.000090537)/(x*(.983729*x+.432951)+.238081);
+  function grade(scale){
+    const e=renderer.toneMappingExposure*scale/.6;
+    const r=light.r*e,g=light.g*e,b=light.b*e;
+    const a=fit(.59719*r+.35458*g+.04823*b);
+    const c=fit(.076*r+.90834*g+.01566*b);
+    const d=fit(.0284*r+.13383*g+.83777*b);
+    rgb.setRGB(clamp(1.60475*a-.53108*c-.07367*d,0,1),
+      clamp(-.10208*a+1.10813*c-.00605*d,0,1),clamp(-.00327*a-.07276*c+1.07602*d,0,1));
+  }
+  function write(i){
+    rgb.convertLinearToSRGB();
+    data[i]=Math.round(rgb.r*255); data[i+1]=Math.round(rgb.g*255);
+    data[i+2]=Math.round(rgb.b*255); data[i+3]=255;
+  }
+  function row(item){
+    const m=item.material,q=item.quaternion;
+    const id=[m.id,q.x,q.y,q.z,q.w].join('/');
+    if(rows.has(id)) return rows.get(id);
+    const index=rows.size;
+    if(index>=height) throw Error("Panel palette capacity");
+    const v=(index+.5)/height;
+    rows.set(id,v);
+    for(let face=0;face<6;face++){
+      const offset=(index*width+face*2)*4;
+      if(m.userData.mobileBatch==="emissive") rgb.copy(m.color);
+      else{
+        n.set(0,0,0).setComponent(face>>1,face%2?-1:1).applyQuaternion(q);
+        light.copy(skyLight.groundColor).lerp(skyLight.color,.5+.5*n.y).multiplyScalar(skyLight.intensity);
+        light.add(tmp.copy(artLight.color).multiplyScalar(artLight.intensity*Math.max(n.dot(key),0)));
+        light.add(tmp.copy(dawnLight.color).multiplyScalar(dawnLight.intensity*Math.max(n.dot(rim),0)));
+        light.multiply(m.color).multiplyScalar(1/Math.PI);
+        grade(1);
+      }
+      write(offset);
+      if(m.map){ grade(.66); write(offset+4); }
+      else data.copyWithin(offset+4,offset,offset+4);
+    }
+    return v;
+  }
+  return {map,row};
+}
+function mobilePanelMaterial(palette){
+  return new T.ShaderMaterial({
+    toneMapped:false,fog:true,
+    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain}},
+    vertexShader:`
+      #include <fog_pars_vertex>
       attribute float panelType;
-      varying float vPanelType;
-      varying vec3 grainDelta;
-      uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;
-      vec3 grade(vec3 v){return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;}
-    `+
-      shader.vertexShader.replace("#include <color_vertex>",`
-        #include <color_vertex>
-        vPanelType=panelType;
-        vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
-        grainDelta=vec3(0.);
-        if(panelType<1.5){
-          vec3 light=vColor.rgb*(mix(panelGround,panelSky,.5+.5*faceDir.y)
-            +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.));
-          vColor.rgb=grade(light);
-          if(panelType>.5){
-            vec3 lo=grade(light*.66);
-            grainDelta=(vColor.rgb-lo)/.34;
-          }
-        }else vColor.rgb=sRGBTransferOETF(vec4(vColor.rgb,1.)).rgb;
-      `);
-    shader.fragmentShader="varying float vPanelType; varying vec3 grainDelta;\n"+shader.fragmentShader
-      .replace("#include <map_fragment>","")
-      .replace("#include <colorspace_fragment>","if(vPanelType>.5 && vPanelType<1.5) gl_FragColor.rgb+=grainDelta*(texture2D(map,vMapUv).r-1.);");
-  };
-  return mat;
+      uniform sampler2D palette;
+      varying vec2 grainUV;
+      varying vec3 base,delta;
+      void main(){
+        vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+        float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
+        if(normal.x+normal.y+normal.z<0.) face+=1.;
+        vec2 uv0=vec2((2.*face+.5)/12.,abs(panelType));
+        base=texture2D(palette,uv0).rgb;
+        delta=panelType<0.?(base-texture2D(palette,uv0+vec2(1./12.,0.)).rgb)/.34:vec3(0.);
+        grainUV=uv;
+      }`,
+    fragmentShader:`
+      #include <fog_pars_fragment>
+      uniform sampler2D grain;
+      varying vec2 grainUV;
+      varying vec3 base,delta;
+      void main(){
+        vec3 rgb=base;
+        if(any(notEqual(delta,vec3(0.)))) rgb+=delta*(texture2D(grain,grainUV).r-1.);
+        gl_FragColor=vec4(rgb,1.);
+        #include <fog_fragment>
+      }`
+  });
 }
 function batchStatic(parent) {
+  const palette=touch?panelPalette():null;
+  if(palette&&cache.has("panel-palette")){
+    const uniform=cache.get("panel-palette").uniforms.palette;
+    uniform.value.dispose();
+    uniform.value=palette.map;
+  }
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
@@ -663,18 +712,19 @@ function batchStatic(parent) {
     const panel=touch&&(floor||first.geometry===shape("box"));
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial():first.material.clone();
-      neutral.color.setHex(0xffffff);
+      const neutral=panel?mobilePanelMaterial(palette.map):first.material.clone();
+      neutral.color?.setHex(0xffffff);
       cache.set(id,neutral);
     }
     const geometry=panel?first.geometry.clone():first.geometry;
     if(panel){
       // One draw for plain, textured and self-lit surfaces. Keep the type
       // paired with the correct transform as visible instances change.
-      const types=Uint8Array.from(items,item=>item.material.userData.mobileBatch==="emissive"?2:item.material.map?1:0);
+      const types=Float32Array.from(items,item=>palette.row(item)*(item.material.map?-1:1));
       geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
     }
-    const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
+    const surface=touch&&!panel&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
+    const batch=new T.InstancedMesh(geometry,surface,items.length);
     if(floor) batch.renderOrder=2;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
@@ -702,7 +752,7 @@ function batchStatic(parent) {
 }
 const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
 const cullOrigin=new T.Vector3(),cullFacing=new T.Quaternion();
-const cullTravel=.85,cullTurn=.22;
+const cullTravel=.55,cullTurn=.14;
 function cullArena(){
   const batches=arena.userData.mobileBatches;
   if(!batches) return;
@@ -1053,7 +1103,8 @@ const weaponRigs=new Map(),handTemplates=new Map();
 // A triangle facing away from every point in this sphere cannot be seen
 // during normal recoil. Keep the rest of the indices for reloads and ADS.
 const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
-function partitionGunFaces(geo,eye){
+const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.065;
+function partitionGunFaces(geo,eye,frustum){
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
   const points=geo.attributes.position,ids=geo.index.array;
   const ordered=new ids.constructor(ids.length);
@@ -1068,18 +1119,46 @@ function partitionGunFaces(geo,eye){
     ordered[offset]=ids[i]; ordered[offset+1]=ids[i+1]; ordered[offset+2]=ids[i+2];
     if(!away) front+=3;
   }
-  ids.set(ordered);
+  // Keep a second prefix for the hip pose. A face can be omitted only if
+  // all three vertices are beyond the same expanded side plane.
+  const planes=frustum.planes.slice(0,4).map(p=>p.clone());
+  let inside=0,off=front;
+  for(let i=0;i<front;i+=3){
+    a.fromBufferAttribute(points,ordered[i]);
+    b.fromBufferAttribute(points,ordered[i+1]);
+    c.fromBufferAttribute(points,ordered[i+2]);
+    let outside=false;
+    for(const p of planes){
+      if(p.distanceToPoint(a)<-clipMargin&&p.distanceToPoint(b)<-clipMargin&&p.distanceToPoint(c)<-clipMargin){
+        outside=true; break;
+      }
+    }
+    const at=outside?(off-=3):inside;
+    ids[at]=ordered[i];ids[at+1]=ordered[i+1];ids[at+2]=ordered[i+2];
+    if(!outside) inside+=3;
+  }
+  ids.set(ordered.subarray(front),front);
+  if(!geo.boundingSphere) geo.computeBoundingSphere();
   geo.index.needsUpdate=true;
-  return geo.userData.hip={eye:eye.clone(),count:front};
+  return geo.userData.hip={eye:eye.clone(),count:front,inside,planes};
 }
 function selectGunFaces(){
   held.updateMatrixWorld(true);
   for(const obj of gunRig.solids){
     const geo=obj.geometry;
     localEye.setFromMatrixPosition(inversePose.copy(obj.matrixWorld).invert());
-    const hip=geo.userData.hip||partitionGunFaces(geo,localEye);
+    gunBounds.setFromProjectionMatrix(gunClip.multiplyMatrices(viewCamera.projectionMatrix,obj.matrixWorld));
+    const hip=geo.userData.hip||partitionGunFaces(geo,localEye,gunBounds);
     const near=hip.eye.distanceToSquared(localEye)<eyeMargin*eyeMargin;
-    geo.setDrawRange(0,near?hip.count:geo.index.count);
+    let useClip=near;
+    const sphere=geo.boundingSphere;
+    for(let i=0;useClip&&i<4;i++){
+      const a=hip.planes[i],b=gunBounds.planes[i];
+      // Upper bound on how far this plane moved anywhere on the mesh.
+      useClip=b.distanceToPoint(sphere.center)-a.distanceToPoint(sphere.center)
+        +sphere.radius*a.normal.distanceTo(b.normal)<clipMargin;
+    }
+    geo.setDrawRange(0,useClip?hip.inside:near?hip.count:geo.index.count);
   }
 }
 function attachHands(g){
@@ -1538,9 +1617,11 @@ function primeMobileArena(){
   cullArena();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
-  // Queue shader linking before building the rigs. Draw only once, after all
-  // programs have been submitted, so link queries cannot stall behind draws.
+  // Link the shared weapon/actor program while the actual rigs are built.
+  const sample=new T.Mesh(shape("box"),mobileRigidMaterial());
+  scene.add(sample);
   renderer.compile(scene,camera);
+  scene.remove(sample);
   renderer.compile(viewScene,viewCamera);
   renderer.getContext().flush();
   modelGun(0);
@@ -1588,8 +1669,12 @@ async function settleOpening(session){
   }
   let fence=markFrame();
   try{
-    for(let i=0;i<120;i++){
-      const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+    for(;;){
+      // Yield to the event loop before polling a WebGL fence. A timer
+      // lets the HUD join the next paint as soon as the GPU is ready.
+      if(fence) await new Promise(resolve=>setTimeout(resolve,8));
+      else await new Promise(resolve=>requestAnimationFrame(resolve));
+      const now=performance.now();
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
@@ -1670,7 +1755,7 @@ function prepareEffects(assets){
 }
 function primeEffects(assets,draw){
   const instances=assets.mobileFx.list;
-  const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
+  const preview={x:3.32,y:1.39,z:4,size:.38,tint:new T.Color(0xffcc83)};
   streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
   const sample=new T.Matrix4();
   for(const pool of instances){
@@ -1681,7 +1766,7 @@ function primeEffects(assets,draw){
     for(let i=0;i<pool.count;i++){
       sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
       pool.setMatrixAt(i,sample);
-      pool.setColorAt(i,pool.material.color);
+      pool.setColorAt(i,preview.tint);
     }
     pool.instanceMatrix.needsUpdate=true;
     pool.instanceColor.needsUpdate=true;
@@ -1731,9 +1816,8 @@ function warmEncounterAssets(assets){
     casing.position.set(.1,0,-.58);
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
-    // Compile the same draw paths in a small viewport before combat.
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,128/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       renderer.compile(actorLayer,camera,scene);
@@ -1801,8 +1885,8 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2&&slowWindows>0){
-    const budget=slowWindows>=3?.40:slowWindows>=2?.44:.50;
+  if(touch&&run.index===2){
+    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.54;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
@@ -2444,6 +2528,7 @@ function mobileParticles(){
   if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
     toneMapped:false,
     vertexShader:`
+      #include <colorspace_pars_fragment>
       attribute vec4 centerRadius;
       attribute vec3 tint;
       varying vec3 effectColor, local;
@@ -2452,7 +2537,7 @@ function mobileParticles(){
         center.xy+=position.xy*abs(centerRadius.w);
         gl_Position=projectionMatrix*center;
         local=vec3(position.xy,centerRadius.w);
-        effectColor=tint;
+        effectColor=sRGBTransferOETF(vec4(tint,1.)).rgb;
       }`,
     fragmentShader:`
       varying vec3 effectColor, local;
@@ -2460,7 +2545,6 @@ function mobileParticles(){
         float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
         if(d>1.) discard;
         gl_FragColor=vec4(effectColor,1.);
-        #include <colorspace_fragment>
       }`
   }));
   return new T.Mesh(geometry,cache.get("mobile-particles"));
@@ -2484,9 +2568,30 @@ function streamParticles(mesh,sparks,bullets){
     stream.needsUpdate=true;
   }
 }
+// Tracers, floor markings and attack warnings share one shader. Their tint
+// is constant per instance, so convert to display colour before rasterizing.
+function effectSurface(alpha=1){
+  if(alpha===1&&cache.has("effect-surface")) return cache.get("effect-surface");
+  const surface=new T.ShaderMaterial({
+    transparent:alpha<1,depthWrite:alpha===1,toneMapped:false,
+    uniforms:{alpha:{value:alpha}},
+    vertexShader:`
+      #include <colorspace_pars_fragment>
+      uniform float alpha;
+      varying vec4 tint;
+      void main(){
+        tint=sRGBTransferOETF(vec4(instanceColor,alpha));
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec4 tint;
+      void main(){gl_FragColor=tint;}`
+  });
+  if(alpha===1) cache.set("effect-surface",surface);
+  return surface;
+}
 function createMobileEffects() {
-  const bright=material(0xffffff,true);
-  const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,toneMapped:false});
+  const bright=effectSurface();
+  const warningFill=effectSurface(.30);
   const neutral=new T.Color(0xffffff);
   function instance(kind,shade,count){
     const g=new T.InstancedMesh(shape(kind),shade,count);
@@ -2983,6 +3088,20 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
+  if(previewSparks&&touch){
+    // Exercise the first dynamic tracer upload below the deck without
+    // advancing gameplay, consuming ammunition or emitting sound.
+    const {pools,transform}=run.mobileFx;
+    const trace=pools.tracers;
+    transform.position.set(3,-.45,3);
+    transform.rotation.set(0,0,0);
+    transform.scale.set(.018,.018,1);
+    transform.updateMatrix();
+    trace.setMatrixAt(0,transform.matrix);
+    trace.setColorAt(0,previewSparks[0].tint);
+    trace.count=1;trace.visible=true;
+    uploadInstances(trace);
+  }
   drawLayers();
 }
 function step(dt,present=true) {
@@ -3200,7 +3319,10 @@ function toggleAuto() {
   if(screen==="play") updateHud();
 }
 $("auto").onclick=toggleAuto;
-$("deploy").onclick=()=>renderHome(homePanel==="deploy"?"":"deploy");
+$("deploy").onclick=()=>{
+  if(touch&&homePanel!=="deploy") weaponAudio();
+  renderHome(homePanel==="deploy"?"":"deploy");
+};
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
