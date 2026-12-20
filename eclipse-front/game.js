@@ -537,7 +537,10 @@ function makeArena(n) {
     }
     for(let i=0;i<5;i++) box(arena,0x314752,x-w*.31+i*w*.15,h+.027,z,w*.065,.017,d*.76);
   }
-  for(const r of [1.25,2.35,3.9]) ring(arena,0x4a8882,0,.045,-6.8,r);
+  for(const r of [1.25,2.35,3.9]){
+    if(touch) mesh(arena,"floorEdge",0x4a8882,0,.045,-6.8,r,r,r,true).rotation.x=-Math.PI/2;
+    else ring(arena,0x4a8882,0,.045,-6.8,r);
+  }
   for(const side of [-1,1]) for(let i=0;i<6;i++) box(arena,0x4f8e88,side*(3+i*1.7),.035,9.4,.8,.021,.093,true);
   makeLandmark(arena,n);
   batchStatic(arena);
@@ -551,10 +554,22 @@ function mobileSkyMaterial(geometry,sky) {
     vector.fromBufferAttribute(points,i).normalize();
     shade.copy(horizon).lerp(upper,T.MathUtils.smoothstep(vector.y,-.15,.52));
     shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),27)*.58);
-    shade.toArray(colors,i*3);
+    shade.convertLinearToSRGB().toArray(colors,i*3);
   }
   geometry.setAttribute("color",new T.BufferAttribute(colors,3));
-  return new T.MeshBasicMaterial({side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false});
+  return new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false,
+    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()}},
+    vertexShader:`varying vec3 skyTint;
+      uniform vec3 haze;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        skyTint=mix(color,haze,smoothstep(31.,105.,-mv.z));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`varying vec3 skyTint;
+      void main(){gl_FragColor=vec4(skyTint,1.);}`
+  });
 }
 function makeLandmark(parent,index) {
   const shades=[0x68e4d9,0x8bf7df,0xff8750], shade=shades[index];
@@ -1237,7 +1252,7 @@ function stamp(parent,text,x,y,z,lens=false) {
       ctx.fillRect(0,48,256,16);
     }
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
-    cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
+    cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:!touch,fog:!touch}));
   }
   const geoId=id+":mesh";
   if(!cache.has(geoId)){
@@ -1509,6 +1524,14 @@ function primeMobileArena(){
   camera.rotation.set(-.045,.12,0);
   camera.updateMatrixWorld();
   cullArena();
+  // Start compiling the arena on the GPU while the CPU assembles the rigs.
+  const viewport=renderer.getViewport(new T.Vector4());
+  renderer.setViewport(0,0,64,64);
+  try{
+    renderer.autoClear=true;
+    renderer.render(scene,camera);
+    renderer.getContext().flush();
+  }finally{ renderer.setViewport(viewport); }
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
@@ -1516,9 +1539,10 @@ function primeMobileArena(){
   selectGunFaces();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
-  warmEncounterAssets(previewAssets);
+  arena.visible=arena.sky.visible=false;
+  try{ warmEncounterAssets(previewAssets); }
+  finally{ arena.visible=arena.sky.visible=true; }
   const gl=renderer.getContext();
-  previewAssets.submitted=performance.now();
   previewAssets.fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   gl.flush();
 }
@@ -1688,7 +1712,7 @@ function warmEncounterAssets(assets){
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const instances=assets.mobileFx.list;
-    const preview={x:3.2,y:1.4,z:4,size:.12,tint:new T.Color(0xffcc83)};
+    const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
     streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
     const sample=new T.Matrix4();
     for(const pool of instances){
@@ -1697,7 +1721,7 @@ function warmEncounterAssets(assets){
       // specialize a single-instance draw separately from a burst.
       pool.count=pool===assets.mobileFx.pools.tracers?1:2;
       for(let i=0;i<pool.count;i++){
-        sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
+        sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
         pool.setMatrixAt(i,sample);
         pool.setColorAt(i,pool.material.color);
       }
