@@ -657,21 +657,79 @@ function cullArena(){
     }
   }
 }
+// Rigid parts share one program. Each vertex carries its finish so the
+// gun slide, magazine, hands and boss core can still animate independently.
+function mobileRigidMaterial(){
+  const id="mobile-rigid";
+  if(cache.has(id)) return cache.get(id);
+  const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
+  uniforms.metalMap={value:metalGrain ||=grain(false)};
+  uniforms.metalSpecular={value:new T.Color(0x515b60)};
+  const mat=new T.ShaderMaterial({
+    lights:true,fog:true,vertexColors:true,uniforms,
+    vertexShader:`
+      #include <common>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <fog_pars_vertex>
+      attribute float finishId;
+      uniform vec3 metalSpecular;
+      varying vec3 baseLight, highlight, surface;
+      void main(){
+        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+        surface=vec3(uv,finishId);
+        baseLight=color;
+        highlight=vec3(0.);
+        if(finishId<1.5){
+          vec3 n=normalize(normalMatrix*normal);
+          vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
+          for(int i=0;i<NUM_DIR_LIGHTS;i++){
+            vec3 d=directionalLights[i].direction;
+            vec3 energy=directionalLights[i].color*max(dot(n,d),0.);
+            light+=energy;
+            if(finishId>.5) highlight+=energy*BRDF_BlinnPhong(d,normalize(-mvPosition.xyz),n,metalSpecular,25.);
+          }
+          baseLight*=light*RECIPROCAL_PI;
+        }
+      }`,
+    fragmentShader:`
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform sampler2D metalMap;
+      varying vec3 baseLight, highlight, surface;
+      void main(){
+        vec3 rgb=baseLight;
+        if(surface.z<1.5){
+          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).rgb+highlight;
+          rgb=toneMapping(rgb);
+        }
+        gl_FragColor=vec4(rgb,1.);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`
+  });
+  cache.set(id,mat);
+  return mat;
+}
 function combineRigidMeshes(parent) {
   const batches=new Map();
   for(const child of parent.children){
     if(child.isGroup){ combineRigidMeshes(child); continue; }
     if(!child.isMesh||child.userData.animateSeparately||child.material.transparent||!child.geometry.attributes.uv) continue;
-    const key=child.material.userData.mobileBatch||child.material;
+    const finish=child.material.userData.mobileBatch;
+    const key=touch&&finish&&finish!=="panel-grain"?"rigid":(finish||child.material);
     const batch=batches.get(key)||[];
     batch.push(child); batches.set(key,batch);
   }
   const vertex=new T.Vector3(), normal=new T.Vector3(), normalMatrix=new T.Matrix3();
   for(const [key,meshes] of batches){
-    if(meshes.length<2) continue;
+    if(meshes.length<2&&key!=="rigid") continue;
     const palette=typeof key==="string";
     let material=meshes[0].material;
-    if(palette){
+    if(key==="rigid") material=mobileRigidMaterial();
+    else if(palette){
       const id="vertex-palette:"+key;
       if(!cache.has(id)){
         const neutral=material.clone();
@@ -688,6 +746,7 @@ function combineRigidMeshes(parent) {
     let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
     const colors=palette?new Uint8Array(count*3):null;
+    const finishes=key==="rigid"?new Uint8Array(count):null;
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
@@ -697,6 +756,10 @@ function combineRigidMeshes(parent) {
         for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
       }
       const shade=item.material.color;
+      if(finishes){
+        const finish=item.material.userData.mobileBatch;
+        finishes.fill(finish==="emissive"?2:finish==="gun-grain"?1:0,offset,offset+position.count);
+      }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
@@ -712,6 +775,7 @@ function combineRigidMeshes(parent) {
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
     if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,3,true));
+    if(finishes) geo.setAttribute("finishId",new T.BufferAttribute(finishes,1));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
   }
