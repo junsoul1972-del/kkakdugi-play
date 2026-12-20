@@ -586,11 +586,12 @@ function makeLandmark(parent,index) {
   }
   mesh(parent,"oct",shade,0,index===1?9:8.7,-15.2,index===1?.63:1.42,index===1?3.2:1.57,.56,true);
 }
-// A box face has one normal. Evaluate the arena's fixed Lambert lights once
-// per vertex; retain the original texture, fog and tone map per pixel.
+// Flat faces have constant lighting. Grade them once per vertex. For brushed
+// panels interpolate between the two ends of the grayscale grain texture.
 function mobilePanelMaterial(){
-  const mat=new T.MeshBasicMaterial({map:panelGrain});
+  const mat=new T.MeshBasicMaterial({map:panelGrain,toneMapped:false});
   mat.onBeforeCompile=shader=>{
+    shader.uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
     const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
     shader.uniforms.panelSky={value:lightColor(skyLight)};
     shader.uniforms.panelGround={value:lightColor(skyLight,skyLight.groundColor)};
@@ -598,17 +599,33 @@ function mobilePanelMaterial(){
     shader.uniforms.panelRim={value:lightColor(dawnLight)};
     shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
     shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
-    shader.vertexShader="attribute float panelType; varying float vPanelType; uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+    shader.vertexShader=`
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      attribute float panelType;
+      varying float vPanelType;
+      varying vec3 grainDelta;
+      uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;
+      vec3 grade(vec3 v){return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;}
+    `+
       shader.vertexShader.replace("#include <color_vertex>",`
         #include <color_vertex>
         vPanelType=panelType;
         vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
-        if(panelType<1.5) vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
-          +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
+        grainDelta=vec3(0.);
+        if(panelType<1.5){
+          vec3 light=vColor.rgb*(mix(panelGround,panelSky,.5+.5*faceDir.y)
+            +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.));
+          vColor.rgb=grade(light);
+          if(panelType>.5){
+            vec3 lo=grade(light*.66);
+            grainDelta=(vColor.rgb-lo)/.34;
+          }
+        }else vColor.rgb=sRGBTransferOETF(vec4(vColor.rgb,1.)).rgb;
       `);
-    shader.fragmentShader="varying float vPanelType;\n"+shader.fragmentShader
-      .replace("#include <map_fragment>","if(vPanelType>.5 && vPanelType<1.5) diffuseColor*=texture2D(map,vMapUv);")
-      .replace("#include <tonemapping_fragment>","if(vPanelType<1.5) gl_FragColor.rgb=toneMapping(gl_FragColor.rgb);");
+    shader.fragmentShader="varying float vPanelType; varying vec3 grainDelta;\n"+shader.fragmentShader
+      .replace("#include <map_fragment>","")
+      .replace("#include <colorspace_fragment>","if(vPanelType>.5 && vPanelType<1.5) gl_FragColor.rgb+=grainDelta*(texture2D(map,vMapUv).r-1.);");
   };
   return mat;
 }
@@ -933,9 +950,11 @@ function rifleModel(g,mag,action) {
   sculpt(g,"scope mount",dark,[[-.795,.107],[-.61,.107],[-.586,.145],[-.614,.172],[-.764,.171],[-.789,.149]],.143,.012);
   turned(g,"rounded scope",dark,[[.053,-.817],[.068,-.817],[.075,-.802],[.075,-.785],[.059,-.773],[.058,-.681],[.067,-.67],[.067,-.644],[.058,-.633],[.050,-.633],[.05,-.669],[.047,-.782],[.053,-.817]],0,.218);
   turned(g,"optic rear ring",steel,[[.050,-.656],[.064,-.656],[.068,-.649],[.067,-.636],[.058,-.629],[.050,-.629],[.050,-.656]],0,.218);
-  const optic=hardware(g,"optic lens",steel,0,.218,-.781,.049,.007);
-  if(!cache.has("optic haze")) cache.set("optic haze",new T.MeshBasicMaterial({color:gunFinish.glass,transparent:true,opacity:.18,depthWrite:false}));
-  optic.material=cache.get("optic haze");
+  if(!touch){
+    const optic=hardware(g,"optic lens",steel,0,.218,-.781,.049,.007);
+    if(!cache.has("optic haze")) cache.set("optic haze",new T.MeshBasicMaterial({color:gunFinish.glass,transparent:true,opacity:.18,depthWrite:false}));
+    optic.material=cache.get("optic haze");
+  }
   const dial=hardware(g,"optic dial",steel,.078,.219,-.718,.024,.031);
   dial.rotation.y=Math.PI/2;
   mesh(g,"sphere",0xff6434,0,.218,-.790,.014,.014,.014,true);
@@ -947,7 +966,7 @@ function rifleModel(g,mag,action) {
     gc.position.set(side*.06,-.066-i*.047,.021-i*i*.006);
     gc.rotation.x=-i*.2;
   }
-  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57);
+  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57,touch);
   return {muzzle:-1.53,sight:.218,magY:-.113,magZ:-.654};
 }
 function pistolModel(g,mag,action) {
@@ -1203,22 +1222,42 @@ function finishWeapon(g,action,slot,tier) {
     safety.rotation.y=Math.PI/2;
   }
 }
-function stamp(parent,text,x,y,z) {
+function stamp(parent,text,x,y,z,lens=false) {
   if(!document.createElement) return;
   const id="stamp:"+text;
   if(!cache.has(id)){
-    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=48;
+    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?64:48;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
     ctx.fillText(text,6,21,243);
     ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
     for(let i=0;i<24;i++) ctx.fillRect(82+i*7,37,i%3===0?4:2,6);
+    if(lens){
+      ctx.fillStyle="rgba(104,173,171,.18)";
+      ctx.fillRect(0,48,256,16);
+    }
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
     cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
   }
-  const decal=new T.Mesh(new T.PlaneGeometry(.167,.031),cache.get(id));
-  decal.rotation.y=Math.sign(x)*Math.PI/2;
-  decal.position.set(x,y,z); parent.add(decal);
+  const geoId=id+":mesh";
+  if(!cache.has(geoId)){
+    const plane=new T.PlaneGeometry(.167,.031);
+    plane.rotateY(Math.sign(x)*Math.PI/2).translate(x,y,z);
+    if(lens){
+      const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
+      const uv=plane.attributes.uv;
+      for(let i=0;i<uv.count;i++) uv.setY(i,.25+.75*uv.getY(i));
+      for(let i=0;i<glass.attributes.uv.count;i++) glass.attributes.uv.setXY(i,.5,.125);
+      const combined=new T.BufferGeometry();
+      for(const name of ["position","normal","uv"]){
+        const a=plane.attributes[name],b=glass.attributes[name];
+        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+      }
+      combined.setIndex([...plane.index.array,...Array.from(glass.index.array,i=>i+4)]);
+      cache.set(geoId,combined);
+    }else cache.set(geoId,plane);
+  }
+  parent.add(new T.Mesh(cache.get(geoId),cache.get(id)));
 }
 const enemyModels=new Map();
 function enemyTemplate(type){

@@ -40,9 +40,13 @@ async function benchmark(browser, candidate) {
         const floor=batches.find(b=>b.batch.geometry.index.count===6);
         const gl=renderer.getContext();
         renderFrame();
-        return {gun:gunRig.solids.map(m=>[m.geometry.drawRange.count,m.geometry.index.count]),tiles:floor?.bounds.length,depth:Array.from(gl.getParameter(gl.DEPTH_RANGE)),glError:gl.getError(),programs:renderer.info.programs.length};
+        const w=gl.drawingBufferWidth,h=Math.floor(gl.drawingBufferHeight*.3),pixels=new Uint8Array(w*h*4);
+        gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        let bright=0;
+        for(let i=0;i<pixels.length;i+=4)if(pixels[i]+pixels[i+1]+pixels[i+2]>45)bright++;
+        return {lit:bright/(w*h),gun:gunRig.solids.map(m=>[m.geometry.drawRange.count,m.geometry.index.count]),tiles:floor?.bounds.length,depth:Array.from(gl.getParameter(gl.DEPTH_RANGE)),glError:gl.getError(),programs:renderer.info.programs.length};
       });
-      console.log("DECK "+JSON.stringify(deck));assert.ok(deck.gun.some(([n,total])=>n<total));assert.equal(deck.tiles,257);assert.deepEqual(deck.depth,[0,1]);assert.equal(deck.glError,0);
+      console.log("DECK "+JSON.stringify(deck));assert.ok(deck.gun.some(([n,total])=>n<total));assert.ok(deck.lit>.65,JSON.stringify(deck));assert.equal(deck.tiles,257);assert.deepEqual(deck.depth,[0,1]);assert.equal(deck.glError,0);
       const culling=await page.evaluate(()=>{
         const orientation=camera.quaternion.clone(),counts=[];
         for(let step=0;step<24;step++){
