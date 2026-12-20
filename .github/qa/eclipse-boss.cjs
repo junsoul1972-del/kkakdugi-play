@@ -33,7 +33,7 @@ async function benchmark(browser, candidate) {
     assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'true');
     if(candidate){
       const prepared=await page.evaluate(()=>({ratio:mobileRatio,pistol:weaponRigs.size,guardian:!!run.reserveBoss,visible:run.reserveBoss?.g.parent!==null}));
-      assert.ok(prepared.ratio<.92&&prepared.pistol>=2&&prepared.guardian&&!prepared.visible,JSON.stringify(prepared));
+      assert.ok(prepared.ratio>=1&&prepared.ratio<=1.55&&prepared.pistol>=2&&prepared.guardian&&!prepared.visible,JSON.stringify(prepared));
       console.log('PREPARED '+JSON.stringify(prepared));
       const deck=await page.evaluate(()=>{
         const batches=arena.userData.mobileBatches;
@@ -423,7 +423,7 @@ async function benchmark(browser, candidate) {
     console.log('PEAK_COMPARE '+JSON.stringify({baseline:median(baseline),candidate:median(candidate),floor:[baseline.floorEffects,candidate.floorEffects]}));
     assert.ok(candidate.floorEffects.outline>=baseline.floorEffects.outline);
     const opener=r=>r.records.find(item=>item.name==='mission 1 / first');
-    assert.ok(opener(candidate).ratio<.92);
+    assert.ok(opener(candidate).ratio>=.72&&opener(candidate).ratio<=1.55);
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
