@@ -257,7 +257,12 @@ function grain(industrial) {
     const noise=seed>>>24;
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
-    const shade=clamp(205+brush+(noise-128)*.18+scrape,145,255);
+    const edge=Math.min(x,y,127-x,127-y);
+    const bolt=(Math.min(x,127-x)-10)**2+(Math.min(y,127-y)-10)**2;
+    const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
+      y>105&&y<110&&x>42&&x<85&&x%5<3?-52:0):
+      (y%37===1&&x>30&&x<104?21:0);
+    const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
     if(!single){ data[j+1]=data[j+2]=shade; data[j+3]=255; }
@@ -381,7 +386,9 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(540000):1.65);
+  // Start at native CSS resolution on phones. Spend extra pixels on
+  // supersampling once presentation has demonstrated headroom.
+  mobileRatio=Math.min(devicePixelRatio,touch?Math.min(1,mobileCeiling(540000)):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -461,14 +468,14 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Raster work scales with area. Estimate the new linear scale once
     // instead of cycling through several intermediate framebuffer sizes.
-    const floor=slowWindows>=3||average>=35?.72:.84;
+    const floor=slowWindows>=3||average>=35?.64:.78;
     const lower=Math.max(floor,mobileRatio*Math.sqrt(20/average));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
     if(!smooth){ fastFrames=0; return; }
     if(++fastFrames<4+Math.min(slowWindows,3)) return;
-    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.1);
+    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+(mobileRatio<1?.1:.075));
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
@@ -583,7 +590,11 @@ function makeArena(n) {
     box(arena,color.gold,x,h*.74,front+.02,w*.77,.052,.04,true);
     box(arena,0x43515a,x,h*.46,front+.008,w*.78,h*.48,.042);
     box(arena,0x15242a,x,h*.46,front+.035,w*.66,h*.33,.023);
+    for(let j=-2;j<=2;j++){
+      box(arena,0x617784,x+j*w*.097,h*.47,front+.055,.032,h*.19,.026).rotation.z=-.48;
+    }
     for(const edge of [-1,1]){
+      box(arena,0xffbe69,x+w*.4*edge,h*.53,front+.12,.063,h*.19,.024,true);
       box(arena,0x49606a,x+w*.4*edge,h*.5,front+.05,.13,h*.85,.12);
       box(arena,0x2f535d,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
     }
@@ -603,7 +614,7 @@ function makeArena(n) {
     }
   }
   makeLandmark(arena,n);
-  batchStatic(arena);
+  batchStatic(arena,n);
 }
 function mobileSkyMaterial(geometry,sky) {
   const points=geometry.attributes.position, colors=new Float32Array(points.count*3);
@@ -728,18 +739,48 @@ function panelPalette(){
   }
   return {map,row};
 }
-function mobilePanelMaterial(palette){
+// Bake contact occlusion and directional cover shadows into one arena map.
+// Geometry stays fixed during a mission, so no shadow pass runs in combat.
+function deckShade(index){
+  const key="deck-shade:"+index;
+  if(cache.has(key)) return cache.get(key);
+  const w=272,h=192,data=new Uint8Array(w*h*4).fill(255);
+  for(const [x,z,width,depth] of layouts[index]){
+    const reach=coverHeight(width,depth);
+    const cx=(17+x)*8,cy=(12+z)*8,rx=width*4+1,ry=depth*4+1;
+    for(let j=Math.max(0,Math.floor(cy-ry-9));j<Math.min(h,cy+ry+reach*9+10);j++){
+      for(let i=Math.max(0,Math.floor(cx-rx-9));i<Math.min(w,cx+rx+reach*7+10);i++){
+        const dx=i+.5-cx,dz=j+.5-cy;
+        const dist=Math.max(Math.abs(dx)-rx,Math.abs(dz)-ry);
+        const travel=clamp(Math.min((dx+rx)/6,(dz+ry)/8),0,reach);
+        const penumbra=Math.max(dx-rx-travel*6,dz-ry-travel*8,-dx-rx,-dz-ry);
+        const occlusion=.48*Math.max(0,1-Math.max(0,dist)/8)**2;
+        const cast=.27*clamp(1-penumbra/3,0,1);
+        const pos=(j*w+i)*4;
+        data[pos]=Math.min(data[pos],Math.round(255*(1-occlusion)*(1-cast)));
+      }
+    }
+  }
+  const map=new T.DataTexture(data,w,h);
+  map.magFilter=map.minFilter=T.LinearFilter;map.needsUpdate=true;
+  cache.set(key,map);
+  return map;
+}
+function mobilePanelMaterial(palette,shade){
   return new T.ShaderMaterial({
     toneMapped:false,fog:true,
-    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain}},
+    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain},deck:{value:shade}},
     vertexShader:`
       #include <fog_pars_vertex>
       attribute float panelType;
       uniform sampler2D palette;
       varying vec2 grainUV;
+      varying vec3 floorCoord;
       varying vec3 base,delta;
       void main(){
-        vec4 mvPosition=modelViewMatrix*(instanceMatrix*vec4(position,1.));
+        vec4 world=instanceMatrix*vec4(position,1.);
+        floorCoord=vec3(world.xz/vec2(34.,24.)+.5,abs(instanceMatrix[3].y)<.065?1.:0.);
+        vec4 mvPosition=modelViewMatrix*world;
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
@@ -751,23 +792,26 @@ function mobilePanelMaterial(palette){
       }`,
     fragmentShader:`
       #include <fog_pars_fragment>
-      uniform sampler2D grain;
+      uniform sampler2D grain,deck;
+      varying vec3 floorCoord;
       varying vec2 grainUV;
       varying vec3 base,delta;
       void main(){
         vec3 rgb=base;
         if(any(notEqual(delta,vec3(0.)))) rgb+=delta*(texture2D(grain,grainUV).r-1.);
+        if(floorCoord.z>.5) rgb*=texture2D(deck,floorCoord.xy).r;
         gl_FragColor=vec4(rgb,1.);
         #include <fog_fragment>
       }`
   });
 }
-function batchStatic(parent) {
+function batchStatic(parent,index) {
   const palette=touch?panelPalette():null;
   if(palette&&cache.has("panel-palette")){
     const uniform=cache.get("panel-palette").uniforms.palette;
     uniform.value.dispose();
     uniform.value=palette.map;
+    cache.get("panel-palette").uniforms.deck.value=deckShade(index);
   }
   const batches=new Map();
   for(const item of parent.children){
@@ -785,7 +829,7 @@ function batchStatic(parent) {
     const panel=touch&&(floor||first.geometry===shape("box"));
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial(palette.map):first.material.clone();
+      const neutral=panel?mobilePanelMaterial(palette.map,deckShade(index)):first.material.clone();
       neutral.color?.setHex(0xffffff);
       cache.set(id,neutral);
     }
@@ -1068,7 +1112,7 @@ function hardware(p,name,shade,x,y,z,r,length) {
   const m=turned(p,name,shade,[[0,-length/2],[r*.79,-length/2],[r,-length*.33],[r,length*.34],[r*.8,length/2],[0,length/2]],x,y,z);
   return m;
 }
-const gunFinish={dark:0x222b30, steel:0x778488, bare:0x9da6a1, polymer:0x333d3b, grip:0x242c2c, accent:0xab9161, glass:0x68adab};
+const gunFinish={dark:0x1b2731, steel:0x586b79, bare:0xadc2c1, polymer:0x2b383e, grip:0x202931, accent:0xda9451, glass:0x68adab};
 function rifleModel(g,mag,action) {
   const {dark,steel,bare,polymer,grip,accent}=gunFinish;
   sculpt(g,"rifle receiver",steel,[[-.76,.086],[-.668,.11],[-.344,.106],[-.279,.051],[-.277,-.027],[-.358,-.08],[-.643,-.078],[-.738,-.048]],.168,.019);
@@ -1315,6 +1359,16 @@ function instrumentWeapon(g,action,slot,tier){
   if(!slot){
     // Ribbed charging handle, heat baffles and brass witness marks.
     box(g,dark,0,.099,-.34,.185,.019,.078);
+    const bridge=box(g,grip,0,.079,-.303,.131,.009,.057);
+    bridge.rotation.x=.69;
+    for(let i=-1;i<=1;i++){
+      const rib=box(g,i?accent:trim,i*.025,.086,-.301,.014,.004,.052,!i);
+      rib.rotation.x=.69;
+    }
+    for(let i=0;i<3;i++){
+      const fin=box(g,i===0?accent:dark,0,.047-i*.003,-.272+i*.026,.112,.012,.013);
+      fin.rotation.x=.14;
+    }
     for(let i=0;i<5;i++){
       box(g,i===0?accent:grip,0,.111,-.369+.013*i,.154,.008,.006);
     }
@@ -1690,6 +1744,14 @@ function guardianModel(k) {
       seam.rotation.z=rib.rotation.z;
     }
     mesh(g,"oct",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
+    for(let i=0;i<3;i++){
+      const px=sign*(2.12+i*.43),py=3.67+i*.16;
+      mesh(g,"oct",i===1?0x567181:0x253845,px,py,.38,.83,1.39,.77).rotation.z=-sign*.64;
+      mesh(g,"oct",i===2?0xffda82:palette,px,py,.89,.095,1.02,.09,true).rotation.z=-sign*.64;
+    }
+    const claw=mesh(g,"oct",0x9aabb2,sign*3.7,1.31,.91,.38,1.42,.31);
+    claw.rotation.z=sign*.41;
+    inlay(g,palette,sign*3.46,1.77,1.09,.51,.085,.05).rotation.z=-sign*.27;
     box(g,smoke,sign*2.66,3.19,.16,1.49,.38,1.23).rotation.z=sign*.28;
     mesh(g,"oct",smoke,sign*3.05,2.49,.26,1.32,1.22,.82);
     mesh(g,"oct",edge,sign*3.5,1.68,.58,1.32,.77,.92).rotation.z=-sign*.36;
