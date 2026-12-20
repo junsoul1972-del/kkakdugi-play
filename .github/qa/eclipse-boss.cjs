@@ -33,7 +33,7 @@ async function benchmark(browser, candidate) {
     assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'true');
     if(candidate){
       const prepared=await page.evaluate(()=>({ratio:mobileRatio,pistol:weaponRigs.size,guardian:!!run.reserveBoss,visible:run.reserveBoss?.g.parent!==null}));
-      assert.ok(prepared.ratio>=1&&prepared.ratio<=1.55&&prepared.pistol>=2&&prepared.guardian&&!prepared.visible,JSON.stringify(prepared));
+      assert.ok(prepared.ratio>=1&&prepared.ratio<=1.55&&prepared.pistol>=2&&!prepared.guardian,JSON.stringify(prepared));
       console.log('PREPARED '+JSON.stringify(prepared));
       const deck=await page.evaluate(()=>{
         const batches=arena.userData.mobileBatches;
@@ -377,7 +377,7 @@ async function benchmark(browser, candidate) {
         if(!(chapter===0&&run.index===0&&run.wave===1&&run.clock===0&&screen==='play')) start(chapter);
         for(let n=0;n<11000;n++){
           if(screen==='result') return run.boss?.hp===0&&run.player.hp>0;
-          if(screen==='upgrade'){ equipAugment('armor'); path=null; continue; }
+          if(screen==='upgrade'){ if(!run.reserveBoss||run.reserveBoss.g.parent) throw Error('Boss not staged at supply break'); equipAugment('armor'); path=null; continue; }
           if(run.wave===1&&!samples.has('first')){
             samples.add('first'); await sample('mission '+(chapter+1)+' / first');
           }
