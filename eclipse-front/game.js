@@ -213,6 +213,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
+let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
 let entryPending=false;
 const warmedEncounters=new Set();
@@ -248,11 +249,36 @@ function material(shade, glow=false) {
   return cache.get(id);
 }
 const geometries = {};
+function smoothOrb(){
+  const source=new T.IcosahedronGeometry(.6,1);
+  if(!touch) return source;
+  // These untextured round parts have smooth normals. They can share
+  // vertices even across the original UV seam.
+  const ids=new Map(),index=[],positions=[],normals=[],uvs=[];
+  const {position,normal,uv}=source.attributes;
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+    const key=x+","+y+","+z;
+    if(!ids.has(key)){
+      ids.set(key,ids.size);
+      positions.push(x,y,z);
+      normals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
+      uvs.push(uv.getX(i),uv.getY(i));
+    }
+    index.push(ids.get(key));
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute("normal",new T.Float32BufferAttribute(normals,3));
+  geometry.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
+  geometry.setIndex(index);
+  return geometry;
+}
 function shape(kind) {
   if (!geometries[kind]) {
     const makers = {
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
-      sphere:()=>new T.IcosahedronGeometry(.6,1), post:()=>new T.CylinderGeometry(.5,.5,1,12),
+      sphere:smoothOrb, post:()=>new T.CylinderGeometry(.5,.5,1,12),
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
       floorEdge:()=>new T.RingGeometry(.975,1.025,48),
       floorStripe:()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
@@ -304,7 +330,7 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(144000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -336,18 +362,28 @@ function mobileCeiling(pixels=340000){
 }
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
-  frameMs+=(Math.min(60,frameTime)-frameMs)*(frameTime>28?.105:.055);
+  // Ignore sub-millisecond timestamp rounding around a 60 Hz refresh.
+  const target=1000/60;
+  if(frameTime>target+1) missedRefreshes++;
+  frameMs+=(Math.min(50,frameTime)-frameMs)*.09;
   resolutionTime+=frameTime;
-  if(++resolutionFrames<8 || resolutionTime<580) return;
-  resolutionFrames=0; resolutionTime=0;
-  if(frameMs>28){
+  if(++resolutionFrames<10 || resolutionTime<400) return;
+  const stressed=missedRefreshes>=2||frameMs>19.5;
+  const smooth=missedRefreshes===0&&frameMs<=target+.6;
+  resolutionFrames=0; resolutionTime=0; missedRefreshes=0;
+  if(stressed){
     fastFrames=0;
-    const lower=Math.max(.50,mobileRatio-.12);
+    slowWindows++;
+    // Reserve the lowest setting for sustained misses. HUD and controls
+    // remain at the device's native CSS resolution.
+    const floor=slowWindows>=3&&frameMs>21?.44:.50;
+    const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
-    if(frameMs>19.5){ fastFrames=0; return; }
-    if(++fastFrames<8||run?.boss) return;
+    // Reserve headroom before the last boss and avoid oscillating between sizes.
+    if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
+    if(++fastFrames<12+Math.min(slowWindows,4)*3) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
@@ -365,7 +401,10 @@ const shotCover=layouts.map(layout=>layout.map(([x,z,w,d])=>({
 })));
 function makeArena(n) {
   if (arena) {
-    for(const item of arena.children) if(item.isInstancedMesh) item.dispose();
+    for(const item of arena.children) if(item.isInstancedMesh){
+      if(item.geometry.attributes.panelType) item.geometry.dispose();
+      item.dispose();
+    }
     arena.sky.geometry.dispose(); arena.sky.material.dispose(); scene.remove(arena.sky);
     scene.remove(arena,actorLayer,effectLayer);
   }
@@ -504,8 +543,8 @@ function makeLandmark(parent,index) {
 }
 // A box face has one normal. Evaluate the arena's fixed Lambert lights once
 // per vertex; retain the original texture, fog and tone map per pixel.
-function mobilePanelMaterial(source){
-  const mat=new T.MeshBasicMaterial({map:source.map});
+function mobilePanelMaterial(){
+  const mat=new T.MeshBasicMaterial({map:panelGrain});
   mat.onBeforeCompile=shader=>{
     const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
     shader.uniforms.panelSky={value:lightColor(skyLight)};
@@ -514,13 +553,17 @@ function mobilePanelMaterial(source){
     shader.uniforms.panelRim={value:lightColor(dawnLight)};
     shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
     shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
-    shader.vertexShader="uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+    shader.vertexShader="attribute float panelType; varying float vPanelType; uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
       shader.vertexShader.replace("#include <color_vertex>",`
         #include <color_vertex>
+        vPanelType=panelType;
         vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
-        vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
+        if(panelType<1.5) vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
           +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
       `);
+    shader.fragmentShader="varying float vPanelType;\n"+shader.fragmentShader
+      .replace("#include <map_fragment>","if(vPanelType>.5 && vPanelType<1.5) diffuseColor*=texture2D(map,vMapUv);")
+      .replace("#include <tonemapping_fragment>","if(vPanelType<1.5) gl_FragColor.rgb=toneMapping(gl_FragColor.rgb);");
   };
   return mat;
 }
@@ -528,7 +571,7 @@ function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
-    const key=item.geometry.id+":"+(family||item.material.id);
+    const key=touch&&item.geometry===shape("box")?"panels":item.geometry.id+":"+(family||item.material.id);
     if(!batches.has(key)) batches.set(key,[]);
     item.updateMatrix();
     batches.get(key).push(item);
@@ -536,14 +579,21 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const panel=touch&&first.geometry===shape("box")&&first.material.isMeshLambertMaterial;
-    const id=(panel?"panel-palette:":"instance-palette:")+family;
+    const panel=touch&&first.geometry===shape("box");
+    const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial(first.material):first.material.clone();
+      const neutral=panel?mobilePanelMaterial():first.material.clone();
       neutral.color.setHex(0xffffff);
       cache.set(id,neutral);
     }
-    const batch=new T.InstancedMesh(first.geometry,family?cache.get(id):first.material,items.length);
+    const geometry=panel?first.geometry.clone():first.geometry;
+    if(panel){
+      // One draw for plain, textured and self-lit surfaces. Keep the type
+      // paired with the correct transform as visible instances change.
+      const types=Uint8Array.from(items,item=>item.material.userData.mobileBatch==="emissive"?2:item.material.map?1:0);
+      geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
+    }
+    const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -559,7 +609,7 @@ function batchStatic(parent) {
       });
       batch.frustumCulled=false;
       (parent.userData.mobileBatches??=[]).push({
-        batch,bounds,indices:new Int32Array(items.length).fill(-1),
+        batch,bounds,indices:new Int32Array(items.length).fill(-1),types:geometry.attributes.panelType?.array.slice(),
         matrices:batch.instanceMatrix.array.slice(),colors:batch.instanceColor.array.slice()
       });
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -585,7 +635,7 @@ function cullArena(){
   const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
-  for(const {batch,bounds,indices,matrices,colors} of batches){
+  for(const {batch,bounds,indices,matrices,colors,types} of batches){
     let visible=0,changed=false;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
@@ -594,13 +644,17 @@ function cullArena(){
       if(indices[visible]!==i){
         changed=true;
         indices[visible]=i;
+        if(types) batch.geometry.attributes.panelType.array[visible]=types[i];
         for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
         for(let j=0;j<3;j++) batch.instanceColor.array[visible*3+j]=colors[i*3+j];
       }
       visible++;
     }
     batch.count=visible;
-    if(changed) uploadInstances(batch);
+    if(changed){
+      uploadInstances(batch);
+      if(types) uploadRange(batch.geometry.attributes.panelType,visible);
+    }
   }
 }
 function combineRigidMeshes(parent) {
@@ -670,7 +724,8 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     for(const point of points.slice(1)) outline.lineTo(...point);
     outline.closePath();
     const geometry=new T.ExtrudeGeometry(outline,{
-      depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:3,steps:1
+      depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,
+      bevelSegments:touch?(bevel<.008?1:2):3,steps:1
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
@@ -684,7 +739,7 @@ function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
     const radius=Math.max(...profile.map(point=>point[0]));
-    const sides=touch?(radius<=.015?12:radius<=.026?18:28):40;
+    const sides=touch?(radius<=.015?10:radius<=.026?14:radius<=.05?18:22):40;
     const geometry=new T.LatheGeometry(section,sides);
     // A closed end has only one non-degenerate triangle per segment.
     if(touch&&profile.some(point=>point[0]===0)){
@@ -794,7 +849,7 @@ function pistolModel(g,mag,action) {
       const groove=sculpt(action,"slide serration",dark,[[-.013,-.033],[.0,-.036],[.019,.039],[.003,.041]],.011,.004);
       groove.position.set(side*.07,.056,-.318-i*.018);
     }
-    sculpt(g,"pistol grip panel",grip,[[-.48,-.125],[-.424,-.108],[-.389,-.18],[-.35,-.278],[-.371,-.302],[-.46,-.288],[-.473,-.261]],.127,.009);
+    if(!touch||side===1) sculpt(g,"pistol grip panel",grip,[[-.48,-.125],[-.424,-.108],[-.389,-.18],[-.35,-.278],[-.371,-.302],[-.46,-.288],[-.473,-.261]],.127,.009);
     for(let i=0;i<5;i++) for(let j=0;j<3;j++){
       const dot=mesh(g,"oct",0x586964,side*.071,-.157-i*.026,-.463+i*.016+j*.019,.010,.014,.014);
       dot.rotation.y=.68;
@@ -1115,12 +1170,12 @@ function primeMobileArena(){
 }
 function openingRatio(){
   const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(190000));
+  let ratio=Math.min(mobileRatio,mobileCeiling(144000));
   if(preview?.fence){
     const gl=renderer.getContext();
     // A menu frame still in the queue signals a slow start. Set the budget
     // before drawing the first playable scene to avoid a second full draw.
-    if(performance.now()-preview.submitted>80&&
+    if(performance.now()-preview.submitted>32&&
        gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
     gl.deleteSync(preview.fence);
     preview.fence=null;
@@ -1160,7 +1215,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(),verified=false;
+  let fence=markFrame(),checkedBuffer=false;
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1168,15 +1223,16 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      // On a slow startup, let one frame in the final buffer complete
-      // before input and the first automatic shot can race the GPU.
-      if(verified||now-begin<=160) break;
-      verified=true;
+      if(checkedBuffer||now-begin<=160) break;
+      checkedBuffer=true;
       if(mobileRatio>.50){
         mobileRatio=.50;
         renderer.setPixelRatio(mobileRatio);
       }
-      renderFrame();
+      // Prime the same dynamic buffer path as the first hit. Place it below
+      // the floor so no flash, sound or damage leaks into the opening.
+      const sample={x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)};
+      renderFrame(Array(5).fill(sample));
       fence=markFrame();
     }
   }finally{ if(fence) gl.deleteSync(fence); }
@@ -1198,6 +1254,7 @@ function start(index,elite=false) {
     const entryRatio=openingRatio();
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
+    missedRefreshes=0; slowWindows=0;
   }
   retireRunVisuals();
   const preview=previewAssets;
@@ -1345,6 +1402,10 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
+  if(touch&&run.index===2&&slowWindows>0&&mobileRatio>.50){
+    mobileRatio=.50;
+    renderer.setPixelRatio(mobileRatio);
+  }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
   ring(halo,chapter.color,0,.065,0,2.8);
@@ -1968,23 +2029,38 @@ function createMobileEffects() {
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
 }
+function uploadRange(attribute,count){
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0,count*attribute.itemSize);
+  attribute.needsUpdate=true;
+}
 function uploadInstances(pool){
-  for(const attribute of [pool.instanceMatrix,pool.instanceColor]){
-    attribute.clearUpdateRanges();
-    attribute.addUpdateRange(0,pool.count*attribute.itemSize);
-    attribute.needsUpdate=true;
-  }
+  uploadRange(pool.instanceMatrix,pool.count);
+  uploadRange(pool.instanceColor,pool.count);
 }
 function updateMobileEffects() {
   const fx=run.mobileFx;
   if(!fx) return;
   const {pools,transform,tint}=fx;
-  for(const pool of fx.list) pool.count=0;
-  function put(pool,x,y,z,sx,sy,sz,rx,ry,shade){
+  for(const pool of fx.list){
+    pool.count=0;
+    pool.userData.moved=pool===pools.tracers;
+  }
+  function put(pool,x,y,z,sx,sy,sz,rx,ry,shade,stationary=false){
     const i=pool.count;
     if(i>=pool.instanceMatrix.count) return;
+    pool.setColorAt(i,shade);
+    pool.count++;
+    // A warning stays in place while its tint brightens. Keep its transform
+    // on the GPU until the warning changes or moves to a different slot.
+    const slots=pool.userData.slots??=[];
+    const cached=slots[i];
+    if(stationary&&cached&&cached.x===x&&cached.y===y&&cached.z===z&&
+      cached.sx===sx&&cached.sy===sy&&cached.sz===sz&&cached.rx===rx&&cached.ry===ry) return;
+    slots[i]=stationary?{x,y,z,sx,sy,sz,rx,ry}:null;
+    pool.userData.moved=true;
     transform.position.set(x,y,z); transform.rotation.set(rx,ry,0); transform.scale.set(sx,sy,sz);
-    transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix); pool.setColorAt(i,shade); pool.count++;
+    transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix);
   }
   for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
   for(const trace of run.traces){
@@ -2007,24 +2083,26 @@ function updateMobileEffects() {
     const fill=mobileRatio>=.88||run.hazards.length<=3||warningCovers(h,run.player)||
       (h.type!=="line"&&Math.abs(Math.hypot(h.x-run.player.x,h.z-run.player.z)-h.size)<1.6);
     if(h.type==="line"){
-      if(fill) put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint);
+      if(fill) put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint,true);
       for(const side of [-1,1]){
         const edge=side*h.size;
-        put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint);
+        put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint,true);
       }
       continue;
     }
     const pool=h.type==="ring"?pools.bands:pools.discs;
-    if(fill) put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    if(fill) put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint,true);
     if(h.type==="ring"){
       const inner=h.size-2.5;
-      put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint);
+      put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint,true);
     }
-    put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint,true);
   }
   for(const pool of fx.list){
     pool.visible=pool.count>0;
-    if(pool.visible) uploadInstances(pool);
+    if(!pool.visible) continue;
+    if(pool.userData.moved) uploadInstances(pool);
+    else uploadRange(pool.instanceColor,pool.count);
   }
 }
 function seek(enemy,p,dt) {
@@ -2189,8 +2267,8 @@ function visualStep(dt) {
   run.traces=run.traces.filter(alive);
 }
 const sparkTransform=new T.Matrix4();
-function syncSparks(){
-  const {sparks,sparkMesh}=run;
+function syncSparks(sparks=run.sparks){
+  const {sparkMesh}=run;
   sparkMesh.count=sparks.length;
   sparkMesh.visible=sparks.length>0;
   for(let i=0;i<sparks.length;i++){
@@ -2231,7 +2309,8 @@ function updateHud() {
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(input.ads?" · 정밀 조준":""));
   setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
-  $("auto").setAttribute("aria-pressed",String(input.auto));
+  const auto=$("auto");
+  if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
   updateRadar();
@@ -2258,13 +2337,14 @@ function updateCombatFeedback(){
     const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":impact.armored?"장갑":"";
     setLabel("impact",label?`${label} · ${impact.damage}`:String(impact.damage));
     $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
-    $("impact").dataset.kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
+    const kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
+    if($("impact").dataset.kind!==kind) $("impact").dataset.kind=kind;
   }
   const states={repair:p.charges>0&&p.repair===0&&p.hp<p.maxHp-1,pulse:p.pulse===0&&!run.boss?.arrival,dash:p.dash===0,
     reload:!p.reload&&p.mag[p.slot]<weapons[p.slot].ammo};
   if(touch) for(const [action,ready] of Object.entries(states)){
     const button=touchControls.get(action);
-    if(button) button.disabled=!ready;
+    if(button&&button.disabled===ready) button.disabled=!ready;
   }
 }
 function updateGoalMarkers(goal) {
@@ -2403,9 +2483,9 @@ function poseCamera(dt) {
     spareCases.push(casing);
   }
 }
-function renderFrame(){
+function renderFrame(previewSparks){
   if(touch) cullArena();
-  syncSparks();
+  syncSparks(previewSparks);
   updateMobileEffects();
   renderer.autoClear=true;
   renderer.render(scene,camera);
