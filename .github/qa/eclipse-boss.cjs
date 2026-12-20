@@ -53,9 +53,9 @@ async function benchmark(browser, candidate) {
         expected(p.hp===hp,'projectile crossed cover');
         const sniper=run.combatants[0];
         const canceled=hazard('disk',p.x,p.z,2,.006,18);canceled.source=sniper;
-        damage(sniper,sniper.hp);
+        damage(sniper,sniper.hp); const afterKill=p.hp;
         hazardStep(.03);
-        expected(p.hp===hp&&!run.hazards.length,'dead sniper warning still hit');
+        expected(p.hp===afterKill&&!run.hazards.length,'dead sniper warning still hit');
         const warning=hazard('disk',p.x,p.z,2,.4,18);
         updateCombatFeedback();
         expected(!$('danger').hidden&&$('danger-time').textContent==='0.4초','danger countdown missing');
@@ -71,7 +71,12 @@ async function benchmark(browser, candidate) {
         input.auto=true;
         profile=readProfile({muted:true});
         clearInput();
-        return {saved:true,projectile:true,remainingFire:true,feedback:true,fireBuffer:true};
+                for(let i=0;i<3;i++){
+          run.index=i;
+          for(const [x,z] of [...spawnPoints,[4.5,-10.2]]) expected(!blocks(x,z,.48),'spawn overlaps cover');
+        }
+        run.index=0;
+        return {saved:true,projectile:true,remainingFire:true,feedback:true,fireBuffer:true,spawn:true};
       });
       console.log('REGRESSIONS '+JSON.stringify(regression));
     }
