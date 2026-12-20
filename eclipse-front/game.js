@@ -265,7 +265,9 @@ function grain(industrial) {
     const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
       v>105&&v<110&&u>42&&u<85&&u%5<3?-52:0):
       (u>30&&u<104?(y%37===1?21:y%37===2?-17:0):0);
-    const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
+    const pit=industrial?((noise<12?-28:0)+9*Math.sin(u*.19+Math.sin(v*.21))+5*Math.sin(v*.32+u*.12)):0;
+    const wear=industrial&&edge<3?((noise>88?34:-29)*(1-edge/3)):0;
+    const shade=clamp(201+brush+(noise-128)*(industrial?.34:.24)+scrape+milling+pit+wear,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
     if(!single){ data[j+1]=data[j+2]=shade; data[j+3]=255; }
@@ -330,9 +332,26 @@ function smoothOrb(){
   geometry.setIndex(index);
   return geometry;
 }
+function shellGeometry(){
+  const points=[[1,.68],[.74,1],[-.74,1],[-1,.68],[-1,-.68],[-.74,-1],[.74,-1],[1,-.68]];
+  const pos=[],uv=[],ids=[];
+  for(const [y,r] of [[-.5,.86],[-.4,1],[.34,1],[.5,.84]]){
+    for(const [x,z] of points){pos.push(x*r*.5,y,z*r*.5);uv.push(x*.5+.5,y+.5);}
+  }
+  for(let i=0;i<8;i++){
+    const j=(i+1)%8;
+    for(let k=0;k<24;k+=8)ids.push(k+i,k+i+8,k+j,k+j,k+i+8,k+j+8);
+    if(i>0&&i<7)ids.push(0,i,j,24,24+j,24+i);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geo.setIndex(ids);geo.computeVertexNormals();return geo;
+}
 function shape(kind) {
   if (!geometries[kind]) {
     const makers = {
+      shell:shellGeometry,hull:()=>new T.SphereGeometry(.56,10,6),mast:()=>new T.CylinderGeometry(.42,.5,1,16),
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
       sphere:smoothOrb, post:()=>new T.CylinderGeometry(.5,.5,1,12),
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
@@ -355,6 +374,7 @@ function mesh(parent, kind, shade, x,y,z, sx,sy,sz, glow=false) {
   m.position.set(x,y,z); m.scale.set(sx,sy,sz); parent.add(m);
   return m;
 }
+const shell=(parent,...args)=>mesh(parent,"shell",...args);
 const box=(parent,shade,x,y,z,sx,sy,sz,glow=false)=>mesh(parent,"box",shade,x,y,z,sx,sy,sz,glow);
 // These illuminated strips are backed by opaque armor or a sight housing.
 function inlay(parent,shade,x,y,z,w,h,d,lit=true){
@@ -407,9 +427,9 @@ function init3D() {
   scene=new T.Scene();
   camera=new T.PerspectiveCamera(67,1,.055,160);
   camera.rotation.order="YXZ";
-  skyLight=new T.HemisphereLight(0xbcecf1,0x29424b,2.35);
-  artLight=new T.DirectionalLight(0x93efff,2.5); artLight.position.set(-12,21,5);
-  dawnLight=new T.DirectionalLight(0xff9959,3.15); dawnLight.position.set(13,7,-14);
+  skyLight=new T.HemisphereLight(0xd3e5f5,0x495361,2.14);
+  artLight=new T.DirectionalLight(0xbfe9ff,2.1); artLight.position.set(-12,21,5);
+  dawnLight=new T.DirectionalLight(0xffb77d,3.45); dawnLight.position.set(13,7,-14);
   scene.add(skyLight,artLight,dawnLight);
   viewScene=new T.Scene();
   viewCamera=new T.PerspectiveCamera(55,1,.04,12);
@@ -538,22 +558,8 @@ function makeArena(n) {
   // before the world fog starts at 31.
   if(touch) viewScene.fog=scene.fog;
   const atmosphere=new T.SphereGeometry(85,touch?24:32,touch?12:16);
-  const dome=new T.Mesh(atmosphere,touch?mobileSkyMaterial(atmosphere,sky):new T.ShaderMaterial({
-    side:T.BackSide,depthWrite:false,uniforms:{haze:{value:new T.Color(sky)},upper:{value:new T.Color(0x081721)}},
-    vertexShader:"varying vec3 direction; void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-    fragmentShader:`
-      varying vec3 direction; uniform vec3 haze,upper;
-      void main(){
-        vec3 d=normalize(direction);
-        float sun=max(0.0,dot(d,normalize(vec3(.36,.19,-1.0))));
-        float cloud=sin(d.x*32.0+d.y*42.0)*sin(d.x*11.0-d.y*49.0)*.036;
-        vec3 tint=mix(haze*2.3,upper,smoothstep(-.15,.53,d.y+cloud));
-        tint+=vec3(.84,.36,.12)*(pow(sun,44.0)*.36+smoothstep(.9981,.9993,sun)*1.5);
-        gl_FragColor=vec4(tint,1.0);
-        #include <colorspace_fragment>
-      }`
-  }));
-  dome.renderOrder=touch?10:-10; scene.add(dome); arena.sky=dome;
+  const dome=new T.Mesh(atmosphere,mobileSkyMaterial(atmosphere,sky));
+  dome.renderOrder=10; scene.add(dome); arena.sky=dome;
   if(!touch) box(arena,0x151f28,0,-2.1,0,35,1.35,25);
   for (let ix=0;ix<12;ix++) for(let iz=0;iz<8;iz++) {
     const shade=[0x2c4249,0x324950,0x293d46,0x364b50][(ix*23+iz*17+ix*iz)%4];
@@ -579,21 +585,38 @@ function makeArena(n) {
     }
     for(let i=0;i<15;i++){
       const x=side*(23+(i*17%24)), z=i*5.2-47, h=12+(i*19%29);
-      box(arena,0x182d37,x,-10,z,3.2+i%4,h,3.9);
+      mesh(arena,"mast",0x243743,x,-10,z,3.2+i%4,h,3.9);
+      const roof=h*.5-10;
+      mesh(arena,"post",0x14232a,x,roof,z,3+i%4,.67,3.7);
+      mesh(arena,"post",0x506573,x,roof+.83,z,.22,1.66,.22);
+      mesh(arena,"post",0xff9763,x,roof+1.72,z,.2,.15,.2,true);
       box(arena,0x29434a,x+side*1.8,-10,z-1.5,.65,h*.98,.52);
       box(arena,i%3?0x54b7a8:0xffa852,x-side*2,-9,z+.8,.10,h*.63,.079,true);
     }
   }
-  for(let i=0;i<4;i++){
-    const z=-17-i*5, y=1.1+i*2.1;
-    box(arena,0x213945,0,y,z,63,1.2,2.8);
-    for(let bay=-5;bay<=5;bay++){
-      const x=bay*5.4+i%2*1.3;
-      box(arena,0x0b1926,x,y-.08,z+1.41,4.9,.38,.05);
-      box(arena,(bay+i)%3?0x60ced8:0xffb65c,x-.6,y-.08,z+1.45,2.8,.125,.045,true);
+  // Staggered refinery towers open the horizon between gantries.
+  for(let i=-7;i<=7;i++){
+    const x=i*5.6,z=-25-(i*i%5)*4,h=4+(i*17+149)%11;
+    const r=2.7+(i+9)%3, paint=i%2?0x48565f:0x344652;
+    mesh(arena,"mast",paint,x,h*.5-3,z,r,h+6,r);
+    mesh(arena,"sphere",paint,x,h-.1,z,r*.72,1.56,r*.72);
+    mesh(arena,"post",0x24353c,x,h+1,z,.46,2.1,.46);
+    mesh(arena,"post",0xff7944,x,h+2.08,z,.29,.21,.29,true);
+    for(const y of [h*.3,h-.78]){
+      mesh(arena,"post",0x152b34,x,y,z,r*1.06,.6,r*1.06);
+      mesh(arena,"post",i%3?0xffb66a:0x9edce6,x,y+.07,z,r*1.07,.07,r*1.07,true);
     }
-    box(arena,color.gold,0,y+.28,z+1.43,62,.08,.09,true);
-    for(const x of [-23,-15,14,23]) box(arena,0x1b303a,x,y-9,z,1.6,18,2.8);
+    for(const side of [-1,1])mesh(arena,"post",0x748089,x+side*r*.34,h*.42-1,z+r*.37,.17,h+1,.17);
+  }
+  for(const side of [-1,1]){
+    const anchor=side*(n===0?13:11);
+    for(let i=0;i<7;i++){
+      const dx=-side*(1+i*1.46),dy=-4.7;
+      const cable=mesh(arena,"post",0x35434a,anchor+dx*.5,7.05,-14.5,.064,Math.hypot(dx,dy),.064);
+      cable.rotation.z=-Math.atan2(dx,dy);
+    }
+    mesh(arena,"post",0x4e6571,anchor-side*5.38,4.68,-14.5,.26,10.4,.26).rotation.z=Math.PI/2;
+    for(const y of [1.25,1.58])mesh(arena,"post",0x636e73,side*9,y,-16,.28,18,.28).rotation.z=Math.PI/2;
   }
   for(const side of [-1,1]){
     for(let i=0;i<8;i++){
@@ -611,19 +634,21 @@ function makeArena(n) {
   }
   for(const [x,z,w,d] of layouts[n]){
     const h=coverHeight(w,d), front=z+d/2;
-    box(arena,0x18282e,x,.07,z,w+.32,.12,d+.32);
-    box(arena,color.dark,x,h/2,z,w,h,d).material=textured(color.dark,false);
-    box(arena,color.light,x,h-.04,z,w*.98,.11,d*.96);
+    shell(arena,0x18282e,x,.07,z,w+.32,.12,d+.32);
+    shell(arena,0x41525a,x,h/2,z,w,h,d).material=textured(color.dark,false);
+    shell(arena,0x778389,x,h-.04,z,w*.98,.135,d*.96);
     box(arena,color.gold,x,h*.74,front+.02,w*.77,.052,.04,true);
-    box(arena,0x43515a,x,h*.46,front+.008,w*.78,h*.48,.042);
+    shell(arena,0x43515a,x,h*.46,front+.008,w*.78,h*.48,.042);
     box(arena,0x15242a,x,h*.46,front+.035,w*.66,h*.33,.023);
     for(let j=-2;j<=2;j++){
       box(arena,0x617784,x+j*w*.097,h*.47,front+.055,.032,h*.19,.026).rotation.z=-.48;
     }
     for(const edge of [-1,1]){
       box(arena,0xffbe69,x+w*.4*edge,h*.53,front+.12,.063,h*.19,.024,true);
-      box(arena,0x49606a,x+w*.4*edge,h*.5,front+.05,.13,h*.85,.12);
-      box(arena,0x2f535d,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
+      mesh(arena,"post",0x687178,x+w*.4*edge,h*.5,front+.035,.16,h*.85,.16);
+      shell(arena,0x48616a,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
+      for(const y of [.23,.79])mesh(arena,"post",0xa3acac,x+w*.4*edge,h*y,front+.114,.069,.04,.069).rotation.x=Math.PI/2;
+      for(let j=0;j<3;j++)box(arena,0x212e36,x+(w*.5+.05)*edge,h*(.44+.093*j),z,.018,h*.037,d*.43);
     }
     for(let i=0;i<5;i++) box(arena,0x314752,x-w*.31+i*w*.15,h+.027,z,w*.065,.017,d*.76);
   }
@@ -642,6 +667,34 @@ function makeArena(n) {
   }
   makeLandmark(arena,n);
   batchStatic(arena,n);
+  const shadows=new T.InstancedMesh(shape("floorStripe"),contactMaterial(),16);
+  shadows.count=0; shadows.frustumCulled=false;shadows.renderOrder=-1;
+  shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  arena.add(shadows); arena.userData.contact=shadows;
+
+}
+function cloudMap(){
+  if(cache.has("clouds"))return cache.get("clouds");
+  const w=256,bytes=new Uint8Array(w*w*4),noise=new Float32Array(w*w);
+  let seed=931;
+  for(let i=0;i<noise.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    noise[i]=seed/4294967296;
+  }
+  for(let y=0;y<w;y++)for(let x=0;x<w;x++){
+    let value=0;
+    for(let n=4,a=.45;n<=256;n*=2,a*=.59){
+      const X=x*n/w,Y=y*n/w,i=X|0,j=Y|0;
+      let u=X-i,v=Y-j;u*=u*(3-2*u);v*=v*(3-2*v);
+      const next=(i+1)%n,k=j*w,l=((j+1)%n)*w;
+      value+=a*((noise[k+i]*(1-u)+noise[k+next]*u)*(1-v)+(noise[l+i]*(1-u)+noise[l+next]*u)*v);
+    }
+    const off=4*(y*w+x);bytes[off]=Math.min(255,value*240);bytes[off+3]=255;
+  }
+  const tex=new T.DataTexture(bytes,w,w);
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
+  tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;
+  cache.set("clouds",tex);return tex;
 }
 function mobileSkyMaterial(geometry,sky) {
   const points=geometry.attributes.position, colors=new Float32Array(points.count*3);
@@ -657,7 +710,7 @@ function mobileSkyMaterial(geometry,sky) {
   geometry.setAttribute("color",new T.BufferAttribute(colors,3));
   return new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false,
-    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()},sunDir:{value:direction}},
+    uniforms:{weather:{value:cloudMap()},haze:{value:new T.Color(sky).convertLinearToSRGB()},sunDir:{value:direction}},
     vertexShader:`varying vec3 skyTint;
       varying vec3 skyDir;
       uniform vec3 haze;
@@ -669,7 +722,7 @@ function mobileSkyMaterial(geometry,sky) {
       }`,
     fragmentShader:`varying vec3 skyTint;
       varying vec3 skyDir;
-      uniform vec3 sunDir;
+      uniform vec3 sunDir; uniform sampler2D weather;
       void main(){
         vec3 d=normalize(skyDir);
         float r=length(d-sunDir);
@@ -678,6 +731,12 @@ function mobileSkyMaterial(geometry,sky) {
         vec3 col=skyTint+vec3(1.,.48,.15)*glow;
         col=mix(vec3(.036,.049,.086)+glow*vec3(.26,.068,.02),col,smoothstep(.115,.121,r));
         col+=vec3(1.1,.85,.56)*(1.-smoothstep(.002,.01,edge));
+        vec2 sheet=d.xz/(max(.018,d.y)+.13)*.27;
+        float cloud=texture2D(weather,sheet).r*.77+texture2D(weather,sheet*3.3+.37).r*.23;
+        float density=smoothstep(.38,.69,cloud)*smoothstep(.015,.18,d.y);
+        vec3 mist=mix(vec3(.32,.38,.415),vec3(1.,.70,.45),1.-smoothstep(.1,.83,r));
+        col=mix(col,mist*(1.48-cloud),density*.73);
+        col+=vec3(.24,.135,.075)*exp(-abs(d.y)*6.);
         float band=abs(d.y-.38-.12*d.x);
         col+=vec3(.35,.19,.1)*(1.-smoothstep(.001,.006,band))*smoothstep(.14,.21,r);
         gl_FragColor=vec4(col,1.);
@@ -1286,7 +1345,7 @@ function rifleModel(g,mag,action) {
     rib.rotation.y=Math.PI/2;
   }
   // Recessed identification plate, fasteners and datum lines above the ammo display.
-  box(g,grip,0,.173,-.575,.092,.019,.008);
+  shell(g,grip,0,.173,-.575,.092,.019,.008);
   for(const s of [-1,1]){
     hardware(g,"mount lock",steel,s*.054,.172,-.573,.0065,.009);
     inlay(g,dark,s*.054,.172,-.568,.009,.0014,.001,false).rotation.z=s*.62;
@@ -1354,9 +1413,15 @@ function gloveModel(parent,side) {
   sleeve.rotation.set(.33,0,side*-.20);
   const cuff=turned(h,"glove cuff",0x1a2428,[[.059,-.034],[.067,-.032],[.071,-.018],[.073,.019],[.065,.031]],side*.024,-.059,.087);
   cuff.rotation.x=-.28;
+  for(let i=0;i<3;i++){
+    const band=turned(h,"ribbed wrist",i===1?0x687476:0x1d2b2f,[[.071,-.005],[.078,-.004],[.078,.004],[.071,.005]],side*.024,-.057-i*.005,.078+i*.014);
+    band.rotation.x=-.28;
+  }
+  shell(h,0x202829,side*.055,.005,.011,.036,.113,.13).rotation.z=-side*.17;
+  for(let j=0;j<3;j++)shell(h,0x59675e,side*.075,.036-j*.027,.009,.016,.017,.079).rotation.y=side*.2;
   const palm=mesh(h,"sphere",0x303b38,0,0,0,.113,.142,.135);
   palm.rotation.z=side*.14;
-  const knuckle=mesh(h,"sphere",0x58615a,side*.047,.018,.004,.052,.10,.091);
+  const knuckle=mesh(h,"sphere",0x39463f,side*.047,.018,.004,.052,.10,.091);
   knuckle.rotation.y=side*.35;
   for(let i=0;i<4;i++){
     const finger=mesh(h,"sphere",0x293332,-side*.037,.040-i*.027,-.038,.105,.034,.086);
@@ -1538,7 +1603,7 @@ function instrumentWeapon(g,action,slot,tier){
     }
   }else{
     // Stepped rear plate and a brass chamber window travel with the slide.
-    box(action,dark,0,.114,-.555,.082,.010,.133);
+    shell(action,dark,0,.114,-.555,.082,.010,.133);
     box(action,accent,0,.120,-.552,.059,.006,.085);
     const striker=mesh(action,"post",bare,0,.054,-.241,.054,.01,.054);
     striker.rotation.x=Math.PI/2;
@@ -1553,7 +1618,7 @@ function instrumentWeapon(g,action,slot,tier){
     }
   }
   const y=slot?.101:.145,z=slot?-.287:-.563;
-  box(mount,grip,0,y,z,.103,.029,.017);
+  shell(mount,grip,0,y,z,.103,.029,.017);
   box(mount,bare,0,y-.013,z+.009,.099,.003,.003);
   const bars=[];
   for(let i=0;i<5;i++){
@@ -1698,70 +1763,118 @@ function ordinaryModel(type) {
 function buildEnemyModel(type) {
   const f=foes[type], g=new T.Group();
   if(type==="medic"){
-    mesh(g,"oct",0x48645e,0,.88,0,1.1,.86,1.1);
+    mesh(g,"hull",0x48645e,0,.88,0,1.1,.86,1.1);
     mesh(g,"sphere",f.color,0,.94,.18,.48,.48,.48,true);
     for(const side of [-1,1]){
-      const arm=mesh(g,"oct",0x829992,side*.64,.93,-.12,.62,.42,1.05);
+      const arm=mesh(g,"hull",0x829992,side*.64,.93,-.12,.62,.42,1.05);
       arm.rotation.z=-side*.36;
-      box(g,f.color,side*.68,1.02,.16,.21,.06,.30,true);
+      shell(g,f.color,side*.68,1.02,.16,.21,.06,.30,true);
     }
   }else if(type==="sniper"){
     mesh(g,"post",0x596568,0,.35,0,1.04,.68,1.04);
     const barrel=mesh(g,"post",0x263238,0,.99,.40,.179,1.37,.179);
     barrel.rotation.x=Math.PI/2;
-    mesh(g,"oct",0x677b87,0,.89,-.03,1.1,.65,1.12);
+    mesh(g,"hull",0x677b87,0,.89,-.03,1.1,.65,1.12);
     for(const side of [-1,1]){
-      box(g,0x46545c,side*.36,.44,.35,.18,.55,.85).rotation.z=-side*.26;
-      box(g,f.color,side*.24,.99,.38,.09,.07,.32,true);
+      shell(g,0x46545c,side*.36,.44,.35,.18,.55,.85).rotation.z=-side*.26;
+      shell(g,f.color,side*.24,.99,.38,.09,.07,.32,true);
     }
   }else if(type==="runner"){
-    mesh(g,"oct",0x55666f,0,.85,0,1.22,.74,1.22);
+    mesh(g,"hull",0x55666f,0,.85,0,1.22,.74,1.22);
     for(const side of [-1,1]){
-      box(g,0x26373f,side*.54,.82,0,.35,.25,.65);
-      box(g,f.color,side*.69,.84,.1,.05,.14,.33,true);
+      shell(g,0x26373f,side*.54,.82,0,.35,.25,.65);
+      shell(g,f.color,side*.69,.84,.1,.05,.14,.33,true);
     }
   }else if(type==="sentry"){
     mesh(g,"post",0x182a34,0,.31,0,1.14,.62,1.14);
-    box(g,0x666760,0,.92,0,1.08,.61,.76);
-    for(const side of [-1,1]) box(g,0x242c35,side*.36,.89,.5,.15,.16,.66);
+    shell(g,0x666760,0,.92,0,1.08,.61,.76);
+    for(const side of [-1,1]) mesh(g,"post",0x242c35,side*.36,.89,.5,.15,.66,.16).rotation.x=Math.PI/2;
   }else{
     for(const side of [-1,1]){
-      box(g,0x354254,side*.28,.48,0,.43,.86,.52);
-      box(g,0x5d5e74,side*.59,1.17,.05,.4,.57,.6);
+      mesh(g,"mast",0x354254,side*.28,.48,0,.43,.86,.52);
+      shell(g,0x5d5e74,side*.59,1.17,.05,.4,.57,.6);
     }
-    box(g,0x3e3c54,0,1.09,0,.79,.78,.6);
-    box(g,0x6b7184,0,1.72,.03,.56,.42,.52);
-    box(g,f.color,-.54,1.05,.41,.56,.85,.11,true);
+    shell(g,0x3e3c54,0,1.09,0,.79,.78,.6);
+    mesh(g,"hull",0x6b7184,0,1.72,.03,.56,.42,.52);
+    mesh(g,"mast",0x131f28,0,1.52,0,.38,.26,.38);
+    shell(g,0x273038,0,1.689,.23,.53,.213,.42);
+    shell(g,0x899495,0,1.852,.111,.59,.128,.55).rotation.x=.14;
+    for(const sign of [-1,1]){
+      shell(g,0x535e6c,sign*.195,1.17,.313,.39,.44,.155).rotation.z=sign*.23;
+      mesh(g,"mast",0x313c4b,sign*.59,.755,.15,.34,.42,.36).rotation.x=-.38;
+      mesh(g,"hull",0x2a333d,sign*.59,.619,.27,.335,.26,.34);
+      shell(g,0x5c6a78,sign*.28,.338,.239,.352,.334,.241).rotation.x=-.21;
+      hardware(g,"knee joint",0x23303d,sign*.28,.55,.416,.143,.084);
+      hardware(g,"knee pin",0x8f9999,sign*.28,.55,.47,.078,.043);
+      shell(g,0x222937,sign*.28,.084,.229,.50,.151,.635);
+      for(let j=0;j<3;j++)inlay(g,0x172331,sign*.217,1.145-.047*j,.402,.195,.023,.022,false).rotation.z=sign*.23;
+    }
+    for(let j=0;j<3;j++)shell(g,0x27323b,0,.99-j*.122,.306,.35,.099,.116);
+  }
+  if(type!=="shield"){
+    for(const side of [-1,1]){
+      const turbine=mesh(g,"post",0x243744,side*.433,1.029,.035,.37,.132,.415);
+      turbine.rotation.z=-side*.17;
+      mesh(g,"post",0x73858a,side*.433,1.104,.035,.303,.038,.327).rotation.z=-side*.17;
+      mesh(g,"post",0x13232c,side*.433,1.135,.035,.231,.03,.259).rotation.z=-side*.17;
+      for(let j=0;j<3;j++)shell(g,0x162834,side*.31,.83+.047*j,.529-j*.021,.182,.022,.044).rotation.y=side*.49;
+    }
+    shell(g,0x1a2733,0,1.02,.46,.52,.215,.199);
+    shell(g,0x73858a,0,1.15,.38,.49,.083,.34).rotation.x=.16;
   }
   const eye=type==="shield"?1.71:1.02;
   const rim=hardware(g,"enemy sensor rim",0x738891,0,eye,.46,.145,.105);
   rim.scale.x=1.35; rim.scale.y=.68;
   mesh(g,"sphere",f.color,0,eye,.53,.25,.132,.115,true);
+  mesh(g,"ring",0x202c33,0,eye,.54,.174,.094,.35);
+  mesh(g,"sphere",0xfff6cf,-.028,eye+.012,.599,.061,.044,.022,true);
+  for(const sign of [-1,1]){
+    const x=sign*(type==="shield"?.59:.47);
+    hardware(g,"ceramic hub",0x263742,x,.91,.393,.119,.071);
+    hardware(g,"steel hub",0x92a8ae,x,.91,.436,.083,.034);
+    hardware(g,"sealed hub",0x24292e,x,.91,.458,.049,.02);
+    if(type==="runner"||type==="medic"){
+      mesh(g,"post",0x213341,sign*.58,.68,-.05,.325,.22,.38);
+      mesh(g,"post",f.color,sign*.58,.568,-.05,.285,.031,.32,true);
+    }
+  }
   refineEnemyArmor(g,type,f.color);
+  g.traverse(part=>{
+    if(part.isMesh&&!part.material.isMeshBasicMaterial&&part.scale.lengthSq()>.26)
+      part.material=textured(part.material.color.getHex(),true);
+  });
   return g;
 }
 function refineEnemyArmor(g,type,shade) {
   const ceramic=0x789092, charcoal=0x263940;
   if(type==="shield"){
     const shield=group(g); shield.position.set(-.54,1.05,.51); shield.rotation.y=-.16;
-    mesh(shield,"oct",ceramic,0,0,0,.62,1.05,.40);
-    mesh(shield,"oct",0x535373,0,0,.23,.49,.83,.12);
-    mesh(shield,"oct",shade,0,0,.325,.36,.63,.09,true);
+    mesh(shield,"hull",ceramic,0,0,0,.62,1.05,.40);
+    mesh(shield,"hull",0x535373,0,0,.23,.49,.83,.12);
+    mesh(shield,"hull",0x1c2b3c,0,0,.325,.42,.73,.12);
+    mesh(shield,"ring",shade,0,0,.359,.198,.35,.76,true);
+    hardware(shield,"shield rotor",ceramic,0,0,.39,.155,.072);
+    hardware(shield,"shield spindle",charcoal,0,0,.429,.107,.045);
+    mesh(shield,"hull",shade,0,0,.46,.127,.128,.055,true);
+    for(let j=0;j<12;j++){
+      const a=tau*j/12;
+      shell(shield,j%3?charcoal:ceramic,.265*Math.sin(a),.451*Math.cos(a),.18,.104,.177,.144).rotation.z=-a;
+    }
     for(const side of [-1,1]){
-      const pauldron=mesh(g,"oct",ceramic,side*.59,1.37,-.045,.52,.34,.67);
+      const pauldron=mesh(g,"hull",ceramic,side*.59,1.37,-.045,.52,.34,.67);
       pauldron.rotation.z=side*.27;
-      mesh(g,"oct",charcoal,side*.29,.52,.19,.49,.61,.44);
+      mesh(g,"hull",charcoal,side*.29,.52,.19,.49,.61,.44);
       mesh(g,"post",ceramic,side*.28,.17,.21,.46,.27,.38);
     }
-    for(let i=0;i<4;i++) box(g,shade,(i-1.5)*.125,1.27,.315,.078,.045,.037,true);
+    for(let i=0;i<4;i++) shell(g,shade,(i-1.5)*.125,1.27,.315,.078,.045,.037,true);
     return;
   }
   for(const side of [-1,1]){
-    const plate=mesh(g,"oct",ceramic,side*.39,.85,-.04,.66,.37,.94);
+    const plate=mesh(g,"hull",ceramic,side*.39,.85,-.04,.66,.37,.94);
     plate.rotation.set(.18,side*.18,-side*.20);
     mesh(g,"sphere",charcoal,side*.38,.79,.25,.34,.26,.36);
     for(let i=0;i<3;i++){
-      const seam=box(g,shade,side*(.39+i*.088),.85+i*.02,.39-i*.072,.046,.044,.09,true);
+      const seam=shell(g,shade,side*(.39+i*.088),.85+i*.02,.39-i*.072,.046,.044,.09,true);
       seam.rotation.y=side*.36;
     }
   }
@@ -1774,7 +1887,7 @@ function refineEnemyArmor(g,type,shade) {
     return;
   }
   for(const s of [-1,1]){
-    const foot=mesh(g,"oct",0x4a646c,s*.396,.17,.24,.43,.29,.82);
+    const foot=mesh(g,"hull",0x4a646c,s*.396,.17,.24,.43,.29,.82);
     foot.rotation.y=s*.34;
   }
   if(type==="sniper"){
@@ -1811,17 +1924,17 @@ function forgeGuardian(g,crown,core,k,palette){
   }
   for(let i=0;i<teeth;i++){
     const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
-    const tooth=box(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
+    const tooth=shell(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
     tooth.rotation.z=-a;
     inlay(core,i%3?palette:trim,dx*.76,dy*.76,1.34,3.28/teeth,.078,.05).rotation.z=-a;
   }
   for(const side of [-1,1]){
     // Layered cheek guards frame the visor without obscuring the chest.
-    mesh(g,"oct",armor,side*.48,4.16,.35,.73,1,.69).rotation.z=-side*.36;
+    mesh(g,"hull",armor,side*.48,4.16,.35,.73,1,.69).rotation.z=-side*.36;
     box(g,trim,side*.40,4.32,.697,.55,.075,.08).rotation.z=-side*.32;
     inlay(g,palette,side*.29,4.11,.723,.36,.082,.04).rotation.z=-side*.23;
     for(let i=0;i<3;i++){
-      const shield=mesh(g,"oct",i===1?armor:0x344251,side*(.62+i*.29),1.55-i*.12,.48,.76,1.75-i*.16,.78);
+      const shield=mesh(g,"shell",i===1?armor:0x344251,side*(.62+i*.29),1.55-i*.12,.48,.76,1.75-i*.16,.78);
       shield.rotation.z=side*(.24+i*.17);
       box(g,trim,side*(.64+i*.29),1.62-i*.12,1,.094,.53,.07,i===1).rotation.z=shield.rotation.z;
     }
@@ -1882,45 +1995,55 @@ function coreCorona(k,palette){
 function guardianModel(k) {
   const g=group(actorLayer), coreGroup=group(g), crown=group(g);
   const palette=chapters[k].color, smoke=0x202c36, edge=0x5c7780;
-  mesh(g,"oct",smoke,0,2.3,0,2.1,3.55,1.5);
-  box(g,0x13222b,0,3.3,0,2.1,1.8,.95);
+  mesh(g,"hull",smoke,0,2.3,0,2.1,3.55,1.5);
+  shell(g,0x13222b,0,3.3,0,2.1,1.8,.95);
   for(const sign of [-1,1]){
     for(let i=0;i<5;i++){
-      const rib=box(g,i%2?edge:smoke,sign*(.96+i*.15),2.3+i*.33,.57+i*.06,1.75-i*.14,.18,.49);
+      const rib=shell(g,i%2?edge:smoke,sign*(.96+i*.15),2.3+i*.33,.57+i*.06,1.75-i*.14,.18,.49);
       rib.rotation.z=sign*(.47-i*.1);
       const seam=inlay(g,palette,sign*(.72+i*.18),2.36+i*.33,.86+i*.06,.64,.038,.04);
       seam.rotation.z=rib.rotation.z;
     }
-    mesh(g,"oct",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
+    mesh(g,"hull",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
     for(let i=0;i<3;i++){
       const px=sign*(2.12+i*.43),py=3.67+i*.16;
-      mesh(g,"oct",i===1?0x567181:0x253845,px,py,.38,.83,1.39,.77).rotation.z=-sign*.64;
-      mesh(g,"oct",i===2?0xffda82:palette,px,py,.89,.095,1.02,.09,true).rotation.z=-sign*.64;
+      mesh(g,"hull",i===1?0x567181:0x253845,px,py,.38,.83,1.39,.77).rotation.z=-sign*.64;
+      mesh(g,"hull",i===2?0xffda82:palette,px,py,.89,.095,1.02,.09,true).rotation.z=-sign*.64;
     }
     const claw=mesh(g,"oct",0x9aabb2,sign*3.7,1.31,.91,.38,1.42,.31);
     claw.rotation.z=sign*.41;
     inlay(g,palette,sign*3.46,1.77,1.09,.51,.085,.05).rotation.z=-sign*.27;
-    box(g,smoke,sign*2.66,3.19,.16,1.49,.38,1.23).rotation.z=sign*.28;
-    mesh(g,"oct",smoke,sign*3.05,2.49,.26,1.32,1.22,.82);
-    mesh(g,"oct",edge,sign*3.5,1.68,.58,1.32,.77,.92).rotation.z=-sign*.36;
-    for(let i=0;i<3;i++) box(g,smoke,sign*(3.1+i*.22),1.58+i*.14,1.03,.16,.27,.64).rotation.x=-.48;
+    shell(g,smoke,sign*2.66,3.19,.16,1.49,.38,1.23).rotation.z=sign*.28;
+    mesh(g,"hull",smoke,sign*3.05,2.49,.26,1.32,1.22,.82);
+    mesh(g,"hull",edge,sign*3.5,1.68,.58,1.32,.77,.92).rotation.z=-sign*.36;
+    for(let i=0;i<3;i++) shell(g,smoke,sign*(3.1+i*.22),1.58+i*.14,1.03,.16,.27,.64).rotation.x=-.48;
     for(let i=0;i<5;i++){
       const a=.39+i*.46;
-      const p=box(crown,smoke,sign*Math.sin(a)*3.65,3.26+Math.cos(a)*3.35,-.58,.60,1.05,.37);
+      const p=shell(crown,smoke,sign*Math.sin(a)*3.65,3.26+Math.cos(a)*3.35,-.58,.60,1.05,.37);
       p.rotation.z=-sign*a;
       const c=inlay(crown,0xff9e43,p.position.x,p.position.y,-.358,.08,.69,.05);
       c.rotation.z=p.rotation.z;
     }
-    mesh(g,"oct",smoke,sign*4.18,2.4,-.35,.39,.78,.51).rotation.z=sign*.63;
+    mesh(g,"hull",smoke,sign*4.18,2.4,-.35,.39,.78,.51).rotation.z=sign*.63;
   }
-  mesh(g,"oct",edge,0,4.13,0,1.01,1.26,.83);
+  mesh(g,"hull",edge,0,4.13,0,1.01,1.26,.83);
   for(let i=-2;i<=2;i++){
     const tip=mesh(crown,"oct",i%2?0xffa84a:0xffcd7b,i*.27,4.7+(2-Math.abs(i))*.23,.18,.33,1.28+(2-Math.abs(i))*.23,.4,true);
     tip.rotation.z=-i*.16;
   }
+  for(const side of [-1,1]){
+    for(const [x,y,z,r] of [[2.58,3.47,.92,.56],[3.25,2.23,.88,.38]]){
+      hardware(g,"guardian socket "+r,0x243038,side*x,y,z,r,.34);
+      mesh(g,"ring",0xb6bfc1,side*x,y,z+.18,r*.79,r*.79,1.8);
+      mesh(g,"ring",palette,side*x,y,z+.19,r*.61,r*.61,1.65,true);
+      hardware(g,"guardian bearing "+r,0x6b7479,side*x,y,z+.195,r*.36,.09);
+    }
+  }
   forgeGuardian(g,crown,coreGroup,k,palette);
-  mesh(coreGroup,"oct",palette,0,0,1.22,.98,1.32,.56,true);
-  mesh(coreGroup,"oct",0xe8fff9,0,0,1.56,.45,.72,.26,true);
+  mesh(g,"ring",0x637583,0,2.99,1.07,1.03,1.03,3.2);
+  mesh(coreGroup,"ring",palette,0,0,1.405,.615,.615,1.45,true);
+  mesh(coreGroup,"hull",palette,0,0,1.22,.98,1.32,.56,true);
+  mesh(coreGroup,"hull",0xe8fff9,0,0,1.56,.45,.72,.26,true);
   const halo=mesh(g,touch?"floorEdge":"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
   halo.rotation.y=.05;
   const light=new T.PointLight(palette,15,9,2); light.position.set(0,3,1.8);
@@ -3549,7 +3672,31 @@ function drawLayers(){
   renderer.clearDepth();
   renderer.render(viewScene,viewCamera);
 }
+// A single depth-tested draw under all moving bodies, below the warning rings.
+const groundTransform=new T.Matrix4();
+function contactMaterial(){
+  if(!cache.has("contact"))cache.set("contact",new T.ShaderMaterial({
+    transparent:true,depthWrite:false,toneMapped:false,
+    vertexShader:"varying vec2 p; void main(){p=position.xz*2.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}",
+    fragmentShader:"varying vec2 p; void main(){float d=max(0.,1.-dot(p,p));gl_FragColor=vec4(.008,.017,.026,.72*d*d);}"
+  }));
+  return cache.get("contact");
+}
+function contactShadows(){
+  const shadows=arena.userData.contact;
+  shadows.count=0;
+  const boss=run.boss;
+  for(let i=0;i<run.combatants.length+(boss?1:0);i++){
+    const enemy=run.combatants[i]||boss;
+    if(enemy.hp<=0||!enemy.g.parent)continue;
+    const size=enemy===boss?boss.scale*5.8:enemy.type==="shield"?2.7:2.1;
+    groundTransform.makeScale(size,1,size*.83).setPosition(enemy.x,.031,enemy.z);
+    shadows.setMatrixAt(shadows.count++,groundTransform);
+  }
+  if(shadows.count) shadows.instanceMatrix.needsUpdate=true;
+}
 function renderFrame(previewSparks){
+  contactShadows();
   if(touch){
     cullArena();
     damageOverlay.visible=run.flash>0;
