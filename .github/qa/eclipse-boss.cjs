@@ -40,9 +40,9 @@ async function benchmark(browser, candidate) {
         const floor=batches.find(b=>b.batch.geometry.index.count===6);
         const gl=renderer.getContext();
         renderFrame();
-        return {tiles:floor?.bounds.length,depth:Array.from(gl.getParameter(gl.DEPTH_RANGE)),glError:gl.getError(),programs:renderer.info.programs.length};
+        return {gun:gunRig.solids.map(m=>[m.geometry.drawRange.count,m.geometry.index.count]),tiles:floor?.bounds.length,depth:Array.from(gl.getParameter(gl.DEPTH_RANGE)),glError:gl.getError(),programs:renderer.info.programs.length};
       });
-      console.log("DECK "+JSON.stringify(deck));assert.equal(deck.tiles,257);assert.deepEqual(deck.depth,[0,1]);assert.equal(deck.glError,0);
+      console.log("DECK "+JSON.stringify(deck));assert.ok(deck.gun.some(([n,total])=>n<total));assert.equal(deck.tiles,257);assert.deepEqual(deck.depth,[0,1]);assert.equal(deck.glError,0);
       const culling=await page.evaluate(()=>{
         const orientation=camera.quaternion.clone(),counts=[];
         for(let step=0;step<24;step++){

@@ -337,7 +337,7 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(144000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(120000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -1014,6 +1014,38 @@ function gloveModel(parent,side) {
   return h;
 }
 const weaponRigs=new Map(),handTemplates=new Map();
+// A triangle facing away from every point in this sphere cannot be seen
+// during normal recoil. Keep the rest of the indices for reloads and ADS.
+const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
+function partitionGunFaces(geo,eye){
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
+  const points=geo.attributes.position,ids=geo.index.array;
+  const ordered=new ids.constructor(ids.length);
+  let front=0,back=ids.length;
+  for(let i=0;i<ids.length;i+=3){
+    a.fromBufferAttribute(points,ids[i]);
+    b.fromBufferAttribute(points,ids[i+1]).sub(a);
+    c.fromBufferAttribute(points,ids[i+2]).sub(a);
+    n.crossVectors(b,c);
+    const away=n.dot(eye)-n.dot(a)<-eyeMargin*n.length();
+    const offset=away?(back-=3):front;
+    ordered[offset]=ids[i]; ordered[offset+1]=ids[i+1]; ordered[offset+2]=ids[i+2];
+    if(!away) front+=3;
+  }
+  ids.set(ordered);
+  geo.index.needsUpdate=true;
+  return geo.userData.hip={eye:eye.clone(),count:front};
+}
+function selectGunFaces(){
+  held.updateMatrixWorld(true);
+  for(const obj of gunRig.solids){
+    const geo=obj.geometry;
+    localEye.setFromMatrixPosition(inversePose.copy(obj.matrixWorld).invert());
+    const hip=geo.userData.hip||partitionGunFaces(geo,localEye);
+    const near=hip.eye.distanceToSquared(localEye)<eyeMargin*eyeMargin;
+    geo.setDrawRange(0,near?hip.count:geo.index.count);
+  }
+}
 function attachHands(g){
   return [1,-1].map(side=>{
     if(!handTemplates.has(side)){
@@ -1056,7 +1088,11 @@ function modelGun(slot) {
     if(obj.geometry?.userData.indicators) gauge.geometry=obj.geometry;
   });
   const hands=attachHands(g);
-  gunRig={g,action,magazine,hands,flash,flashLight,gauge,...data};
+  const solids=[];
+  if(touch) g.traverse(obj=>{
+    if(obj.geometry?.userData.rigidBatch&&obj.geometry.index?.count>=300&&obj.material.side===T.FrontSide) solids.push(obj);
+  });
+  gunRig={g,action,magazine,hands,flash,flashLight,gauge,solids,...data};
   weaponRigs.set(id,gunRig);
 }
 function instrumentWeapon(g,action,slot,tier){
@@ -1435,6 +1471,8 @@ function primeMobileArena(){
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
+  animateReload({slot:0,reload:0,muzzle:0});
+  selectGunFaces();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   warmEncounterAssets(previewAssets);
@@ -1445,7 +1483,7 @@ function primeMobileArena(){
 }
 function openingRatio(){
   const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(144000));
+  let ratio=Math.min(mobileRatio,mobileCeiling(120000));
   if(preview?.fence){
     const gl=renderer.getContext();
     // A menu frame still in the queue signals a slow start. Set the budget
@@ -2835,6 +2873,7 @@ function poseCamera(dt) {
   gunRig.flash.scale.setScalar(.65+p.muzzle*9);
   gunRig.flash.rotation.z=run.clock*9;
   gunRig.flashLight.intensity=p.muzzle*92;
+  if(touch) selectGunFaces();
   for(const casing of p.cases){
     casing.age+=dt;
     casing.g.position.x=casing.x+casing.age*(.7+casing.age);
@@ -2849,17 +2888,11 @@ function poseCamera(dt) {
   }
 }
 function drawLayers(){
-  // Reserve a near slice of the depth buffer for first-person hands and
-  // weapons. No mid-frame depth clear or second depth attachment is needed.
-  const gl=touch?renderer.getContext():null;
-  if(gl) gl.depthRange(.1,1);
   renderer.autoClear=true;
   renderer.render(scene,camera);
   renderer.autoClear=false;
-  if(gl) gl.depthRange(0,.0999);
-  else renderer.clearDepth();
+  renderer.clearDepth();
   renderer.render(viewScene,viewCamera);
-  if(gl) gl.depthRange(0,1);
 }
 function renderFrame(previewSparks){
   if(touch){
