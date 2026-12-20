@@ -212,6 +212,7 @@ function sound(freq, length, gain=.11, type="triangle", bend=.4) {
 const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
+let damageOverlay;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -349,11 +350,41 @@ function init3D() {
   const rim=new T.DirectionalLight(0x72dafa,3.1); rim.position.set(-3,1,-4);
   viewScene.add(key,rim);
   held=group(viewScene);
+  if(touch){
+    // Composite the hit vignette in the small game framebuffer. The HUD
+    // stays sharp, and a hit no longer repaints a phone-sized CSS shadow.
+    const mat=new T.ShaderMaterial({
+      transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+      uniforms:{strength:{value:0},aspect:{value:new T.Vector2(1,1)}},
+      vertexShader:`
+        varying vec2 edge;
+        void main(){
+          edge=position.xy;
+          gl_Position=vec4(position.xy,0.,1.);
+        }`,
+      fragmentShader:`
+        uniform float strength;
+        uniform vec2 aspect;
+        varying vec2 edge;
+        void main(){
+          vec2 d=(1.-abs(edge))*aspect;
+          float fade=1.-smoothstep(0.,.65,min(d.x,d.y));
+          gl_FragColor=vec4(.988,.322,.298,fade*strength);
+        }`
+    });
+    damageOverlay=new T.Mesh(new T.PlaneGeometry(2,2),mat);
+    damageOverlay.frustumCulled=false;
+    damageOverlay.renderOrder=100;
+    damageOverlay.visible=false;
+    viewScene.add(damageOverlay);
+  }
   window.addEventListener("resize",resize);
   resize();
 }
 function resize() {
   camera.aspect=viewCamera.aspect=innerWidth/innerHeight;
+  if(damageOverlay) damageOverlay.material.uniforms.aspect.value.set(innerWidth,innerHeight)
+    .divideScalar(Math.max(1,Math.min(innerWidth,innerHeight)));
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
 }
@@ -657,21 +688,79 @@ function cullArena(){
     }
   }
 }
+// Rigid parts share one program. Each vertex carries its finish so the
+// gun slide, magazine, hands and boss core can still animate independently.
+function mobileRigidMaterial(){
+  const id="mobile-rigid";
+  if(cache.has(id)) return cache.get(id);
+  const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
+  uniforms.metalMap={value:metalGrain ||=grain(false)};
+  uniforms.metalSpecular={value:new T.Color(0x515b60)};
+  const mat=new T.ShaderMaterial({
+    lights:true,fog:true,vertexColors:true,uniforms,
+    vertexShader:`
+      #include <common>
+      #include <bsdfs>
+      #include <lights_pars_begin>
+      #include <fog_pars_vertex>
+      attribute float finishId;
+      uniform vec3 metalSpecular;
+      varying vec3 baseLight, highlight, surface;
+      void main(){
+        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+        surface=vec3(uv,finishId);
+        baseLight=color;
+        highlight=vec3(0.);
+        if(finishId<1.5){
+          vec3 n=normalize(normalMatrix*normal);
+          vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
+          for(int i=0;i<NUM_DIR_LIGHTS;i++){
+            vec3 d=directionalLights[i].direction;
+            vec3 energy=directionalLights[i].color*max(dot(n,d),0.);
+            light+=energy;
+            if(finishId>.5) highlight+=energy*BRDF_BlinnPhong(d,normalize(-mvPosition.xyz),n,metalSpecular,25.);
+          }
+          baseLight*=light*RECIPROCAL_PI;
+        }
+      }`,
+    fragmentShader:`
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform sampler2D metalMap;
+      varying vec3 baseLight, highlight, surface;
+      void main(){
+        vec3 rgb=baseLight;
+        if(surface.z<1.5){
+          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).rgb+highlight;
+          rgb=toneMapping(rgb);
+        }
+        gl_FragColor=vec4(rgb,1.);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`
+  });
+  cache.set(id,mat);
+  return mat;
+}
 function combineRigidMeshes(parent) {
   const batches=new Map();
   for(const child of parent.children){
     if(child.isGroup){ combineRigidMeshes(child); continue; }
     if(!child.isMesh||child.userData.animateSeparately||child.material.transparent||!child.geometry.attributes.uv) continue;
-    const key=child.material.userData.mobileBatch||child.material;
+    const finish=child.material.userData.mobileBatch;
+    const key=touch&&finish&&finish!=="panel-grain"?"rigid":(finish||child.material);
     const batch=batches.get(key)||[];
     batch.push(child); batches.set(key,batch);
   }
   const vertex=new T.Vector3(), normal=new T.Vector3(), normalMatrix=new T.Matrix3();
   for(const [key,meshes] of batches){
-    if(meshes.length<2) continue;
+    if(meshes.length<2&&key!=="rigid") continue;
     const palette=typeof key==="string";
     let material=meshes[0].material;
-    if(palette){
+    if(key==="rigid") material=mobileRigidMaterial();
+    else if(palette){
       const id="vertex-palette:"+key;
       if(!cache.has(id)){
         const neutral=material.clone();
@@ -688,6 +777,7 @@ function combineRigidMeshes(parent) {
     let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
     const colors=palette?new Uint8Array(count*3):null;
+    const finishes=key==="rigid"?new Uint8Array(count):null;
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
@@ -697,6 +787,10 @@ function combineRigidMeshes(parent) {
         for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
       }
       const shade=item.material.color;
+      if(finishes){
+        const finish=item.material.userData.mobileBatch;
+        finishes.fill(finish==="emissive"?2:finish==="gun-grain"?1:0,offset,offset+position.count);
+      }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
@@ -712,6 +806,7 @@ function combineRigidMeshes(parent) {
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
     if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,3,true));
+    if(finishes) geo.setAttribute("finishId",new T.BufferAttribute(finishes,1));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
   }
@@ -1292,13 +1387,16 @@ function start(index,elite=false) {
   updateHud(); show("ready",!run.ready);
 }
 function prepareEffects(assets){
-  const sparkCapacity=touch?96:216;
-  assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
-  assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  if(touch){
+    assets.mobileFx=createMobileEffects();
+    assets.sparkMesh=mobileParticles();
+  }else{
+    assets.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),216);
+    assets.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    assets.sparkMesh.setColorAt(0,new T.Color(0xffffff));
+  }
   assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
   effectLayer.add(assets.sparkMesh);
-  if(touch) assets.mobileFx=createMobileEffects();
 }
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
@@ -1318,11 +1416,13 @@ function warmEncounterAssets(assets){
     // Upload the visible meshes under the loading panel before the first playable frame.
     const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
     rifle.flash.visible=pistol.flash.visible=true;
-    const instances=[assets.sparkMesh,...Object.values(assets.mobileFx.pools)];
+    const instances=assets.mobileFx.list;
+    const preview={x:3.2,y:1.4,z:4,size:.12,tint:new T.Color(0xffcc83)};
+    streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
     const sample=new T.Matrix4();
     for(const pool of instances){
       pool.visible=true;
-      pool.count=pool===assets.sparkMesh?12:2;
+      pool.count=2;
       for(let i=0;i<pool.count;i++){
         sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
         pool.setMatrixAt(i,sample);
@@ -1335,14 +1435,17 @@ function warmEncounterAssets(assets){
     const viewport=renderer.getViewport(new T.Vector4());
     const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
+    damageOverlay.material.uniforms.strength.value=0;
+    damageOverlay.visible=true;
     try{
       renderer.autoClear=true;
       renderer.render(scene,camera);
       renderer.autoClear=false;
       renderer.clearDepth();
       renderer.render(viewScene,viewCamera);
-    }finally{ renderer.setViewport(viewport); }
+    }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
+    assets.sparkMesh.visible=false;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
     const gl=renderer.getContext();
@@ -1362,7 +1465,8 @@ function retireRunVisuals(){
 }
 function releaseEffects(assets){
   effectLayer.remove(assets.sparkMesh);
-  assets.sparkMesh.dispose();
+  if(assets.mobileFx) assets.sparkMesh.geometry.dispose();
+  else assets.sparkMesh.dispose();
   if(assets.mobileFx){
     const {pools,warningFill}=assets.mobileFx;
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
@@ -1402,9 +1506,12 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2&&slowWindows>0&&mobileRatio>.50){
-    mobileRatio=.50;
-    renderer.setPixelRatio(mobileRatio);
+  if(touch&&run.index===2&&slowWindows>0){
+    const budget=slowWindows>=3?.44:.50;
+    if(mobileRatio>budget){
+      mobileRatio=budget;
+      renderer.setPixelRatio(mobileRatio);
+    }
   }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
@@ -1891,7 +1998,7 @@ function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
   run.traces.push({g,life});
 }
 function burst(x,y,z,shade,count) {
-  const limit=run.sparkMesh.instanceMatrix.count;
+  const limit=touch?96:run.sparkMesh.instanceMatrix.count;
   // Reserve room for fresh impacts even when a finishing shot triggers
   // several overlapping bursts. Leave boss and hazard effects intact.
   const compact=touch&&mobileRatio<=.55&&!run.boss;
@@ -1929,10 +2036,12 @@ function bulletStep(dt) {
     shot.g?.position.set(shot.x,.85,shot.z);
     if(screen!=="play") break;
   }
-  run.bullets=run.bullets.filter(shot=>{
-    if(shot.life<=0&&shot.g) effectLayer.remove(shot.g);
-    return shot.life>0;
-  });
+  let kept=0;
+  for(const shot of run.bullets){
+    if(shot.life>0) run.bullets[kept++]=shot;
+    else if(shot.g) effectLayer.remove(shot.g);
+  }
+  run.bullets.length=kept;
 }
 function projectileContact(shot,p,dx,dz){
   const x=p.x-shot.x,z=p.z-shot.z, length2=x*x+z*z, radius2=.57*.57;
@@ -2014,6 +2123,60 @@ function hazardStep(dt) {
   }
   run.hazards=run.hazards.filter(h=>h.delay>0);
 }
+// A single interleaved upload carries both types of moving effect. Positive
+// radii are round enemy shots, negative radii are diamond-shaped sparks.
+function mobileParticles(){
+  const geometry=new T.InstancedBufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
+  geometry.setIndex([0,1,2,0,2,3]);
+  const stream=new T.InstancedInterleavedBuffer(new Float32Array((96+112)*7),7);
+  stream.setUsage(T.StreamDrawUsage);
+  geometry.setAttribute("centerRadius",new T.InterleavedBufferAttribute(stream,4,0));
+  geometry.setAttribute("tint",new T.InterleavedBufferAttribute(stream,3,4));
+  geometry.instanceCount=0;
+  if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
+    toneMapped:false,
+    vertexShader:`
+      attribute vec4 centerRadius;
+      attribute vec3 tint;
+      varying vec3 effectColor, local;
+      void main(){
+        vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
+        center.xy+=position.xy*abs(centerRadius.w);
+        gl_Position=projectionMatrix*center;
+        local=vec3(position.xy,centerRadius.w);
+        effectColor=tint;
+      }`,
+    fragmentShader:`
+      varying vec3 effectColor, local;
+      void main(){
+        float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
+        if(d>1.) discard;
+        gl_FragColor=vec4(effectColor,1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  return new T.Mesh(geometry,cache.get("mobile-particles"));
+}
+function streamParticles(mesh,sparks,bullets){
+  const geometry=mesh.geometry,stream=geometry.attributes.centerRadius.data;
+  const data=stream.array;
+  let cursor=0;
+  function put(x,y,z,r,tint){
+    if(cursor>=data.length) return;
+    data[cursor++]=x; data[cursor++]=y; data[cursor++]=z; data[cursor++]=r;
+    data[cursor++]=tint.r; data[cursor++]=tint.g; data[cursor++]=tint.b;
+  }
+  for(const b of bullets) if(b.life>0) put(b.x,.85,b.z,.198,b.tint);
+  for(const s of sparks) put(s.x,s.y,s.z,-.65*s.size,s.tint);
+  geometry.instanceCount=cursor/7;
+  mesh.visible=cursor>0;
+  if(cursor){
+    stream.clearUpdateRanges();
+    stream.addUpdateRange(0,cursor);
+    stream.needsUpdate=true;
+  }
+}
 function createMobileEffects() {
   const bright=material(0xffffff,true);
   const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,toneMapped:false});
@@ -2024,7 +2187,7 @@ function createMobileEffects() {
     g.count=0; g.frustumCulled=false; g.instanceMatrix.setUsage(T.DynamicDrawUsage);
     effectLayer.add(g); return g;
   }
-  const pools={bullets:instance("sphere",bright,112),discs:instance("disk",warningFill,48),
+  const pools={discs:instance("disk",warningFill,48),
     bands:instance("floorEdge",warningFill,48),lines:instance("floorStripe",warningFill,48),
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
@@ -2062,7 +2225,6 @@ function updateMobileEffects() {
     transform.position.set(x,y,z); transform.rotation.set(rx,ry,0); transform.scale.set(sx,sy,sz);
     transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix);
   }
-  for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
   for(const trace of run.traces){
     if(trace.r){
       const radius=clamp(1-trace.life/trace.total,.035,1)*trace.r;
@@ -2252,23 +2414,31 @@ function signatureAttack(boss,player,wind,power) {
   hazard("line",(player.x+boss.x)/2,(player.z+boss.z)/2,1.37,wind+.18,power,angle);
 }
 function visualStep(dt) {
+  let kept=0;
   for(const fx of run.traces){
     fx.life-=dt;
+    if(fx.life<=0){
+      if(fx.g) effectLayer.remove(fx.g);
+      continue;
+    }
     if(fx.r&&fx.g) fx.g.scale.setScalar(clamp(1-fx.life/fx.total,.035,1)*fx.r);
+    run.traces[kept++]=fx;
   }
-  run.sparks=run.sparks.filter(spark=>{
+  run.traces.length=kept;
+  kept=0;
+  for(const spark of run.sparks){
     spark.life-=dt;
-    if(spark.life<=0) return false;
+    if(spark.life<=0) continue;
     spark.x+=spark.vx*dt; spark.y+=spark.vy*dt; spark.z+=spark.vz*dt;
     spark.vy-=10*dt; spark.size*=1-dt*2.9;
-    return true;
-  });
-  const alive=particle=>{ if(particle.life<=0&&particle.g) effectLayer.remove(particle.g); return particle.life>0; };
-  run.traces=run.traces.filter(alive);
+    run.sparks[kept++]=spark;
+  }
+  run.sparks.length=kept;
 }
 const sparkTransform=new T.Matrix4();
 function syncSparks(sparks=run.sparks){
   const {sparkMesh}=run;
+  if(touch){ streamParticles(sparkMesh,sparks,run.bullets); return; }
   sparkMesh.count=sparks.length;
   sparkMesh.visible=sparks.length>0;
   for(let i=0;i<sparks.length;i++){
@@ -2280,7 +2450,7 @@ function syncSparks(sparks=run.sparks){
   }
   if(sparks.length) uploadInstances(sparkMesh);
 }
-function updateHud() {
+function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
   setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
@@ -2311,9 +2481,9 @@ function updateHud() {
   setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
-  $("hit").style.opacity=String(run.flash);
+  if(!touch) $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
-  updateRadar();
+  if(includeRadar) updateRadar();
 }
 function showImpact(enemy,damage,weak,armored=false){
   const previous=run.impact;
@@ -2484,7 +2654,11 @@ function poseCamera(dt) {
   }
 }
 function renderFrame(previewSparks){
-  if(touch) cullArena();
+  if(touch){
+    cullArena();
+    damageOverlay.visible=run.flash>0;
+    damageOverlay.material.uniforms.strength.value=run.flash;
+  }
   syncSparks(previewSparks);
   updateMobileEffects();
   renderer.autoClear=true;
@@ -2548,15 +2722,31 @@ function step(dt,present=true) {
 function presentCombat(dt){
   const p=run.player;
   const cross=$("cross");
-  cross.style.color=p.hitConfirm>0?"#ffcc86":run.hasAimLock?"#8cffe3":"#dcfffa";
-  cross.classList.toggle("confirmed",p.hitConfirm>0);
-  cross.classList.toggle("ads",p.adsBlend>.82);
-  cross.style.setProperty("--spread",(p.kick*5+(p.moving?2:0))+"px");
+  const state=p.hitConfirm>0?2:run.hasAimLock?1:0;
+  if(run.reticle!==state){
+    run.reticle=state;
+    cross.style.color=state===2?"#ffcc86":state===1?"#8cffe3":"#dcfffa";
+    cross.classList.toggle("confirmed",state===2);
+  }
+  if(run.zoomed!==(p.adsBlend>.82)){
+    run.zoomed=p.adsBlend>.82;
+    cross.classList.toggle("ads",run.zoomed);
+  }
+  // The hit marker overrides spread. Avoid invalidating its CSS on every shot.
+  if(state!==2){
+    const spread=p.kick*5+(p.moving?2:0);
+    const radius=touch?Math.round(spread*2)*.5:spread;
+    if(run.spread!==radius){
+      run.spread=radius;
+      cross.style.setProperty("--spread",radius+"px");
+    }
+  }
   poseCamera(dt);
   if(run.clock>=run.hudAt){
     run.hudAt=run.clock+(touch?.062:.036);
-    updateHud();
-  }
+    // Stagger canvas painting and text updates, with a deadline on slow screens.
+    updateHud(!touch||run.clock-run.radarAt>=.035);
+  }else if(touch&&run.clock>=run.radarAt) updateRadar();
 }
 function frame(ms){
   const elapsed=Math.max(0,ms-last); last=ms;
