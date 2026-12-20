@@ -107,3 +107,11 @@ body.touch #home{background-color:#031214}
 #bossbar[data-state="charging"] #phase{color:#ffc49b}
 #bossbar[data-state="charging"] #exposure{visibility:visible;background:linear-gradient(90deg,#ff5739,#ffdc8c)}
 #impact[data-kind="core"],#impact[data-kind="kill"]{padding:.12rem .48rem;border-inline:2px solid currentColor;background:#121b23d9;letter-spacing:.035em}
+
+#cross svg{display:none;position:absolute;width:min(38vh,44vw);height:min(38vh,44vw);overflow:visible;pointer-events:none}
+#cross.scope svg{display:block}
+#cross.ads:not(.confirmed) i{opacity:0}
+#cross.scope b{border-radius:50%;background:#ff5027;box-shadow:0 0 4px #ff714a}
+#cross.ads:not(.scope) b{opacity:0}
+#touch-aim[aria-pressed="true"]{color:#051e24;background:#84efdc;border-color:#c3fff4}
+body.touch .touch-actions button:last-child{grid-column:auto}

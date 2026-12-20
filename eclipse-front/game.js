@@ -1271,14 +1271,28 @@ function rifleModel(g,mag,action) {
   sculpt(g,"scope mount",dark,[[-.795,.107],[-.61,.107],[-.586,.145],[-.614,.172],[-.764,.171],[-.789,.149]],.143,.012);
   turned(g,"rounded scope",dark,[[.053,-.817],[.068,-.817],[.075,-.802],[.075,-.785],[.059,-.773],[.058,-.681],[.067,-.67],[.067,-.644],[.058,-.633],[.050,-.633],[.05,-.669],[.047,-.782],[.053,-.817]],0,.218);
   turned(g,"optic rear ring",steel,[[.050,-.656],[.064,-.656],[.068,-.649],[.067,-.636],[.058,-.629],[.050,-.629],[.050,-.656]],0,.218);
-  if(!touch){
-    const optic=hardware(g,"optic lens",steel,0,.218,-.781,.049,.007);
-    if(!cache.has("optic haze")) cache.set("optic haze",new T.MeshBasicMaterial({color:gunFinish.glass,transparent:true,opacity:.18,depthWrite:false}));
-    optic.material=cache.get("optic haze");
+  turned(g,"optic copper seal",accent,[[.049,-.634],[.052,-.627],[.054,-.627],[.055,-.633]],0,.218);
+  for(let i=0;i<4;i++){
+    const angle=(i+.5)*Math.PI/2;
+    const x=.059*Math.sin(angle),y=.218+.059*Math.cos(angle);
+    hardware(g,"optic fastener",bare,x,y,-.623,.0046,.005);
+    inlay(g,dark,x,y,-.620,.006,.0013,.0006,false).rotation.z=angle;
   }
   const dial=hardware(g,"optic dial",steel,.078,.219,-.718,.024,.031);
   dial.rotation.y=Math.PI/2;
-  mesh(g,"sphere",0xff6434,0,.218,-.790,.014,.014,.014,true);
+  for(let i=0;i<4;i++){
+    const x=.067+i*.007;
+    const rib=hardware(g,"dial grip",i===3?accent:grip,x,.219,-.718,.0247,.0028);
+    rib.rotation.y=Math.PI/2;
+  }
+  // Recessed identification plate, fasteners and datum lines above the ammo display.
+  box(g,grip,0,.173,-.575,.092,.019,.008);
+  for(const s of [-1,1]){
+    hardware(g,"mount lock",steel,s*.054,.172,-.573,.0065,.009);
+    inlay(g,dark,s*.054,.172,-.568,.009,.0014,.001,false).rotation.z=s*.62;
+    for(let j=0;j<3;j++)
+      inlay(g,j===0?accent:steel,s*(.037-j*.004),.173,-.570,.0019,.009,.001,false).rotation.z=-.39;
+  }
   mag.position.set(0,-.113,-.654);
   sculpt(mag,"curved magazine",polymer,[[-.085,.012],[.073,.012],[.074,-.072],[.060,-.144],[.015,-.220],[-.054,-.266],[-.154,-.278],[-.175,-.242],[-.135,-.199],[-.105,-.141],[-.089,-.086]],.121,.017);
   sculpt(mag,"magazine base",steel,[[-.185,-.239],[-.158,-.272],[-.055,-.262],[-.045,-.278],[-.15,-.299],[-.179,-.287],[-.198,-.255]],.129,.01);
@@ -1287,7 +1301,7 @@ function rifleModel(g,mag,action) {
     gc.position.set(side*.06,-.066-i*.047,.021-i*i*.006);
     gc.rotation.x=-i*.2;
   }
-  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57,touch);
+  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57,true);
   return {muzzle:-1.53,sight:.218,magY:-.113,magZ:-.654};
 }
 function pistolModel(g,mag,action) {
@@ -1602,8 +1616,10 @@ function stamp(parent,text,x,y,z,lens=false) {
   if(!document.createElement) return;
   const id="stamp:"+text;
   if(!cache.has(id)){
-    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?128:48;
+    const density=lens?(touch?2:4):1;
+    const canvas=document.createElement("canvas"); canvas.width=256*density; canvas.height=(lens?128:48)*density;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
+    ctx.scale(density,density);
     ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
     ctx.fillText(text,6,21,243);
     ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
@@ -1615,13 +1631,19 @@ function stamp(parent,text,x,y,z,lens=false) {
       glass.addColorStop(.78,"rgba(31,122,140,.19)");
       glass.addColorStop(1,"rgba(125,238,234,.58)");
       ctx.fillStyle=glass;ctx.fillRect(88,48,80,80);
-      ctx.strokeStyle="rgba(169,255,242,.78)";ctx.lineWidth=2;
-      for(const start of [.12,Math.PI+.12]){
-        ctx.beginPath();ctx.arc(128,88,30,start,start+1.02);ctx.stroke();
+      ctx.save();ctx.translate(128,88);
+      ctx.strokeStyle="rgba(169,255,242,.8)";ctx.lineWidth=.48;
+      for(let i=0;i<4;i++){
+        ctx.beginPath();ctx.arc(0,0,33,.14,1.43);ctx.stroke();
+        for(let j=-3;j<=3;j++){
+          ctx.save();ctx.rotate(j*Math.PI/16);
+          ctx.fillStyle=j?"#82d7cf":"#ffe0ad";
+          ctx.fillRect(-.23,-33,.46,j?1.6:4);
+          ctx.restore();
+        }
+        ctx.rotate(Math.PI/2);
       }
-      ctx.fillStyle="#a6e8e1";
-      for(const x of [98,146]) ctx.fillRect(x,87,12,2);
-      for(let i=0;i<3;i++) ctx.fillRect(123+i,101+6*i,10-2*i,1.5);
+      ctx.restore();
     }
     // The marking is immutable. Upload the CPU pixels directly on phones
     // instead of synchronizing two canvas contexts during the first shot.
@@ -1641,17 +1663,19 @@ function stamp(parent,text,x,y,z,lens=false) {
     const plane=new T.PlaneGeometry(.167,.031);
     plane.rotateY(Math.sign(x)*Math.PI/2).translate(x,y,z);
     if(lens){
+      const badge=new T.PlaneGeometry(.051,.0095).translate(0,.173,-.570);
       const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
       const uv=plane.attributes.uv;
       for(let i=0;i<uv.count;i++) uv.setY(i,.625+.375*uv.getY(i));
+      badge.attributes.uv.copy(uv);
       const guv=glass.attributes.uv;
       for(let i=0;i<guv.count;i++) guv.setXY(i,(89+78*guv.getX(i))/256,(1+78*guv.getY(i))/128);
       const combined=new T.BufferGeometry();
       for(const name of ["position","normal","uv"]){
-        const a=plane.attributes[name],b=glass.attributes[name];
-        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+        const a=plane.attributes[name],b=glass.attributes[name],c=badge.attributes[name];
+        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...c.array,...b.array],a.itemSize));
       }
-      combined.setIndex([...plane.index.array,...Array.from(glass.index.array,i=>i+4)]);
+      combined.setIndex([...plane.index.array,...Array.from(badge.index.array,i=>i+4),...Array.from(glass.index.array,i=>i+8)]);
       cache.set(geoId,combined);
     }else cache.set(geoId,plane);
   }
@@ -2355,6 +2379,9 @@ function clearInput() {
   drag=null; stickId=null; fireId=null;
   for(const [element,id] of pointers) if(id!=null&&element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
   keys.clear(); input.shoot=false; input.tap=0; input.ads=false; input.stickX=0; input.stickY=0; input.manualLook=0;
+  $("touch-aim").setAttribute("aria-pressed","false");
+  $("cross").classList.remove("ads","scope");
+  if(run) run.zoomed=null;
   $("stick").firstElementChild.style.transform="";
 }
 function captureLook() {
@@ -2614,7 +2641,7 @@ function guardianCoreHeight(enemy) { return 3*enemy.scale+enemy.g.position.y; }
 function swap(slot=1-run.player.slot) {
   const p=run.player;
   if(slot===p.slot) return;
-  p.slot=slot; p.reload=0; p.kick=0; p.spray=0; p.shot=.21; modelGun(slot);
+  p.slot=slot; p.reload=0; p.kick=0; p.spray=0; p.shot=.21; p.aimTime=p.adsBlend=0; p.muzzle=0; modelGun(slot);
   sound(224,.09,.055,"square",.6);
 }
 function reload() {
@@ -2688,7 +2715,7 @@ function fire(aim) {
   if(p.reload>0||p.shot>0||run.boss?.arrival) return false;
   if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
-  const accuracy=(input.ads?.32:1)*(p.moving?1.68:1);
+  const accuracy=(1-.68*p.adsBlend)*(p.moving?1.68:1);
   const assist=aim.lock?.12:1;
   const spread=w.spread*(.28+p.kick*.95)*accuracy*assist;
   const pattern=w.pattern[p.spray%w.pattern.length]*accuracy*assist;
@@ -3307,7 +3334,7 @@ function updateHud(includeRadar=true) {
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
   setLabel("skills",`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
-  setLabel("gunname",w.name+(input.ads?" · 정밀 조준":""));
+  setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
   setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
@@ -3447,12 +3474,18 @@ function animateReload(p) {
 function poseCamera(dt) {
   const p=run.player, sway=p.moving?1:0;
   setAmmoGauge(p);
-  const zoom=p.slot===0?49:55;
-  p.adsBlend+=(+(input.ads&&!p.reload&&!p.dashTime)-p.adsBlend)*Math.min(1,dt*14);
-  const fov=67+(zoom-67)*p.adsBlend+(p.dashTime>0?4:0);
-  if(Math.abs(camera.fov-fov)>.025){ camera.fov=fov; camera.updateProjectionMatrix(); }
+  const aim=input.ads&&!p.reload&&!p.dashTime&&!run.boss?.arrival;
+  const travel=p.slot===0?.205:.155;
+  p.aimTime=clamp((p.aimTime??0)+(aim?1:-1.35)*dt/(reduceMotion.matches?.06:travel),0,1);
+  p.adsBlend=ramp(0,1,p.aimTime);
+  // Magnification is the ratio of focal lengths, not of FOV angles.
+  const magnification=1+(p.slot===0?1.5:.5)*p.adsBlend;
+  const fov=(p.adsBlend?360/Math.PI*Math.atan(Math.tan(67*Math.PI/360)/magnification):67)+(p.dashTime>0?4:0);
+  if(camera.fov!==fov){ camera.fov=fov; camera.updateProjectionMatrix(); }
+  const opticFov=55+((p.slot===0?16:36)-55)*p.adsBlend;
+  if(viewCamera.fov!==opticFov){ viewCamera.fov=opticFov; viewCamera.updateProjectionMatrix(); }
   p.stride+=dt*(p.dashTime>0?18:p.moving?12:2);
-  const bob=reduceMotion.matches?0:Math.sin(p.stride)*sway*(1-p.adsBlend*.83);
+  const bob=reduceMotion.matches?0:Math.sin(p.stride)*sway*(1-p.adsBlend*.97);
   const shake=reduceMotion.matches?0:run.shake*.022;
   camera.position.set(p.x+Math.cos(input.yaw)*bob*.026,eyeHeight+Math.abs(bob)*.027+(Math.random()-.5)*shake,p.z+Math.sin(input.yaw)*bob*.026);
   camera.rotation.set(input.pitch+p.recoilPitch,-input.yaw-p.recoilYaw,-bob*.006);
@@ -3464,8 +3497,8 @@ function poseCamera(dt) {
   const hipY=rifle?-.277:-.238;
   held.position.set(hipX*(1-amount)+bob*.011-lean*(rifle?.106:.082),
     hipY+(-gunRig.sight-hipY)*amount-Math.abs(bob)*.014+lean*(rifle?.068:.095)-lower,
-    (rifle?-.34:-.50)+amount*(rifle?.14:.23)+p.kick*.037+lean*(rifle?-.042:.07));
-  held.rotation.set(p.kick*(rifle?.038:.126)+lean*(rifle?.27:.49)+cycle*.07+bob*.007,
+    (rifle?-.34:-.50)+amount*(rifle?.28:.23)+p.kick*.037+lean*(rifle?-.042:.07));
+  held.rotation.set(p.kick*(rifle?.038:.126)*(1-amount*(rifle?.91:.76))+lean*(rifle?.27:.49)+cycle*.07+bob*.007,
     (rifle?.24:.14)*(1-amount)+lean*(rifle?.41:-.41), .084*(1-amount)+lean*(rifle?.43:-.63));
   gunRig.flash.visible=p.muzzle>0;
   gunRig.flash.scale.setScalar(.65+p.muzzle*9);
@@ -3593,6 +3626,7 @@ function step(dt,present=true) {
 }
 function presentCombat(dt){
   const p=run.player;
+  poseCamera(dt);
   const cross=$("cross");
   const state=p.hitConfirm>0?2:run.hasAimLock?1:0;
   if(run.reticle!==state){
@@ -3600,9 +3634,11 @@ function presentCombat(dt){
     cross.style.color=state===2?"#ffcc86":state===1?"#8cffe3":"#dcfffa";
     cross.classList.toggle("confirmed",state===2);
   }
-  if(run.zoomed!==(p.adsBlend>.82)){
-    run.zoomed=p.adsBlend>.82;
-    cross.classList.toggle("ads",run.zoomed);
+  const sight=p.adsBlend>.97?p.slot+1:0;
+  if(run.zoomed!==sight){
+    run.zoomed=sight;
+    cross.classList.toggle("ads",!!sight);
+    cross.classList.toggle("scope",sight===1);
   }
   // The hit marker overrides spread. Avoid invalidating its CSS on every shot.
   if(state!==2){
@@ -3613,7 +3649,6 @@ function presentCombat(dt){
       cross.style.setProperty("--spread",radius+"px");
     }
   }
-  poseCamera(dt);
   if(run.clock>=run.hudAt){
     run.hudAt=run.clock+(touch?.062:.036);
     // Stagger canvas painting and text updates, with a deadline on slow screens.
@@ -3670,7 +3705,7 @@ window.addEventListener("keydown",event=>{
 window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
 function look(dx,dy,sensitivity) {
   if(!Number.isFinite(dx)||!Number.isFinite(dy)) return;
-  const scale=sensitivity*(input.ads?.61:1);
+  const scale=sensitivity/(1+run.player.adsBlend*(run.player.slot===0?1.5:.5));
   input.yaw+=dx*scale;
   input.pitch=clamp(input.pitch-dy*scale,-1.05,1.16);
 }
@@ -3685,7 +3720,7 @@ window.addEventListener("mousemove",event=>{
 $("world").addEventListener("mousedown",event=>{
   if(screen!=="play") return;
   event.preventDefault();
-  if(!run.ready){ beginCombat(); return; }
+  if(!run.ready){ beginCombat(); if(event.button!==2) return; }
   if(!input.lock) captureLook();
   if(event.button===0){ input.shoot=true; input.tap=.18; }
   if(event.button===2) input.ads=true;
@@ -3731,6 +3766,11 @@ $("touch").querySelectorAll("[data-act]").forEach(button=>{
   button.onclick=()=>{ if(screen==="play") actions[button.dataset.act](); };
 });
 const fireButton=$("touch-fire");
+$("touch-aim").onclick=()=>{
+  if(screen!=="play"||entryPending) return;
+  input.ads=!input.ads;
+  $("touch-aim").setAttribute("aria-pressed",String(input.ads));
+};
 fireButton.onpointerdown=event=>{
   if(screen!=="play"||fireId!==null) return;
   fireId=event.pointerId;
