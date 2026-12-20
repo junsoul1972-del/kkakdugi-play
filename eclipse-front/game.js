@@ -413,7 +413,7 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Reserve the lowest setting for sustained misses. HUD and controls
     // remain at the device's native CSS resolution.
-    const floor=slowWindows>=3&&frameMs>21?.44:.50;
+    const floor=slowWindows>=6&&frameMs>19.5?.40:slowWindows>=3&&frameMs>21?.44:.50;
     const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
@@ -1612,6 +1612,21 @@ function prepareEffects(assets){
   assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
   effectLayer.add(assets.sparkMesh);
 }
+function primeDrawPaths(){
+  // Three uploads each geometry's full buffers before drawing its range.
+  // A few triangles suffice to initialize each rig's vertex layout.
+  const ranges=new Map();
+  function limit(obj){
+    const geo=obj.geometry;
+    if(!geo?.userData.rigidBatch||ranges.has(geo)) return;
+    ranges.set(geo,geo.drawRange.count);
+    geo.setDrawRange(0,Math.min(36,geo.drawRange.count));
+  }
+  actorLayer.traverse(limit);
+  held.traverse(limit);
+  try{ drawLayers(); }
+  finally{ for(const [geo,count] of ranges) geo.setDrawRange(0,count); }
+}
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
   const key=assets.index+":"+tier+":"+assets.elite;
@@ -1654,7 +1669,7 @@ function warmEncounterAssets(assets){
     damageOverlay.material.uniforms.strength.value=0;
     damageOverlay.visible=true;
     try{
-      drawLayers();
+      primeDrawPaths();
     }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     assets.sparkMesh.visible=false;
@@ -1720,7 +1735,7 @@ function advance() {
 }
 function beginBossArrival(boss,chapter){
   if(touch&&run.index===2&&slowWindows>0){
-    const budget=slowWindows>=3?.44:.50;
+    const budget=slowWindows>=6?.40:slowWindows>=3?.44:.50;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
