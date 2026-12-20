@@ -249,11 +249,36 @@ function material(shade, glow=false) {
   return cache.get(id);
 }
 const geometries = {};
+function smoothOrb(){
+  const source=new T.IcosahedronGeometry(.6,1);
+  if(!touch) return source;
+  // These untextured round parts have smooth normals. They can share
+  // vertices even across the original UV seam.
+  const ids=new Map(),index=[],positions=[],normals=[],uvs=[];
+  const {position,normal,uv}=source.attributes;
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+    const key=x+","+y+","+z;
+    if(!ids.has(key)){
+      ids.set(key,ids.size);
+      positions.push(x,y,z);
+      normals.push(normal.getX(i),normal.getY(i),normal.getZ(i));
+      uvs.push(uv.getX(i),uv.getY(i));
+    }
+    index.push(ids.get(key));
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute("normal",new T.Float32BufferAttribute(normals,3));
+  geometry.setAttribute("uv",new T.Float32BufferAttribute(uvs,2));
+  geometry.setIndex(index);
+  return geometry;
+}
 function shape(kind) {
   if (!geometries[kind]) {
     const makers = {
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
-      sphere:()=>new T.IcosahedronGeometry(.6,1), post:()=>new T.CylinderGeometry(.5,.5,1,12),
+      sphere:smoothOrb, post:()=>new T.CylinderGeometry(.5,.5,1,12),
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
       floorEdge:()=>new T.RingGeometry(.975,1.025,48),
       floorStripe:()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
@@ -306,6 +331,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
+  renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.37;
@@ -329,7 +355,7 @@ function init3D() {
 function resize() {
   camera.aspect=viewCamera.aspect=innerWidth/innerHeight;
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
-  renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
+  renderer.setSize(innerWidth,innerHeight);
 }
 function mobileCeiling(pixels=340000){
   return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
@@ -677,7 +703,8 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     for(const point of points.slice(1)) outline.lineTo(...point);
     outline.closePath();
     const geometry=new T.ExtrudeGeometry(outline,{
-      depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:3,steps:1
+      depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,
+      bevelSegments:touch?(bevel<.008?1:2):3,steps:1
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
@@ -691,7 +718,7 @@ function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
     const radius=Math.max(...profile.map(point=>point[0]));
-    const sides=touch?(radius<=.015?12:radius<=.026?18:28):40;
+    const sides=touch?(radius<=.015?10:radius<=.026?14:radius<=.05?18:22):40;
     const geometry=new T.LatheGeometry(section,sides);
     // A closed end has only one non-degenerate triangle per segment.
     if(touch&&profile.some(point=>point[0]===0)){
@@ -801,7 +828,7 @@ function pistolModel(g,mag,action) {
       const groove=sculpt(action,"slide serration",dark,[[-.013,-.033],[.0,-.036],[.019,.039],[.003,.041]],.011,.004);
       groove.position.set(side*.07,.056,-.318-i*.018);
     }
-    sculpt(g,"pistol grip panel",grip,[[-.48,-.125],[-.424,-.108],[-.389,-.18],[-.35,-.278],[-.371,-.302],[-.46,-.288],[-.473,-.261]],.127,.009);
+    if(!touch||side===1) sculpt(g,"pistol grip panel",grip,[[-.48,-.125],[-.424,-.108],[-.389,-.18],[-.35,-.278],[-.371,-.302],[-.46,-.288],[-.473,-.261]],.127,.009);
     for(let i=0;i<5;i++) for(let j=0;j<3;j++){
       const dot=mesh(g,"oct",0x586964,side*.071,-.157-i*.026,-.463+i*.016+j*.019,.010,.014,.014);
       dot.rotation.y=.68;
@@ -1259,10 +1286,7 @@ function warmEncounterAssets(assets){
   const types=new Set(offer.rounds.flat());
   if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
-  for(const type of types){
-    const model=enemyTemplate(type);
-    if(!warmedEncounters.has(key)) precache.add(model);
-  }
+  for(const type of types) precache.add(enemyTemplate(type).clone());
   assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
@@ -1287,10 +1311,7 @@ function warmEncounterAssets(assets){
     }
     // Compile the same draw paths in a small viewport before combat.
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,112/Math.max(viewport.z,viewport.w));
-    // Upload all static buffers, but one instance suffices to warm each shader.
-    const batches=arena.userData.mobileBatches||[];
-    for(const {batch} of batches) batch.count=1;
+    const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       renderer.autoClear=true;
@@ -1298,10 +1319,7 @@ function warmEncounterAssets(assets){
       renderer.autoClear=false;
       renderer.clearDepth();
       renderer.render(viewScene,viewCamera);
-    }finally{
-      renderer.setViewport(viewport);
-      for(const {batch,bounds} of batches) batch.count=bounds.length;
-    }
+    }finally{ renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -1310,7 +1328,6 @@ function warmEncounterAssets(assets){
       warmedEncounters.add(key);
     }
   }
-  precache.clear();
   actorLayer.remove(precache,assets.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;

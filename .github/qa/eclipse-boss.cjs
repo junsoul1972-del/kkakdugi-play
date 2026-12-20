@@ -282,7 +282,7 @@ async function benchmark(browser, candidate) {
         if(!observeBoss&&p.pulse<=0&&living.some(e=>dist(e,p)<5.9)&&(living.length>1||run.boss))pulse();
       }
       function activeFrame() {
-        if(screen==='play'){ drive(.028); step(.028); }
+        if(screen==='play'){ drive(1/60); step(1/60); }
       }
       async function sample(name, mode='run') {
         const elapsed=[], calls=[], pixels=[];
