@@ -436,6 +436,11 @@ const coverHeight=(width,depth)=>depth>=2.65?2.12:width>=3?1.72:1.32;
 const shotCover=layouts.map(layout=>layout.map(([x,z,w,d])=>({
   min:{x:x-w/2,y:0,z:z-d/2},max:{x:x+w/2,y:coverHeight(w,d),z:z+d/2}
 })));
+function deckPlate(shade,x,y,z,w,h,d){
+  // The camera always stays above the deck, so only the upper face is needed.
+  return touch?mesh(arena,"floorStripe",shade,x,y+h/2,z,w,1,d):
+    box(arena,shade,x,y,z,w,h,d);
+}
 function makeArena(n) {
   if (arena) {
     for(const item of arena.children) if(item.isInstancedMesh){
@@ -448,6 +453,9 @@ function makeArena(n) {
   arena=group(scene); actorLayer=group(scene); effectLayer=group(scene);
   const sky=[0x12353b,0x132831,0x31212b][n];
   scene.background=new T.Color(sky); scene.fog=new T.Fog(sky,31,105);
+  // Reuse the same shader variant. The weapon camera ends at 12, well
+  // before the world fog starts at 31.
+  if(touch) viewScene.fog=scene.fog;
   const atmosphere=new T.SphereGeometry(85,32,16);
   const dome=new T.Mesh(atmosphere,touch?mobileSkyMaterial(atmosphere,sky):new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms:{haze:{value:new T.Color(sky)},upper:{value:new T.Color(0x081721)}},
@@ -465,18 +473,18 @@ function makeArena(n) {
       }`
   }));
   dome.renderOrder=touch?10:-10; scene.add(dome); arena.sky=dome;
-  box(arena,0x17252e,0,-.75,0,34,1.25,24);
-  box(arena,0x151f28,0,-2.1,0,35,1.35,25);
+  if(!touch) box(arena,0x151f28,0,-2.1,0,35,1.35,25);
   for (let ix=0;ix<12;ix++) for(let iz=0;iz<8;iz++) {
     const shade=[0x2c4249,0x324950,0x293d46,0x364b50][(ix*23+iz*17+ix*iz)%4];
     const x=(ix-5.5)*2.79,z=(iz-3.5)*2.96;
-    box(arena,shade,x,-.1,z,2.74,.19,2.9).material=textured(shade,false);
-    box(arena,0x516067,x+.68,.006,z-1.18,1.22,.009,.025);
+    deckPlate(shade,x,-.1,z,2.74,.19,2.9).material=textured(shade,false);
+    deckPlate(0x516067,x+.68,.006,z-1.18,1.22,.009,.025);
     if((ix+iz)%3===0){
-      box(arena,0x283338,x-1.19,.014,z+.79,.17,.025,.52);
-      box(arena,0x6b8490,x-1.19,.035,z+.63,.095,.014,.075);
+      deckPlate(0x283338,x-1.19,.014,z+.79,.17,.025,.52);
+      deckPlate(0x6b8490,x-1.19,.035,z+.63,.095,.014,.075);
     }
   }
+  deckPlate(0x17252e,0,-.75,0,34,1.25,24);
   for (const side of [-1,1]) {
     box(arena,color.dark,side*17.2,.22,0,.85,1.1,24);
     box(arena,color.gold,side*16.9,.8,0,.08,.07,23,true);
@@ -608,7 +616,8 @@ function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
-    const key=touch&&item.geometry===shape("box")?"panels":item.geometry.id+":"+(family||item.material.id);
+    const key=touch&&(item.geometry===shape("box")||item.geometry===shape("floorStripe"))?
+      "panels:"+item.geometry.id:item.geometry.id+":"+(family||item.material.id);
     if(!batches.has(key)) batches.set(key,[]);
     item.updateMatrix();
     batches.get(key).push(item);
@@ -616,7 +625,8 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const panel=touch&&first.geometry===shape("box");
+    const floor=touch&&first.geometry===shape("floorStripe");
+    const panel=touch&&(floor||first.geometry===shape("box"));
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
       const neutral=panel?mobilePanelMaterial():first.material.clone();
@@ -631,6 +641,7 @@ function batchStatic(parent) {
       geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
     }
     const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
+    if(floor) batch.renderOrder=2;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -1605,11 +1616,7 @@ function warmEncounterAssets(assets){
     damageOverlay.material.uniforms.strength.value=0;
     damageOverlay.visible=true;
     try{
-      renderer.autoClear=true;
-      renderer.render(scene,camera);
-      renderer.autoClear=false;
-      renderer.clearDepth();
-      renderer.render(viewScene,viewCamera);
+      drawLayers();
     }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     assets.sparkMesh.visible=false;
@@ -2841,6 +2848,19 @@ function poseCamera(dt) {
     spareCases.push(casing);
   }
 }
+function drawLayers(){
+  // Reserve a near slice of the depth buffer for first-person hands and
+  // weapons. No mid-frame depth clear or second depth attachment is needed.
+  const gl=touch?renderer.getContext():null;
+  if(gl) gl.depthRange(.1,1);
+  renderer.autoClear=true;
+  renderer.render(scene,camera);
+  renderer.autoClear=false;
+  if(gl) gl.depthRange(0,.0999);
+  else renderer.clearDepth();
+  renderer.render(viewScene,viewCamera);
+  if(gl) gl.depthRange(0,1);
+}
 function renderFrame(previewSparks){
   if(touch){
     cullArena();
@@ -2849,11 +2869,7 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
-  renderer.autoClear=true;
-  renderer.render(scene,camera);
-  renderer.autoClear=false;
-  renderer.clearDepth();
-  renderer.render(viewScene,viewCamera);
+  drawLayers();
 }
 function step(dt,present=true) {
   const p=run.player;

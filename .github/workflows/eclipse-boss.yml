@@ -1,7 +1,7 @@
 name: Measure mobile frame pacing
 on:
   push:
-    branches: [qa/eclipse-opening-v16]
+    branches: [qa/eclipse-opening-v17]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
           npm install --no-save playwright
           npx playwright install chromium --with-deps
       - name: Measure cold combat in separate browser processes
-        if: matrix.trial == 1
+
         run: node .github/qa/eclipse-cold.cjs
       - name: Play all chapters through enraged phase three
         run: node .github/qa/eclipse-boss.cjs
