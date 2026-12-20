@@ -381,7 +381,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?mobileCeiling(245000):.46):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?.48:.46):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -1793,9 +1793,8 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Align the first draw with presentation, after the tap is dispatched.
-  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
-  else window.setTimeout(enter,0);
+  // Release the input handler before the first world draw.
+  window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
