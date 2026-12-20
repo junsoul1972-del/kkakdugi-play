@@ -9,6 +9,14 @@ async function cold(fresh) {
   const p=await browser.newPage({...devices['Pixel 7']});const errors=[];
   p.on('console',m=>{if(/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text())});p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>{
+    let pressed=0,opened=0;
+    document.addEventListener("click",event=>{
+      if(event.target.closest("[data-sector]"))pressed=performance.now();
+    },true);
+    window.addEventListener("DOMContentLoaded",()=>{
+      const loader=document.getElementById("loading");
+      new MutationObserver(()=>{ if(pressed&&loader.hidden&&!opened)opened=performance.now(); }).observe(loader,{attributes:true,attributeFilter:["hidden"]});
+    });
     const original=requestAnimationFrame.bind(window), windows=[];
     let last=0,readyAt=0,spikes=[],cpu=0,prior=0;
     window.measureFirst=new Promise(resolve=>{
@@ -24,7 +32,7 @@ async function cold(fresh) {
             const sorted=list.slice().sort((a,b)=>a-b);
             return {p50:sorted[Math.ceil(sorted.length*.5)-1],p95:sorted[Math.ceil(sorted.length*.95)-1],long:list.filter(n=>n>=100).length,count:list.length,max:sorted.at(-1)};
           };
-          resolve({spikes,first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:renderer.getPixelRatio()});
+          resolve({spikes,tap:Math.round(opened-pressed),nav:Math.round(opened),first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:renderer.getPixelRatio()});
         }
       });
     });
@@ -43,7 +51,7 @@ async function cold(fresh) {
   await p.locator('#loading').waitFor({state:'hidden'});
   const load=Date.now()-start;
   const result=await p.evaluate(()=>measureFirst);
-  assert.ok(result.kills>0);
+  assert.ok(result.kills>0&&result.tap>0&&result.nav>=result.tap);
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}").xp>=18);
   if(fresh){
     const audioStats=await p.evaluate(async()=>{

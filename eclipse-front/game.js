@@ -1108,6 +1108,24 @@ function primeMobileArena(){
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   warmEncounterAssets(previewAssets);
+  const gl=renderer.getContext();
+  previewAssets.submitted=performance.now();
+  previewAssets.fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  gl.flush();
+}
+function openingRatio(){
+  const preview=previewAssets;
+  let ratio=Math.min(mobileRatio,mobileCeiling(190000));
+  if(preview?.fence){
+    const gl=renderer.getContext();
+    // A menu frame still in the queue signals a slow start. Set the budget
+    // before drawing the first playable scene to avoid a second full draw.
+    if(performance.now()-preview.submitted>80&&
+       gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
+    gl.deleteSync(preview.fence);
+    preview.fence=null;
+  }
+  return ratio;
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -1173,7 +1191,7 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=Math.min(mobileRatio,mobileCeiling(190000));
+    const entryRatio=openingRatio();
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
@@ -1449,6 +1467,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
+  if(previewAssets) previewAssets.fence=null;
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;

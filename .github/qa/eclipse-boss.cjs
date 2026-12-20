@@ -342,7 +342,7 @@ async function benchmark(browser, candidate) {
         if(!passed)throw Error(JSON.stringify({chapter, screen, wave:run.wave,hp:run.player.hp,boss:run.boss?.hp,clock:run.clock,nodes:run.objective?.nodes.map(n=>n.done),enemies:run.combatants.map(e=>[e.type,e.hp,e.x,e.z]),player:[run.player.x,run.player.z],records}));
       }
       const sorted=intervals.slice().sort((a,b)=>a-b);
-      const finalPhase={count:sorted.length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,counts};
+      const finalPhase={count:sorted.length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,allLong:fullTimes.filter(x=>x>=100).length,counts};
       if(!sorted.length)throw Error("no phase 3");
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
       start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }
@@ -358,7 +358,7 @@ async function benchmark(browser, candidate) {
       const pools=run.mobileFx?.pools;
       const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
       return {finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
-    },candidate);
+    },true);
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
     assert.deepEqual(issues,[]);assert.equal(report.cleared,3);
     assert.equal(report.pressure,6);
