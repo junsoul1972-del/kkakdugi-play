@@ -223,7 +223,8 @@ const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aq
 const cache = new Map();
 let metalGrain, panelGrain;
 function grain(industrial) {
-  const side=128,data=new Uint8Array(side*side*4);
+  const single=touch&&renderer?.capabilities?.isWebGL2;
+  const side=128,channels=single?1:4,data=new Uint8Array(side*side*channels);
   let seed=128937;
   for(let y=0;y<side;y++) for(let x=0;x<side;x++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
@@ -231,28 +232,28 @@ function grain(industrial) {
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
     const shade=clamp(205+brush+(noise-128)*.18+scrape,145,255);
-    const j=(y*side+x)*4;
-    data[j]=data[j+1]=data[j+2]=shade; data[j+3]=255;
+    const j=(y*side+x)*channels;
+    data[j]=shade;
+    if(!single){ data[j+1]=data[j+2]=shade; data[j+3]=255; }
   }
-  const map=new T.DataTexture(data,side,side,T.RGBAFormat);
+  const map=new T.DataTexture(data,side,side,single?T.RedFormat:T.RGBAFormat);
   map.magFilter=T.LinearFilter; map.minFilter=T.LinearMipmapLinearFilter;
   // Supply the tiny, grayscale mip chain directly. Avoid starting a GPU
   // downsampling pass while the first combat programs are compiling.
-  if(touch){
+  if(single){
     let src=data;
     for(let w=side;w>=1;w>>=1){
       map.mipmaps.push({data:src,width:w,height:w});
       if(w===1) break;
-      const dst=new Uint8Array(w*w);
+      const dst=new Uint8Array(w*w/4);
       for(let y=0,k=0;y<w;y+=2) for(let x=0;x<w;x+=2){
-        const i=(y*w+x)*4,j=i+4*w;
-        const value=(src[i]+src[i+4]+src[j]+src[j+4]+2)>>2;
-        dst[k++]=value; dst[k++]=value; dst[k++]=value; dst[k++]=255;
+        const i=y*w+x,j=i+w;
+        dst[k++]=(src[i]+src[i+1]+src[j]+src[j+1]+2)>>2;
       }
       src=dst;
     }
   }
-  map.generateMipmaps=!touch; map.needsUpdate=true;
+  map.generateMipmaps=!single; map.needsUpdate=true;
   return map;
 }
 function material(shade, glow=false) {
@@ -784,13 +785,14 @@ function cullArena(){
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
   for(const {batch,bounds,indices,matrices,colors,types} of batches){
-    let visible=0,changed=false;
+    let visible=0,firstChanged=bounds.length,lastChanged=-1;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
       sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
       if(!arenaFrustum.intersectsSphere(sphere)) continue;
       if(indices[visible]!==i){
-        changed=true;
+        if(lastChanged<0) firstChanged=visible;
+        lastChanged=visible;
         indices[visible]=i;
         if(types) batch.geometry.attributes.panelType.array[visible]=types[i];
         for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
@@ -799,12 +801,11 @@ function cullArena(){
       visible++;
     }
     batch.count=visible;
-    if(changed){
-      if(types){
-        // Panel colours already live in the palette, only the row moves.
-        uploadRange(batch.instanceMatrix,visible);
-        uploadRange(batch.geometry.attributes.panelType,visible);
-      }else uploadInstances(batch);
+    if(lastChanged>=0){
+      // Camera motion often leaves a prefix and suffix untouched.
+      const span=lastChanged-firstChanged+1;
+      uploadRange(batch.instanceMatrix,span,firstChanged);
+      uploadRange(types?batch.geometry.attributes.panelType:batch.instanceColor,span,firstChanged);
     }
   }
 }
@@ -862,7 +863,7 @@ function mobileRigidMaterial(){
       void main(){
         vec3 rgb=baseLight;
         if(surface.z<1.5){
-          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).rgb+highlight;
+          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).r+highlight;
           rgb=toneMapping(rgb);
         }
         gl_FragColor=vec4(rgb,1.);
@@ -1125,8 +1126,8 @@ function gloveModel(parent,side) {
 const weaponRigs=new Map(),handTemplates=new Map();
 // A triangle facing away from every point in this sphere cannot be seen
 // during normal recoil. Keep the rest of the indices for reloads and ADS.
-const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
-const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.065;
+const eyeMargin=.06,localEye=new T.Vector3(),inversePose=new T.Matrix4();
+const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.042;
 function partitionGunFaces(geo,eye,frustum){
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
   const points=geo.attributes.position,ids=geo.index.array;
@@ -1841,7 +1842,7 @@ function warmEncounterAssets(assets){
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,128/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       renderer.compile(actorLayer,camera,scene);
@@ -2628,9 +2629,17 @@ function createMobileEffects() {
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
 }
-function uploadRange(attribute,count){
-  attribute.clearUpdateRanges();
-  attribute.addUpdateRange(0,count*attribute.itemSize);
+function uploadRange(attribute,count,start=0){
+  // If several culls precede a draw, retain any edits not yet uploaded.
+  const pending=attribute.updateRanges[0];
+  let end=(start+count)*attribute.itemSize;
+  let offset=start*attribute.itemSize;
+  if(pending){
+    offset=Math.min(offset,pending.start);
+    end=Math.max(end,pending.start+pending.count);
+    attribute.clearUpdateRanges();
+  }
+  attribute.addUpdateRange(offset,end-offset);
   attribute.needsUpdate=true;
 }
 function uploadInstances(pool){
