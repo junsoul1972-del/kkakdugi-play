@@ -1971,7 +1971,10 @@ function requestStart(index,elite=false){
       }
     }
   }
-  requestAnimationFrame(enter);
+  // Submit immediately when the geometry is ready, but keep both GPU
+  // fences below. Cold starts still yield so the loader can paint first.
+  if(previewAssets?.index===index&&!elite) void enter();
+  else requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
