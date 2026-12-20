@@ -2083,7 +2083,6 @@ function start(index,elite=false) {
   if(preview?.index===index){
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
-    run.reserveBoss=preview.reserveBoss;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
@@ -2169,13 +2168,12 @@ function primeDrawPaths(){
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
   const key=assets.index+":"+tier+":"+assets.elite;
-  if(assets.reserveBoss&&warmedEncounters.has(key)) return;
+  if(warmedEncounters.has(key)) return;
   const offer=chapters[assets.index];
   const types=new Set(offer.rounds.flat());
   if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
   for(const type of types) precache.add(enemyTemplate(type));
-  assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
@@ -2203,7 +2201,7 @@ function warmEncounterAssets(assets){
     }
   }
   precache.clear();
-  actorLayer.remove(precache,assets.reserveBoss.g);
+  actorLayer.remove(precache);
   held.remove(pistol.g);
   gunRig=rifle;
 }
@@ -2449,6 +2447,29 @@ function finish(victory) {
   $("retry").onclick=()=>requestStart(index,elite); $("return").onclick=()=>enterHome();
   $("result-forge").onclick=()=>enterHome("forge");
 }
+function stageGuardian(){
+  if(!touch||run.reserveBoss||graphicsLost) return;
+  const boss=run.reserveBoss=guardianModel(run.index);
+  // Use the paused supply break to upload the full boss rig. Isolate it
+  // from the playing field and keep the displayed frame untouched.
+  const studio=new T.Scene(),lens=new T.PerspectiveCamera(55,1,.1,50);
+  studio.fog=scene.fog;
+  studio.add(boss.g,skyLight.clone(),artLight.clone(),dawnLight.clone());
+  lens.position.set(0,3,14);
+  const auto=renderer.autoClear;
+  const target=renderer.getRenderTarget();
+  const preview=new T.WebGLRenderTarget(16,16);
+  try{
+    renderer.setRenderTarget(preview);
+    renderer.autoClear=true;
+    renderer.render(studio,lens);
+  }finally{
+    renderer.setRenderTarget(target);
+    renderer.autoClear=auto;
+    studio.remove(boss.g);
+    preview.dispose();
+  }
+}
 function offerAugment() {
   screen="upgrade"; releaseLook();
   clearInput();
@@ -2456,6 +2477,7 @@ function offerAugment() {
     fieldMods.map(mod=>`<div class="row"><div><h3>${mod.name}</h3><p>${mod.desc}</p></div><button data-field="${mod.key}">장착</button></div>`).join("");
   $("modalbody").querySelectorAll("[data-field]").forEach(button=>button.onclick=()=>equipAugment(button.dataset.field));
   setModal(true);
+  stageGuardian();
 }
 function equipAugment(key) {
   if(screen!=="upgrade" || !fieldMods.some(mod=>mod.key===key)) return;
@@ -3741,7 +3763,7 @@ $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
 if(touch){
-  // Give the menu its first paint, then start uploads even on busy devices.
-  requestAnimationFrame(()=>setTimeout(primeMobileArena,0));
+  if(window.requestIdleCallback) window.requestIdleCallback(primeMobileArena,{timeout:450});
+  else setTimeout(primeMobileArena,80);
 }
 requestAnimationFrame(frame);
