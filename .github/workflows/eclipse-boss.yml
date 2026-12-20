@@ -1,7 +1,7 @@
 name: Measure mobile frame pacing
 on:
   push:
-    branches: [qa/eclipse-opening-v23]
+    branches: [qa/eclipse-opening-v24]
 permissions:
   contents: read
 jobs:

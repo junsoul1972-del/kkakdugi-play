@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','2fcaa7f:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','e8658d8:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -37,7 +37,7 @@ async function benchmark(browser, candidate) {
       console.log('PREPARED '+JSON.stringify(prepared));
       const deck=await page.evaluate(()=>{
         const batches=arena.userData.mobileBatches;
-        const floor=batches.find(b=>b.batch.geometry.index.count===6);
+        const floor=batches.find(b=>b.faces.length===6);
         const gl=renderer.getContext();
         renderFrame();
         const w=gl.drawingBufferWidth,h=Math.floor(gl.drawingBufferHeight*.3),pixels=new Uint8Array(w*h*4);
@@ -52,17 +52,23 @@ async function benchmark(browser, candidate) {
         for(let step=0;step<24;step++){
           camera.rotation.y=step*Math.PI/12;camera.updateMatrixWorld();cullArena();
           const actual=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));let total=0,drawn=0;
-          for(const {batch,bounds,indices,matrices,colors,types} of arena.userData.mobileBatches){
-            total+=bounds.length;drawn+=batch.count;
+          for(const {batch,bounds,indices,vertices,faces} of arena.userData.mobileBatches){
+            total+=bounds.length;drawn+=batch.geometry.drawRange.count/faces.length;
             let n=0;
             for(let i=0;i<bounds.length;i++){
               if(!arenaFrustum.intersectsSphere(bounds[i].sphere)){ if(actual.intersectsSphere(new T.Sphere(bounds[i].sphere.center,bounds[i].base)))throw Error("visible object missing");continue;}
-              if(indices[n]!==i)throw Error("order");if(types&&batch.geometry.attributes.panelType.array[n]!==types[i])throw Error("panel surface mismatch");
-              for(let j=0;j<16;j++)if(batch.instanceMatrix.array[n*16+j]!==matrices[i*16+j])throw Error("matrix");
-              for(let j=0;j<3;j++)if(batch.instanceColor.array[n*3+j]!==colors[i*3+j])throw Error("tint");
+              if(indices[n]!==i)throw Error("order");
+              const geo=batch.geometry;
+              for(let j=0;j<faces.length;j++){
+                const id=geo.index.array[n*faces.length+j];
+                if(id!==i*vertices+faces[j])throw Error("wrong baked face");
+                const point=new T.Vector3().fromBufferAttribute(geo.attributes.position,id);
+                if(point.distanceTo(bounds[i].sphere.center)>bounds[i].base+.0001)throw Error("world position");
+                if(!Number.isFinite(geo.attributes.lit.getX(id)+geo.attributes.shade.getY(id)))throw Error("invalid surface");
+              }
               n++;
             }
-            if(n!==batch.count)throw Error("missing geometry");
+            if(n*faces.length!==batch.geometry.drawRange.count)throw Error("missing geometry");
           }
           counts.push([drawn,total]);
         }
