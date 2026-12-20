@@ -1,7 +1,7 @@
 name: Mobile screenshots
 on:
   push:
-    branches: [qa/eclipse-view-v22]
+    branches: [qa/eclipse-view-v23]
 permissions:
   contents: read
 jobs:
