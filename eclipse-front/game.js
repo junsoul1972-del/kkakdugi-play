@@ -322,6 +322,18 @@ function shape(kind) {
   if (!geometries[kind]) {
     const makers = {
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
+      // Unlit flash jets have no seams or face-dependent lighting.
+      // Share their six corners instead of uploading 24 separate vertices.
+      flashOct:()=>{
+        const geo=new T.BufferGeometry();
+        geo.setAttribute("position",new T.Float32BufferAttribute([
+          .65,0,0,-.65,0,0,0,.65,0,0,-.65,0,0,0,.65,0,0,-.65
+        ],3));
+        geo.setAttribute("uv",new T.BufferAttribute(new Float32Array(12),2));
+        geo.setIndex([0,2,4,0,4,3,0,3,5,0,5,2,1,2,5,1,5,3,1,3,4,1,4,2]);
+        geo.computeVertexNormals();
+        return geo;
+      },
       sphere:smoothOrb, post:()=>new T.CylinderGeometry(.5,.5,1,12),
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
       floorEdge:()=>new T.RingGeometry(.975,1.025,48),
@@ -1253,12 +1265,13 @@ function modelGun(slot) {
   finishWeapon(g,action,slot,tier);
   const gauge=instrumentWeapon(g,action,slot,tier);
   const flash=group(g); flash.position.set(0,slot===0?.018:.056,data.muzzle);
-  mesh(flash,"oct",0xff943c,0,0,-.076,slot===0?.20:.15,.14,.35,true);
-  mesh(flash,"oct",0xffffdf,0,0,-.043,.100,.074,.28,true);
+  const jetShape=touch?"flashOct":"oct";
+  mesh(flash,jetShape,0xff943c,0,0,-.076,slot===0?.20:.15,.14,.35,true);
+  mesh(flash,jetShape,0xffffdf,0,0,-.043,.100,.074,.28,true);
   const rays=slot?4:6;
   for(let i=0;i<rays;i++){
     const a=tau*i/rays,r=slot?.052:.071;
-    const jet=mesh(flash,"oct",i%2?0xff7c26:0xffd374,Math.sin(a)*r,Math.cos(a)*r,-.08,
+    const jet=mesh(flash,jetShape,i%2?0xff7c26:0xffd374,Math.sin(a)*r,Math.cos(a)*r,-.08,
       .024,r*2.3,i%2?.09:.155,true);
     jet.rotation.set(-.32,0,-a,"ZXY");
   }
@@ -1719,7 +1732,7 @@ function requestStart(index,elite=false){
   entryPending=true;
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
-  window.setTimeout(async()=>{
+  async function enter(){
     try {
       start(index,elite);
       if(screen==="play"){
@@ -1735,7 +1748,11 @@ function requestStart(index,elite=false){
         $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
       }
     }
-  },0);
+  }
+  // A prepared level can submit the first frame on the tap itself.
+  // Still yield for the loading panel when we must build another arena.
+  if(previewAssets?.index===index&&!elite) void enter();
+  else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
