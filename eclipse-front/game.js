@@ -264,7 +264,7 @@ function grain(industrial) {
     const bolt=(Math.min(u,128-u)-10)**2+(Math.min(v,128-v)-10)**2;
     const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
       v>105&&v<110&&u>42&&u<85&&u%5<3?-52:0):
-      (y%37===1&&u>30&&u<104?21:0);
+      (u>30&&u<104?(y%37===1?21:y%37===2?-17:0):0);
     const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
@@ -777,7 +777,8 @@ function panelPalette(){
 function deckShade(index){
   const key="deck-shade:"+index;
   if(cache.has(key)) return cache.get(key);
-  const w=272,h=192,data=new Uint8Array(w*h*4).fill(255);
+  const channels=renderer?.capabilities?.isWebGL2?1:4;
+  const w=272,h=192,data=new Uint8Array(w*h*channels).fill(255);
   for(const [x,z,width,depth] of layouts[index]){
     const reach=coverHeight(width,depth);
     const cx=(17+x)*8,cy=(12+z)*8,rx=width*4+1,ry=depth*4+1;
@@ -789,12 +790,12 @@ function deckShade(index){
         const penumbra=Math.max(dx-rx-travel*6,dz-ry-travel*8,-dx-rx,-dz-ry);
         const occlusion=.48*Math.max(0,1-Math.max(0,dist)/8)**2;
         const cast=.27*clamp(1-penumbra/3,0,1);
-        const pos=(j*w+i)*4;
+        const pos=(j*w+i)*channels;
         data[pos]=Math.min(data[pos],Math.round(255*(1-occlusion)*(1-cast)));
       }
     }
   }
-  const map=new T.DataTexture(data,w,h);
+  const map=new T.DataTexture(data,w,h,channels===1?T.RedFormat:T.RGBAFormat);
   map.magFilter=map.minFilter=T.LinearFilter;map.needsUpdate=true;
   cache.set(key,map);
   return map;
@@ -1107,12 +1108,14 @@ function combineRigidMeshes(parent) {
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
-        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
+        if(code!==255) normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
         if(packed){
           const j=offset*4;
-          normals[j]=Math.round(127*normal.x);
-          normals[j+1]=Math.round(127*normal.y);
-          normals[j+2]=Math.round(127*normal.z);
+          if(code!==255){
+            normals[j]=Math.round(127*normal.x);
+            normals[j+1]=Math.round(127*normal.y);
+            normals[j+2]=Math.round(127*normal.z);
+          }
           if(code===128){
             uvs[offset*2]=Math.round(clamp(uv.getX(i),-4,4)*8191.75);
             uvs[offset*2+1]=Math.round(clamp(uv.getY(i),-4,4)*8191.75);
@@ -1141,6 +1144,42 @@ function combineRigidMeshes(parent) {
   }
 }
 const gunGeometries=new Map();
+// ExtrudeGeometry emits triangle soup. Share only exact attribute tuples,
+// retaining every bevel, UV seam and hard edge of the original mesh.
+function indexBevels(geo){
+  const {position,normal,uv}=geo.attributes;
+  const n=position.count,ids=new Uint16Array(n);
+  if(n>65535||geo.index) return geo;
+  const xyz=position.array,dir=normal.array,tex=uv.array;
+  const bits=new Uint32Array(xyz.buffer,xyz.byteOffset,xyz.length);
+  const slots=new Uint32Array(1<<Math.ceil(Math.log2(n*2))),mask=slots.length-1;
+  let used=0;
+  for(let i=0;i<n;i++){
+    const a=i*3,b=i*2;
+    let h=Math.imul(bits[a],31)^Math.imul(bits[a+1],131)^bits[a+2];
+    h=(Math.imul(h^(h>>>16),0x9e3779b1)>>>8)&mask;
+    while(slots[h]){
+      const j=slots[h]-1,c=j*3,d=j*2;
+      if(xyz[a]===xyz[c]&&xyz[a+1]===xyz[c+1]&&xyz[a+2]===xyz[c+2]&&
+         dir[a]===dir[c]&&dir[a+1]===dir[c+1]&&dir[a+2]===dir[c+2]&&
+         tex[b]===tex[d]&&tex[b+1]===tex[d+1]) break;
+      h=(h+1)&mask;
+    }
+    if(!slots[h]){
+      const c=used*3,d=used*2;
+      for(let k=0;k<3;k++){ xyz[c+k]=xyz[a+k];dir[c+k]=dir[a+k]; }
+      tex[d]=tex[b];tex[d+1]=tex[b+1];
+      slots[h]=++used;
+    }
+    ids[i]=slots[h]-1;
+  }
+  for(const attr of [position,normal,uv]){
+    attr.array=attr.array.subarray(0,used*attr.itemSize);
+    attr.count=used;
+  }
+  geo.setIndex(new T.BufferAttribute(ids,1));
+  return geo;
+}
 function sculpt(p,name,shade,points,width,bevel=.01) {
   if(!gunGeometries.has(name)){
     const outline=new T.Shape();
@@ -1153,7 +1192,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
-    gunGeometries.set(name,geometry);
+    gunGeometries.set(name,touch?indexBevels(geometry):geometry);
   }
   const m=new T.Mesh(gunGeometries.get(name),textured(shade,true));
   p.add(m);
@@ -1803,9 +1842,11 @@ function coreCorona(k,palette){
       uniform float power;
       void main(){
         vec2 v=p*vec2(1.52,1.);
-        float falloff=max(0.,1.-dot(v,v));
+        float radius2=dot(v,v);
+        float falloff=max(0.,1.-radius2);
         float beam=max(0.,1.-abs(p.y)*23.)*(1.-abs(p.x));
-        float a=.46*falloff*falloff*falloff+.68*beam*beam;
+        float rim=max(0.,1.-abs(radius2-.16)*30.);
+        float a=.46*falloff*falloff*falloff+.68*beam*beam+.24*rim*rim;
         gl_FragColor=vec4(tint,power*a);
       }`
   }));
@@ -2042,7 +2083,6 @@ function start(index,elite=false) {
   if(preview?.index===index){
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
-    run.reserveBoss=preview.reserveBoss;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
@@ -2128,13 +2168,12 @@ function primeDrawPaths(){
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
   const key=assets.index+":"+tier+":"+assets.elite;
-  if(assets.reserveBoss&&warmedEncounters.has(key)) return;
+  if(warmedEncounters.has(key)) return;
   const offer=chapters[assets.index];
   const types=new Set(offer.rounds.flat());
   if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
   for(const type of types) precache.add(enemyTemplate(type));
-  assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
@@ -2162,7 +2201,7 @@ function warmEncounterAssets(assets){
     }
   }
   precache.clear();
-  actorLayer.remove(precache,assets.reserveBoss.g);
+  actorLayer.remove(precache);
   held.remove(pistol.g);
   gunRig=rifle;
 }
@@ -2408,6 +2447,29 @@ function finish(victory) {
   $("retry").onclick=()=>requestStart(index,elite); $("return").onclick=()=>enterHome();
   $("result-forge").onclick=()=>enterHome("forge");
 }
+function stageGuardian(){
+  if(!touch||run.reserveBoss||graphicsLost) return;
+  const boss=run.reserveBoss=guardianModel(run.index);
+  // Use the paused supply break to upload the full boss rig. Isolate it
+  // from the playing field and keep the displayed frame untouched.
+  const studio=new T.Scene(),lens=new T.PerspectiveCamera(55,1,.1,50);
+  studio.fog=scene.fog;
+  studio.add(boss.g,skyLight.clone(),artLight.clone(),dawnLight.clone());
+  lens.position.set(0,3,14);
+  const auto=renderer.autoClear;
+  const target=renderer.getRenderTarget();
+  const preview=new T.WebGLRenderTarget(16,16);
+  try{
+    renderer.setRenderTarget(preview);
+    renderer.autoClear=true;
+    renderer.render(studio,lens);
+  }finally{
+    renderer.setRenderTarget(target);
+    renderer.autoClear=auto;
+    studio.remove(boss.g);
+    preview.dispose();
+  }
+}
 function offerAugment() {
   screen="upgrade"; releaseLook();
   clearInput();
@@ -2415,6 +2477,7 @@ function offerAugment() {
     fieldMods.map(mod=>`<div class="row"><div><h3>${mod.name}</h3><p>${mod.desc}</p></div><button data-field="${mod.key}">장착</button></div>`).join("");
   $("modalbody").querySelectorAll("[data-field]").forEach(button=>button.onclick=()=>equipAugment(button.dataset.field));
   setModal(true);
+  stageGuardian();
 }
 function equipAugment(key) {
   if(screen!=="upgrade" || !fieldMods.some(mod=>mod.key===key)) return;
