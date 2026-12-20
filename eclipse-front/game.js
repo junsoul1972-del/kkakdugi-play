@@ -2003,10 +2003,12 @@ function bulletStep(dt) {
     shot.g?.position.set(shot.x,.85,shot.z);
     if(screen!=="play") break;
   }
-  run.bullets=run.bullets.filter(shot=>{
-    if(shot.life<=0&&shot.g) effectLayer.remove(shot.g);
-    return shot.life>0;
-  });
+  let kept=0;
+  for(const shot of run.bullets){
+    if(shot.life>0) run.bullets[kept++]=shot;
+    else if(shot.g) effectLayer.remove(shot.g);
+  }
+  run.bullets.length=kept;
 }
 function projectileContact(shot,p,dx,dz){
   const x=p.x-shot.x,z=p.z-shot.z, length2=x*x+z*z, radius2=.57*.57;
@@ -2379,19 +2381,26 @@ function signatureAttack(boss,player,wind,power) {
   hazard("line",(player.x+boss.x)/2,(player.z+boss.z)/2,1.37,wind+.18,power,angle);
 }
 function visualStep(dt) {
+  let kept=0;
   for(const fx of run.traces){
     fx.life-=dt;
+    if(fx.life<=0){
+      if(fx.g) effectLayer.remove(fx.g);
+      continue;
+    }
     if(fx.r&&fx.g) fx.g.scale.setScalar(clamp(1-fx.life/fx.total,.035,1)*fx.r);
+    run.traces[kept++]=fx;
   }
-  run.sparks=run.sparks.filter(spark=>{
+  run.traces.length=kept;
+  kept=0;
+  for(const spark of run.sparks){
     spark.life-=dt;
-    if(spark.life<=0) return false;
+    if(spark.life<=0) continue;
     spark.x+=spark.vx*dt; spark.y+=spark.vy*dt; spark.z+=spark.vz*dt;
     spark.vy-=10*dt; spark.size*=1-dt*2.9;
-    return true;
-  });
-  const alive=particle=>{ if(particle.life<=0&&particle.g) effectLayer.remove(particle.g); return particle.life>0; };
-  run.traces=run.traces.filter(alive);
+    run.sparks[kept++]=spark;
+  }
+  run.sparks.length=kept;
 }
 const sparkTransform=new T.Matrix4();
 function syncSparks(sparks=run.sparks){
@@ -2408,7 +2417,7 @@ function syncSparks(sparks=run.sparks){
   }
   if(sparks.length) uploadInstances(sparkMesh);
 }
-function updateHud() {
+function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
   setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
@@ -2441,7 +2450,7 @@ function updateHud() {
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
-  updateRadar();
+  if(includeRadar) updateRadar();
 }
 function showImpact(enemy,damage,weak,armored=false){
   const previous=run.impact;
@@ -2676,15 +2685,31 @@ function step(dt,present=true) {
 function presentCombat(dt){
   const p=run.player;
   const cross=$("cross");
-  cross.style.color=p.hitConfirm>0?"#ffcc86":run.hasAimLock?"#8cffe3":"#dcfffa";
-  cross.classList.toggle("confirmed",p.hitConfirm>0);
-  cross.classList.toggle("ads",p.adsBlend>.82);
-  cross.style.setProperty("--spread",(p.kick*5+(p.moving?2:0))+"px");
+  const state=p.hitConfirm>0?2:run.hasAimLock?1:0;
+  if(run.reticle!==state){
+    run.reticle=state;
+    cross.style.color=state===2?"#ffcc86":state===1?"#8cffe3":"#dcfffa";
+    cross.classList.toggle("confirmed",state===2);
+  }
+  if(run.zoomed!==(p.adsBlend>.82)){
+    run.zoomed=p.adsBlend>.82;
+    cross.classList.toggle("ads",run.zoomed);
+  }
+  // The hit marker overrides spread. Avoid invalidating its CSS on every shot.
+  if(state!==2){
+    const spread=p.kick*5+(p.moving?2:0);
+    const radius=touch?Math.round(spread*2)*.5:spread;
+    if(run.spread!==radius){
+      run.spread=radius;
+      cross.style.setProperty("--spread",radius+"px");
+    }
+  }
   poseCamera(dt);
   if(run.clock>=run.hudAt){
     run.hudAt=run.clock+(touch?.062:.036);
-    updateHud();
-  }
+    // Stagger canvas painting and text updates, with a deadline on slow screens.
+    updateHud(!touch||run.clock-run.radarAt>=.035);
+  }else if(touch&&run.clock>=run.radarAt) updateRadar();
 }
 function frame(ms){
   const elapsed=Math.max(0,ms-last); last=ms;
