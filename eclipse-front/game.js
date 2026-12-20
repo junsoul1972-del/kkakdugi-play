@@ -1726,6 +1726,10 @@ function requestStart(index,elite=false){
       if(screen==="play"){
         $("hud").inert=true;
         await settleOpening(run);
+        // Commit the HUD and input together on a paint boundary rather than
+        // starting simulation between a timer tick and canvas presentation.
+        if(screen==="play"&&!graphicsLost&&!document.hidden)
+          await new Promise(resolve=>requestAnimationFrame(resolve));
       }
     }
     finally{
