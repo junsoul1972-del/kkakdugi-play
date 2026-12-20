@@ -807,7 +807,7 @@ function buildPanels(parent,items,floor,palette,index){
   const vertices=position.count,count=items.length*vertices;
   const pos=new Float32Array(count*3),tex=new Float32Array(count*2);
   const bright=new Uint8Array(count*4),dim=new Uint8Array(count*4);
-  const point=new T.Vector3(),bounds=[];
+  const point=new T.Vector3(),bounds=[],planes=new Float32Array(items.length*source.index.count/6*4);
   const pixels=palette.data;
   if(!source.boundingSphere) source.computeBoundingSphere();
   for(let i=0;i<items.length;i++){
@@ -818,6 +818,12 @@ function buildPanels(parent,items,floor,palette,index){
     for(let j=0;j<vertices;j++){
       const k=i*vertices+j;
       point.fromBufferAttribute(position,j).applyMatrix4(m).toArray(pos,k*3);
+      // Both triangles in a box side (or floor quad) share a plane.
+      if(j%4===0){
+        const dir=new T.Vector3().fromBufferAttribute(normal,j).applyQuaternion(item.quaternion);
+        dir.toArray(planes,k);
+        planes[k+3]=-point.dot(dir);
+      }
       tex[k*2]=uv.getX(j);tex[k*2+1]=uv.getY(j);
       const nx=normal.getX(j),ny=normal.getY(j),nz=normal.getZ(j);
       const face=(Math.abs(nx)>.5?0:Math.abs(ny)>.5?2:4)+(nx+ny+nz<0?1:0);
@@ -876,7 +882,7 @@ function buildPanels(parent,items,floor,palette,index){
   batch.frustumCulled=false;
   batch.renderOrder=floor?2:1;
   (parent.userData.mobileBatches??=[]).push({
-    batch,bounds,vertices,faces,indices:new Int32Array(items.length).fill(-1)
+    batch,bounds,vertices,faces,planes,indices:new Int32Array(elements.length/6).fill(-1)
   });
   parent.remove(...items);parent.add(batch);
 }
@@ -933,24 +939,32 @@ function cullArena(){
   const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
-  for(const {batch,bounds,indices,vertices,faces} of batches){
+  for(const {batch,bounds,indices,vertices,faces,planes} of batches){
     const geo=batch.geometry,ids=geo.index.array;
     let visible=0,firstChanged=bounds.length,lastChanged=-1;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
       sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
       if(!arenaFrustum.intersectsSphere(sphere)) continue;
-      if(indices[visible]!==i){
-        if(lastChanged<0) firstChanged=visible;
-        lastChanged=visible;
-        indices[visible]=i;
-        const offset=visible*faces.length,vertex=i*vertices;
-        for(let j=0;j<faces.length;j++)ids[offset+j]=vertex+faces[j];
+      const vertex=i*vertices;
+      for(let j=0;j<vertices;j+=4){
+        const k=vertex+j;
+        // Keep the whole face if any point in the movement envelope can
+        // see it. Turning the camera alone cannot change its facing.
+        const d=planes[k]*cullOrigin.x+planes[k+1]*cullOrigin.y+planes[k+2]*cullOrigin.z+planes[k+3];
+        if(d < -cullTravel-.001) continue;
+        if(indices[visible]!==k){
+          if(lastChanged<0) firstChanged=visible;
+          lastChanged=visible;
+          indices[visible]=k;
+          const offset=visible*6,baseIndex=j/4*6;
+          for(let q=0;q<6;q++) ids[offset+q]=vertex+faces[baseIndex+q];
+        }
+        visible++;
       }
-      visible++;
     }
-    geo.setDrawRange(0,visible*faces.length);
-    if(lastChanged>=0) uploadRange(geo.index,(lastChanged-firstChanged+1)*faces.length,firstChanged*faces.length);
+    geo.setDrawRange(0,visible*6);
+    if(lastChanged>=0) uploadRange(geo.index,(lastChanged-firstChanged+1)*6,firstChanged*6);
   }
 }
 // Rigid parts share one program. Each vertex carries its finish so the
@@ -1421,8 +1435,11 @@ function instrumentWeapon(g,action,slot,tier){
     box(g,dark,0,.099,-.34,.185,.019,.078);
     const bridge=box(g,grip,0,.079,-.303,.131,.009,.057);
     bridge.rotation.x=.69;
+    // Sloped rear lock follows the receiver chamfer.
+    const lock=box(g,dark,0,.096,-.301,.12,.012,.083);
+    lock.rotation.x=.69;
     for(let i=-1;i<=1;i++){
-      const rib=box(g,i?accent:trim,i*.025,.086,-.301,.014,.004,.052,!i);
+      const rib=box(g,i?accent:trim,i*.025,.103,-.295,.014,.004,.052,!i);
       rib.rotation.x=.69;
     }
     for(let i=0;i<3;i++){
@@ -1984,8 +2001,9 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Let the tap and the loading panel reach the compositor first.
-  requestAnimationFrame(enter);
+  // A prepared mission has already queued the expensive firing preview.
+  if(previewAssets?.primed&&previewAssets.index===index&&!elite) void enter();
+  else requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -2002,7 +2020,7 @@ async function settleOpening(session){
   try{
     // A complete first-shot draw is hidden behind the loading panel. Resolve
     // its fence before submitting the clean opening frame for presentation.
-    for(let pass=0;pass<2;pass++){
+    for(let pass=session.shotPrimed?1:0;pass<2;pass++){
       await new Promise(resolve=>requestAnimationFrame(resolve));
       while(fence&&performance.now()-begin<1800&&
             gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
@@ -2056,6 +2074,8 @@ function start(index,elite=false) {
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
     run.reserveBoss=preview.reserveBoss;
+    run.shotPrimed=preview.primed&&!elite&&preview.weapon===gunRig.g&&
+      preview.width===innerWidth&&preview.height===innerHeight;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
@@ -2066,7 +2086,7 @@ function start(index,elite=false) {
     weaponAudio();
     warmEncounterAssets(run);
   }
-  if(touch&&entryPending){
+  if(touch&&entryPending&&!run.shotPrimed){
     gunRig.flash.visible=true;
     try{renderFrame(openingSparks);}
     finally{gunRig.flash.visible=false;}
@@ -3245,10 +3265,12 @@ function updateHud(includeRadar=true) {
   show("bossbar",!!boss);
   if(boss){
     setLabel("bossname",chapters[run.index].boss);
-    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
-    const bar=$("bossbar"),state=boss.stun>0?"open":String(boss.phase);
+    const winding=!boss.arrival&&boss.hp>0&&boss.time<=.68&&boss.stun<=0;
+    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":winding?" · 충전":""}`);
+    const bar=$("bossbar"),state=boss.stun>0?"open":winding?"charging":String(boss.phase);
     if(bar.dataset.state!==state) bar.dataset.state=state;
     if(boss.stun>0) $("exposure").style.transform=`scaleX(${boss.stun/(boss.exposureDuration||2.1)})`;
+    else if(winding) $("exposure").style.transform=`scaleX(${clamp(1-boss.time/.68,0,1)})`;
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
