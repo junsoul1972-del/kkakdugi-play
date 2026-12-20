@@ -1,7 +1,7 @@
-name: Check Eclipse Front recovery and controls
+name: Verify boss arrivals and mobile performance
 on:
   push:
-    branches: [qa/eclipse-front-reliability]
+    branches: [qa/eclipse-front-boss-impact]
 permissions:
   contents: read
 jobs:

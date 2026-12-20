@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const oldGame=require('node:child_process').execFileSync('git',['show','7296248:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -17,6 +18,7 @@ async function benchmark(browser, candidate) {
     if(candidate) await page.route(/\/eclipse-front\/(?:game\.js|style\.css)?(?:\?.*)?$/, async route => {
       const file=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html'; const type=file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/javascript'; await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fs.readFileSync('eclipse-front/'+file)});
     });
+    if(!candidate) await page.route(/\/eclipse-front\/game\.js/,route=>route.fulfill({status:200,contentType:'application/javascript',body:oldGame}));
     assert.equal((await page.goto(address)).status(),200);
     await page.locator('#forge').tap();
     await page.getByRole('button',{name:'돌아가기',exact:true}).tap();
@@ -122,6 +124,26 @@ async function benchmark(browser, candidate) {
         return {saved:true,projectile:true,remainingFire:true,feedback:true,fireBuffer:true,spawn:true};
       });
       console.log('REGRESSIONS '+JSON.stringify(regression));
+      const arrival=await page.evaluate(()=>{
+        profile.cleared=3; profile.muted=true;
+        const report=[];
+        for(let index=0;index<3;index++){
+          start(index);
+          for(let i=0;i<3;i++){for(const enemy of run.combatants)actorLayer.remove(enemy.g); advance();}
+          const boss=run.boss, ammo=run.player.mag[0], hp=boss.hp, y=boss.g.position.y;
+          damage(boss,100);
+          if(boss.hp!==hp || targets().length || fire({direction:new T.Vector3(0,0,-1)})) throw Error('Boss arrival can be interrupted by fire');
+          bossStep(.42); updateHud();
+          if(!boss.arrival||boss.g.position.y>=y||$('boss-arrival').hidden) throw Error('Arrival did not animate');
+          stepBossArrival(boss,3);
+          updateHud();damage(boss,10);
+          if(boss.arrival||targets()[0]!==boss||boss.hp!==hp-10||!$('boss-arrival').hidden||run.player.mag[0]!==ammo) throw Error('Boss did not become targetable on landing');
+          report.push({index:index+1,weaponProtected:true,descent:true,landed:true});
+        }
+        profile=readProfile({muted:true}); start(0);
+        return report;
+      });
+      console.log('ARRIVAL '+JSON.stringify(arrival));
     }
     const report = await page.evaluate(async () => {
       let random = 128928;
@@ -276,15 +298,18 @@ async function benchmark(browser, candidate) {
       }
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
       start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }
+      if(run.boss.arrival){ stepBossArrival(run.boss,3); visualStep(.8); }
       run.boss.phase=3; run.boss.hp=run.boss.max*.23;
       run.boss.time=6; run.player.x=3; run.player.z=4; poseCamera(0);
       signatureAttack(run.boss,run.player,1.45,20);
       const pressure=run.hazards.length;
-      renderer.setPixelRatio(.90);
+      renderer.setPixelRatio(.78); mobileRatio=.78;
       for(let i=-8;i<=8;i++)shootOrb(run.boss,i*.13,8,13,0xffa858);
       burst(0,2,-5,0xff9755,65); visualStep(.025);
       for(let i=0;i<3;i++) await sample('enraged phase 3 overlap','overlap');
-      return {cleared:profile.cleared,pressure,records,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
+      const pools=run.mobileFx?.pools;
+      const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
+      return {cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
     });
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
     assert.equal(report.cleared,3);
@@ -299,7 +324,14 @@ async function benchmark(browser, candidate) {
 (async()=>{
   const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   try{
-    await benchmark(browser,true);
+    const baseline=await benchmark(browser,false);
+    const candidate=await benchmark(browser,true);
+    const median=report=>{
+      const samples=report.records.filter(r=>r.name==='enraged phase 3 overlap');
+      return {calls:samples[1].calls,p50:samples.map(s=>s.p50).sort((a,b)=>a-b)[1],p95:samples.map(s=>s.p95).sort((a,b)=>a-b)[1]};
+    };
+    console.log('PEAK_COMPARE '+JSON.stringify({baseline:median(baseline),candidate:median(candidate),floor:[baseline.floorEffects,candidate.floorEffects]}));
+    assert.ok(candidate.floorEffects.fill<baseline.floorEffects.fill && candidate.floorEffects.outline>=baseline.floorEffects.outline);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

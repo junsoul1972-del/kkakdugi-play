@@ -150,6 +150,23 @@ function gunshot(slot) {
     toneLayer(at+.054,.027,.047,2280,1460);
   }
 }
+function shotImpact(kind) {
+  const minGap=kind==="core"?.095:.125;
+  if(run.clock-(run.lastImpactSound??-Infinity)<minGap) return;
+  const at=weaponAudio(); if(at===undefined) return;
+  run.lastImpactSound=run.clock;
+  if(kind==="core"){
+    toneLayer(at,.094,.095,1420,1030,"sine");
+    toneLayer(at+.016,.062,.05,2140,1560,"triangle");
+    return;
+  }
+  if(kind==="armor"){
+    noiseLayer(at,.065,.14,"bandpass",3400,1950,2.35);
+    toneLayer(at,.043,.061,1870,890,"triangle");
+    return;
+  }
+  noiseLayer(at,.047,.10,"bandpass",kind==="wall"?2250:905,420,1.3);
+}
 const reloadBeats=[
   [[.12,1050,.09],[.35,470,.19],[.68,770,.25],[.87,1540,.12]],
   [[.08,1910,.11],[.24,2070,.095],[.58,1130,.22],[.76,2740,.18]]
@@ -315,6 +332,9 @@ const layouts = [
   [[-6,-2,2.3,3.5],[6,-2,2.3,3.5],[-11,4,3.4,2.1],[11,4,3.4,2.1],[0,3,2.6,1.9],[-13,-9,2.2,3.4],[13,-9,2.2,3.4]]
 ];
 const coverHeight=(width,depth)=>depth>=2.65?2.12:width>=3?1.72:1.32;
+const shotCover=layouts.map(layout=>layout.map(([x,z,w,d])=>({
+  min:{x:x-w/2,y:0,z:z-d/2},max:{x:x+w/2,y:coverHeight(w,d),z:z+d/2}
+})));
 function makeArena(n) {
   if (arena) {
     for(const item of arena.children) if(item.isInstancedMesh) item.dispose();
@@ -955,7 +975,13 @@ function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
   try { if(!renderer) init3D(); }
   catch {
-    $("panel").innerHTML="<h2>3D 전장을 열 수 없어</h2><p>이 기기의 브라우저에서 WebGL을 사용할 수 있는지 확인해 줘.</p>"; return;
+    renderHome("deploy");
+    const message=document.createElement("p");
+    message.className="loot";
+    message.setAttribute("role","alert");
+    message.textContent="이 브라우저에서 3D 전장을 열 수 없어. 아래에서 다시 진입하거나 전초기지로 돌아갈 수 있어.";
+    $("panel").querySelector(".panel-head").after(message);
+    return;
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   retireRunVisuals();
@@ -1015,10 +1041,8 @@ function advance() {
     const chapter=chapters[run.index];
     const hp=Math.round(chapter.hp*(run.elite?1.30:1));
     const enemy={...guardianModel(run.index),x:0,z:-7.1,hp,max:hp,phase:1,time:2.1,attack:0,stun:0,flash:0};
-    run.boss=enemy; enemy.g.position.set(enemy.x,.18,enemy.z);
-    burst(enemy.x,2,enemy.z,chapter.color,25);
-    sound(66,.95,.18,"sawtooth",.52);
-    announce(chapter.boss,2.2);
+    run.boss=enemy;
+    beginBossArrival(enemy,chapter);
   }else{
     const baseline=chapters[run.index].rounds[run.wave-1];
     const list=run.elite?[...baseline,run.wave===2?"medic":"sniper"]:baseline;
@@ -1031,6 +1055,47 @@ function advance() {
     });
     announce(run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
   }
+}
+function beginBossArrival(boss,chapter){
+  const halo=group(effectLayer);
+  halo.position.set(boss.x,0,boss.z);
+  ring(halo,chapter.color,0,.065,0,2.8);
+  ring(halo,chapter.color,0,.08,0,4.1);
+  const beam=mesh(halo,"oct",chapter.color,0,3,0,.20,5.1,.20,true);
+  boss.arrival={elapsed:0,duration:reduceMotion.matches?.9:2.1,halo,beam};
+  boss.g.position.set(boss.x,reduceMotion.matches?.28:7.4,boss.z);
+  boss.g.rotation.y=Math.atan2(run.player.x-boss.x,run.player.z-boss.z);
+  boss.g.scale.setScalar(boss.scale*(reduceMotion.matches?1:.68));
+  boss.coreGroup.scale.z=.52;
+  $("notice").textContent="";
+  const banner=$("boss-arrival");
+  banner.style.setProperty("--arrival-accent",`#${chapter.color.toString(16).padStart(6,"0")}`);
+  $("arrival-name").textContent=chapter.boss;
+  $("arrival-status").textContent=run.index===2?"극대노 · 코어 과부하":"수호자 접근";
+  sound(run.index===2?82:56,.92,.17,"triangle",.60);
+}
+function stepBossArrival(boss,dt){
+  const {arrival}=boss;
+  arrival.elapsed=Math.min(arrival.duration,arrival.elapsed+dt);
+  const progress=arrival.elapsed/arrival.duration;
+  const landing=1-Math.pow(1-progress,2);
+  const shade=chapters[run.index].color;
+  arrival.halo.scale.setScalar(.72+landing*.44);
+  arrival.beam.scale.y=5.1*(1-progress)+.22;
+  boss.g.position.y=reduceMotion.matches?.28:7.4*(1-landing)+.28*landing;
+  boss.g.rotation.z=reduceMotion.matches?0:(1-landing)*.20;
+  boss.g.scale.setScalar(boss.scale*(reduceMotion.matches?1:.68+landing*.32));
+  boss.coreGroup.scale.z=.52+landing*.48;
+  if(progress<1) return;
+  effectLayer.remove(arrival.halo);
+  boss.arrival=null;
+  boss.time=1.7;
+  run.shake=reduceMotion.matches?0:.48;
+  waveEffect(boss.x,boss.z,8.5,shade,.55);
+  burst(boss.x,.65,boss.z,shade,24);
+  if(run.index===2) waveEffect(boss.x,boss.z,11.5,0xffa358,.69);
+  sound(74,.43,.17,"triangle",.46);
+  announce("코어 노출 · 교전 개시",1.45);
 }
 function installGoal(config) {
   $("objective-markers").replaceChildren?.();
@@ -1222,8 +1287,8 @@ function hitBox(origin,direction,min,max){
   return start;
 }
 function traceCover(origin,direction,limit){
-  for(const [x,z,w,d] of layouts[run.index]){
-    const hit=hitBox(origin,direction,{x:x-w/2,y:0,z:z-d/2},{x:x+w/2,y:coverHeight(w,d),z:z+d/2});
+  for(const box of shotCover[run.index]){
+    const hit=hitBox(origin,direction,box.min,box.max);
     limit=Math.min(limit,hit);
   }
   if(direction.y<0) limit=Math.min(limit,-origin.y/direction.y);
@@ -1261,7 +1326,7 @@ function motion() {
   return {x:(x*c-z*s)/size,z:(x*s+z*c)/size};
 }
 function targets(){
-  if(run.boss) return [run.boss];
+  if(run.boss) return run.boss.arrival?[]:[run.boss];
   if(run.objective?.kind==="destroy") return [...run.combatants,...run.objective.nodes];
   return run.combatants;
 }
@@ -1346,7 +1411,7 @@ function repair() {
 }
 function pulse() {
   const p=run.player;
-  if(p.pulse>0) return;
+  if(p.pulse>0||run.boss?.arrival) return;
   p.pulse=7.3-profile.pulse*.65-run.augments.pulse*.8;
   const power=66+profile.pulse*22+run.augments.pulse*28;
   waveEffect(p.x,p.z,6.9,color.aqua,.38);
@@ -1367,7 +1432,7 @@ function harm(value) {
   if(p.hp===0) finish(false);
 }
 function damage(enemy, amount, weak=false) {
-  if(enemy.hp<=0) return;
+  if(enemy.hp<=0||enemy.arrival) return;
   enemy.hp=Math.max(0,enemy.hp-amount); enemy.flash=.14;
   const boss=enemy===run.boss;
   burst(enemy.x,boss?guardianCoreHeight(enemy):.91,enemy.z,weak?0xffde9e:color.aqua,weak?7:3);
@@ -1389,7 +1454,7 @@ function damage(enemy, amount, weak=false) {
 }
 function fire(aim) {
   const p=run.player, w=weapons[p.slot];
-  if(p.reload>0||p.shot>0) return false;
+  if(p.reload>0||p.shot>0||run.boss?.arrival) return false;
   if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
   const accuracy=(input.ads?.32:1)*(p.moving?1.68:1);
@@ -1412,25 +1477,29 @@ function fire(aim) {
   p.kick=clamp(p.kick+w.recoil,0,1.45);
   p.recoilPitch=Math.min(.095,p.recoilPitch+snap*(input.ads?.69:1));
   p.recoilYaw+=pattern*.009+(Math.random()-.5)*.007;
-  p.muzzle=.060;
+  p.muzzle=p.slot===0?.047:.072;
   const casing=mesh(viewScene,"post",0xd49749,held.position.x+.13,held.position.y+.035,-.58,.029,.073,.029);
   p.cases.push({age:0,g:casing,x:casing.position.x,y:casing.position.y});
   run.shake=Math.max(run.shake,p.slot===0?.09:.12);
   gunshot(p.slot);
   if(!hit.enemy){
-    if(hit.distance<w.range-.1) burst(end.x,end.y,end.z,color.gold,5);
+    if(hit.distance<w.range-.1){ burst(end.x,end.y,end.z,color.gold,5); shotImpact("wall"); }
     return true;
   }
   const {enemy,weak}=hit;
   p.hitConfirm=weak?.19:.12;
   let factor=weak?1.48:1;
   if(enemy===run.boss) factor=enemy.stun>0?(weak?2.0:1.2):(weak?1.26:.5);
-  if(enemy.type==="shield" && !weak&&shieldCovers(enemy,p)) factor*=.55;
+  const armored=enemy.type==="shield"&&!weak&&shieldCovers(enemy,p);
+  if(armored) factor*=.55;
   const relicBonus=weak&&profile.relic===1?1.19:1;
   const damageValue=w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14);
   const remaining=enemy.hp;
   damage(enemy,damageValue,weak);
-  showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak);
+  const impactType=weak?"core":armored?"armor":"body";
+  shotImpact(impactType);
+  burst(end.x,end.y,end.z,weak?0xffcc83:armored?0x81c6ff:0xff9170,weak?8:4);
+  showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak,armored);
   return true;
 }
 function shieldCovers(enemy,source){
@@ -1441,8 +1510,15 @@ function shieldCovers(enemy,source){
 function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
   const a=new T.Vector3(x,y,z), b=new T.Vector3(ex,ey,ez);
   const d=b.clone().sub(a);
-  const g=mesh(effectLayer,"box",shade,(x+ex)/2,(y+ey)/2,(z+ez)/2,thickness,thickness,d.length(),true);
-  if(d.lengthSq()>.0001) g.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),d.normalize());
+  const rotation=new T.Quaternion();
+  const length=d.length();
+  if(length>.01) rotation.setFromUnitVectors(new T.Vector3(0,0,1),d.multiplyScalar(1/length));
+  if(touch){
+    run.traces.push({x:(x+ex)/2,y:(y+ey)/2,z:(z+ez)/2,life,rotation,length,thickness,tint:new T.Color(shade)});
+    return;
+  }
+  const g=mesh(effectLayer,"box",shade,(x+ex)/2,(y+ey)/2,(z+ez)/2,thickness,thickness,length,true);
+  g.quaternion.copy(rotation);
   run.traces.push({g,life});
 }
 function burst(x,y,z,shade,count) {
@@ -1454,6 +1530,7 @@ function burst(x,y,z,shade,count) {
   }
 }
 function waveEffect(x,z,r,shade,life) {
+  if(touch){ run.traces.push({x,z,r,life,total:life,tint:new T.Color(shade)}); return; }
   const g=ring(effectLayer,shade,x,.10,z,.3);
   run.traces.push({g,life,total:life,r});
 }
@@ -1578,7 +1655,7 @@ function createMobileEffects() {
   return {
     pools:{ bullets:instance("sphere",bright,112), discs:instance("disk",warningFill,48),
       bands:instance("ring",warningFill,48), lines:instance("box",warningFill,48),
-      borders:instance("ring",bright,96), rails:instance("box",bright,96) },
+      borders:instance("ring",bright,96), rails:instance("box",bright,96), tracers:instance("box",bright,36) },
     warningFill, transform:new T.Object3D(), tint:new T.Color()
   };
 }
@@ -1594,11 +1671,27 @@ function updateMobileEffects() {
     transform.updateMatrix(); pool.setMatrixAt(i,transform.matrix); pool.setColorAt(i,shade); pool.count++;
   }
   for(const shot of run.bullets) if(shot.life>0) put(pools.bullets,shot.x,.85,shot.z,.33,.33,.33,0,0,shot.tint);
+  for(const trace of run.traces){
+    if(trace.r){
+      const radius=clamp(1-trace.life/trace.total,.035,1)*trace.r;
+      put(pools.borders,trace.x,.10,trace.z,radius,radius,radius,-Math.PI/2,0,trace.tint);
+    }else if(trace.rotation&&pools.tracers.count<pools.tracers.instanceMatrix.count){
+      const i=pools.tracers.count++;
+      transform.position.set(trace.x,trace.y,trace.z);
+      transform.quaternion.copy(trace.rotation);
+      transform.scale.set(trace.thickness,trace.thickness,trace.length);
+      transform.updateMatrix();
+      pools.tracers.setMatrixAt(i,transform.matrix);
+      pools.tracers.setColorAt(i,trace.tint);
+    }
+  }
   for(const h of run.hazards){
     const strength=.60+clamp(1-h.delay/h.total,0,1)*.4;
     tint.setHex(0xff7849).multiplyScalar(strength);
+    const fill=mobileRatio>=.88||run.hazards.length<=3||warningCovers(h,run.player)||
+      (h.type!=="line"&&Math.abs(Math.hypot(h.x-run.player.x,h.z-run.player.z)-h.size)<1.6);
     if(h.type==="line"){
-      put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint);
+      if(fill) put(pools.lines,h.x,.064,h.z,h.size*2,.014,h.length,0,h.angle,tint);
       for(const side of [-1,1]){
         const edge=side*h.size;
         put(pools.rails,h.x+Math.cos(h.angle)*edge,.079,h.z-Math.sin(h.angle)*edge,.055,.022,h.length,0,h.angle,tint);
@@ -1606,7 +1699,7 @@ function updateMobileEffects() {
       continue;
     }
     const pool=h.type==="ring"?pools.bands:pools.discs;
-    put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
+    if(fill) put(pool,h.x,.064,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
     if(h.type==="ring"){
       const inner=h.size-2.5;
       put(pools.borders,h.x,.074,h.z,inner,inner,inner,-Math.PI/2,0,tint);
@@ -1695,6 +1788,7 @@ function normalStep(dt) {
 }
 function bossStep(dt) {
   const e=run.boss,p=run.player, k=run.index;
+  if(e.arrival){ stepBossArrival(e,dt); return; }
   if(e.hp<=0){ e.g.rotation.z+=dt*.68; e.g.position.y-=dt*1.8; e.g.scale.multiplyScalar(1-dt*.9); return; }
   e.flash=Math.max(0,e.flash-dt);
   e.stun=Math.max(0,e.stun-dt);
@@ -1765,7 +1859,7 @@ function signatureAttack(boss,player,wind,power) {
 function visualStep(dt) {
   for(const fx of run.traces){
     fx.life-=dt;
-    if(fx.r) fx.g.scale.setScalar(clamp(1-fx.life/fx.total,.035,1)*fx.r);
+    if(fx.r&&fx.g) fx.g.scale.setScalar(clamp(1-fx.life/fx.total,.035,1)*fx.r);
   }
   const matrix=new T.Matrix4();
   let count=0;
@@ -1785,12 +1879,14 @@ function visualStep(dt) {
     run.sparkMesh.instanceMatrix.needsUpdate=true;
     run.sparkMesh.instanceColor.needsUpdate=true;
   }
-  const alive=particle=>{ if(particle.life<=0) effectLayer.remove(particle.g); return particle.life>0; };
+  const alive=particle=>{ if(particle.life<=0&&particle.g) effectLayer.remove(particle.g); return particle.life>0; };
   run.traces=run.traces.filter(alive);
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
-  $("objective").textContent=boss?"수호자의 가슴 코어를 조준":`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`;
+  $("objective").textContent=boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`;
+  show("boss-arrival",!!boss?.arrival);
+  if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
   const goal=run.objective;
   show("goal",!!goal);
   show("goal-track",goal?.kind==="hold");
@@ -1820,10 +1916,10 @@ function updateHud() {
   updateCombatFeedback();
   updateRadar();
 }
-function showImpact(enemy,damage,weak){
+function showImpact(enemy,damage,weak,armored=false){
   const previous=run.impact;
   const combined=previous?.enemy===enemy&&previous.until>run.clock?previous.damage+damage:damage;
-  run.impact={enemy,damage:combined,weak,until:run.clock+(enemy.hp<=0?.84:.48)};
+  run.impact={enemy,damage:combined,weak,armored,until:run.clock+(enemy.hp<=0?.84:.48)};
 }
 function updateCombatFeedback(){
   const p=run.player, impact=run.impact;
@@ -1839,9 +1935,10 @@ function updateCombatFeedback(){
   const visible=impact?.until>run.clock;
   show("impact",visible);
   if(visible){
-    const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":"";
+    const label=impact.enemy.hp<=0?"격파":impact.weak?"약점":impact.armored?"장갑":"";
     $("impact").textContent=label?`${label} · ${impact.damage}`:String(impact.damage);
     $("impact").classList.toggle("weak",impact.weak||impact.enemy.hp<=0);
+    $("impact").dataset.kind=impact.enemy.hp<=0?"kill":impact.armored?"armor":impact.weak?"core":"body";
   }
   const states={repair:p.charges>0&&p.repair===0&&p.hp<p.maxHp-1,pulse:p.pulse===0,dash:p.dash===0,
     reload:!p.reload&&p.mag[p.slot]<weapons[p.slot].ammo};
@@ -1959,10 +2056,11 @@ function poseCamera(dt) {
   camera.updateMatrixWorld();
   const {lean,cycle}=animateReload(p);
   const amount=p.adsBlend;
+  const lower=run.boss?.arrival&&!reduceMotion.matches?Math.sin((run.boss.arrival.elapsed/run.boss.arrival.duration)*Math.PI)*.097:0;
   const rifle=p.slot===0, hipX=Math.min(rifle?.348:.265,viewCamera.aspect*(rifle?.334:.276));
   const hipY=rifle?-.277:-.238;
   held.position.set(hipX*(1-amount)+bob*.011-lean*(rifle?.106:.082),
-    hipY+(-gunRig.sight-hipY)*amount-Math.abs(bob)*.014+lean*(rifle?.068:.095),
+    hipY+(-gunRig.sight-hipY)*amount-Math.abs(bob)*.014+lean*(rifle?.068:.095)-lower,
     (rifle?-.34:-.50)+amount*(rifle?.14:.23)+p.kick*.037+lean*(rifle?-.042:.07));
   held.rotation.set(p.kick*(rifle?.038:.126)+lean*(rifle?.27:.49)+cycle*.07+bob*.007,
     (rifle?.24:.14)*(1-amount)+lean*(rifle?.41:-.41), .084*(1-amount)+lean*(rifle?.43:-.63));
