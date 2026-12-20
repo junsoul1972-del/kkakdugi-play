@@ -381,7 +381,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?mobileCeiling(245000):.46):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?.48:.46):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
