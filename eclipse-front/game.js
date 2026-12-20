@@ -240,7 +240,6 @@ let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight,
 let viewScene, viewCamera, held, gunRig;
 let damageOverlay;
 let frontPass=false;
-const spentDepth=[0x1801]; // WebGL2 DEPTH attachment on the default framebuffer
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -265,7 +264,7 @@ function grain(industrial) {
     const bolt=(Math.min(u,128-u)-10)**2+(Math.min(v,128-v)-10)**2;
     const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
       v>105&&v<110&&u>42&&u<85&&u%5<3?-52:0):
-      (y%37===1&&u>30&&u<104?21:0);
+      (u>30&&u<104?(y%37===1?21:y%37===2?-17:0):0);
     const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
@@ -778,7 +777,8 @@ function panelPalette(){
 function deckShade(index){
   const key="deck-shade:"+index;
   if(cache.has(key)) return cache.get(key);
-  const w=272,h=192,data=new Uint8Array(w*h*4).fill(255);
+  const channels=renderer?.capabilities?.isWebGL2?1:4;
+  const w=272,h=192,data=new Uint8Array(w*h*channels).fill(255);
   for(const [x,z,width,depth] of layouts[index]){
     const reach=coverHeight(width,depth);
     const cx=(17+x)*8,cy=(12+z)*8,rx=width*4+1,ry=depth*4+1;
@@ -790,12 +790,12 @@ function deckShade(index){
         const penumbra=Math.max(dx-rx-travel*6,dz-ry-travel*8,-dx-rx,-dz-ry);
         const occlusion=.48*Math.max(0,1-Math.max(0,dist)/8)**2;
         const cast=.27*clamp(1-penumbra/3,0,1);
-        const pos=(j*w+i)*4;
+        const pos=(j*w+i)*channels;
         data[pos]=Math.min(data[pos],Math.round(255*(1-occlusion)*(1-cast)));
       }
     }
   }
-  const map=new T.DataTexture(data,w,h);
+  const map=new T.DataTexture(data,w,h,channels===1?T.RedFormat:T.RGBAFormat);
   map.magFilter=map.minFilter=T.LinearFilter;map.needsUpdate=true;
   cache.set(key,map);
   return map;
@@ -853,7 +853,7 @@ function buildPanels(parent,items,floor,palette,index){
       attribute vec4 lit,shade;
       varying vec2 grainUV;
       varying vec3 floorCoord;
-      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 base,delta;
+      varying vec3 base,delta;
       void main(){
         floorCoord=vec3(position.xz/vec2(34.,24.)+.5,lit.a);
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
@@ -868,7 +868,7 @@ function buildPanels(parent,items,floor,palette,index){
       uniform sampler2D grain,deck;
       varying vec3 floorCoord;
       varying vec2 grainUV;
-      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 base,delta;
+      varying vec3 base,delta;
       void main(){
         vec3 rgb=base;
         if(any(notEqual(delta,vec3(0.)))) rgb+=delta*(texture2D(grain,grainUV).r-1.);
@@ -974,7 +974,6 @@ function mobileRigidMaterial(){
   const id="mobile-rigid";
   if(cache.has(id)) return cache.get(id);
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
-  uniforms.burst={value:new T.Vector4(0,0,0,0)};
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
   uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
@@ -997,7 +996,6 @@ function mobileRigidMaterial(){
         return encodeRig(ACESFilmicToneMapping(v));
       }
       uniform vec3 metalSpecular;
-      uniform vec4 burst;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
         float square=x*x;
@@ -1015,12 +1013,6 @@ function mobileRigidMaterial(){
           vec3 n=normalize(normalMatrix*normal);
           vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
           vec3 viewDir=normalize(-mvPosition.xyz);
-          if(burst.w>0.){
-            vec3 toFlash=burst.xyz-mvPosition.xyz;
-            float dist2=dot(toFlash,toFlash)+.002;
-            float incidence=max(0.,dot(n,toFlash))*inversesqrt(dist2);
-            light+=vec3(1.,.385,.095)*(burst.w*incidence/(.022+dist2));
-          }
           for(int i=0;i<NUM_DIR_LIGHTS;i++){
             vec3 d=directionalLights[i].direction;
             vec3 energy=directionalLights[i].color*max(dot(n,d),0.);
@@ -1116,12 +1108,14 @@ function combineRigidMeshes(parent) {
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
-        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
+        if(code!==255) normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
         if(packed){
           const j=offset*4;
-          normals[j]=Math.round(127*normal.x);
-          normals[j+1]=Math.round(127*normal.y);
-          normals[j+2]=Math.round(127*normal.z);
+          if(code!==255){
+            normals[j]=Math.round(127*normal.x);
+            normals[j+1]=Math.round(127*normal.y);
+            normals[j+2]=Math.round(127*normal.z);
+          }
           if(code===128){
             uvs[offset*2]=Math.round(clamp(uv.getX(i),-4,4)*8191.75);
             uvs[offset*2+1]=Math.round(clamp(uv.getY(i),-4,4)*8191.75);
@@ -1150,6 +1144,42 @@ function combineRigidMeshes(parent) {
   }
 }
 const gunGeometries=new Map();
+// ExtrudeGeometry emits triangle soup. Share only exact attribute tuples,
+// retaining every bevel, UV seam and hard edge of the original mesh.
+function indexBevels(geo){
+  const {position,normal,uv}=geo.attributes;
+  const n=position.count,ids=new Uint16Array(n);
+  if(n>65535||geo.index) return geo;
+  const xyz=position.array,dir=normal.array,tex=uv.array;
+  const bits=new Uint32Array(xyz.buffer,xyz.byteOffset,xyz.length);
+  const slots=new Uint32Array(1<<Math.ceil(Math.log2(n*2))),mask=slots.length-1;
+  let used=0;
+  for(let i=0;i<n;i++){
+    const a=i*3,b=i*2;
+    let h=Math.imul(bits[a],31)^Math.imul(bits[a+1],131)^bits[a+2];
+    h=(Math.imul(h^(h>>>16),0x9e3779b1)>>>8)&mask;
+    while(slots[h]){
+      const j=slots[h]-1,c=j*3,d=j*2;
+      if(xyz[a]===xyz[c]&&xyz[a+1]===xyz[c+1]&&xyz[a+2]===xyz[c+2]&&
+         dir[a]===dir[c]&&dir[a+1]===dir[c+1]&&dir[a+2]===dir[c+2]&&
+         tex[b]===tex[d]&&tex[b+1]===tex[d+1]) break;
+      h=(h+1)&mask;
+    }
+    if(!slots[h]){
+      const c=used*3,d=used*2;
+      for(let k=0;k<3;k++){ xyz[c+k]=xyz[a+k];dir[c+k]=dir[a+k]; }
+      tex[d]=tex[b];tex[d+1]=tex[b+1];
+      slots[h]=++used;
+    }
+    ids[i]=slots[h]-1;
+  }
+  for(const attr of [position,normal,uv]){
+    attr.array=attr.array.subarray(0,used*attr.itemSize);
+    attr.count=used;
+  }
+  geo.setIndex(new T.BufferAttribute(ids,1));
+  return geo;
+}
 function sculpt(p,name,shade,points,width,bevel=.01) {
   if(!gunGeometries.has(name)){
     const outline=new T.Shape();
@@ -1162,7 +1192,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
-    gunGeometries.set(name,geometry);
+    gunGeometries.set(name,touch?indexBevels(geometry):geometry);
   }
   const m=new T.Mesh(gunGeometries.get(name),textured(shade,true));
   p.add(m);
@@ -1812,9 +1842,11 @@ function coreCorona(k,palette){
       uniform float power;
       void main(){
         vec2 v=p*vec2(1.52,1.);
-        float falloff=max(0.,1.-dot(v,v));
+        float radius2=dot(v,v);
+        float falloff=max(0.,1.-radius2);
         float beam=max(0.,1.-abs(p.y)*23.)*(1.-abs(p.x));
-        float a=.46*falloff*falloff*falloff+.68*beam*beam;
+        float rim=max(0.,1.-abs(radius2-.16)*30.);
+        float a=.46*falloff*falloff*falloff+.68*beam*beam+.24*rim*rim;
         gl_FragColor=vec4(tint,power*a);
       }`
   }));
@@ -1963,9 +1995,6 @@ function requestStart(index,elite=false){
   entryPending=true;
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
-  // Start offline gunshot rendering during the input gesture, in parallel
-  // with the first animation frame and its GPU fences.
-  weaponAudio();
   async function enter(){
     try {
       start(index,elite);
@@ -2062,7 +2091,7 @@ function start(index,elite=false) {
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
   if(touch){
-    if(!entryPending) weaponAudio();
+    weaponAudio();
     warmEncounterAssets(run);
   }
   if(touch&&entryPending){
@@ -2163,7 +2192,7 @@ function warmEncounterAssets(assets){
     try{
       // The menu has already linked the shared actor program.
       if(assets!==previewAssets) renderer.compile(actorLayer,camera,scene);
-      // The immediate draw initializes the same weapon materials and VAOs.
+      renderer.compile(held,viewCamera,viewScene);
       primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
@@ -2875,7 +2904,7 @@ function mobileParticles(){
     vertexShader:`
       attribute vec4 centerRadius;
       attribute vec3 tint;
-      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 effectColor;
+      varying vec3 effectColor;
       void main(){
         vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
         center.xy+=position.xy*max(centerRadius.w,-centerRadius.w*position.z);
@@ -2883,7 +2912,7 @@ function mobileParticles(){
         effectColor=tint;
       }`,
     fragmentShader:`
-      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec3 effectColor;
+      varying vec3 effectColor;
       void main(){
         gl_FragColor=vec4(effectColor,1.);
       }`
@@ -2925,12 +2954,12 @@ function effectSurface(alpha=1){
     vertexShader:`
       #include <colorspace_pars_fragment>
       uniform float alpha;
-      ${renderer.capabilities?.isWebGL2?"flat ":""}varying vec4 tint;
+      varying vec4 tint;
       void main(){
         tint=sRGBTransferOETF(vec4(instanceColor,alpha));
         gl_Position=projectionMatrix*(modelViewMatrix*(instanceMatrix*vec4(position,1.)));
       }`,
-    fragmentShader:`${renderer.capabilities?.isWebGL2?"flat ":""}varying vec4 tint;
+    fragmentShader:`varying vec4 tint;
       void main(){gl_FragColor=tint;}`
   });
   if(alpha===1) cache.set("effect-surface",surface);
@@ -3440,12 +3469,6 @@ function drawLayers(){
     // the lens and damage vignette in the last pass for correct blending.
     const gl=renderer.getContext(),sky=scene.background;
     const mask=viewCamera.layers.mask;
-    const burst=cache.get("mobile-rigid")?.uniforms.burst.value;
-    if(burst&&gunRig?.flash.visible){
-      gunRig.flash.updateWorldMatrix(true,false);
-      const e=gunRig.flash.matrixWorld.elements;
-      burst.set(e[12],e[13],e[14],(run?.player?.muzzle||.04)*5);
-    }
     renderer.setClearColor(sky);
     scene.background=null;
     try{
@@ -3453,15 +3476,12 @@ function drawLayers(){
       gl.depthRange(0,.125);
       renderer.render(viewScene,viewCamera);
       renderer.autoClear=false;
-      if(burst) burst.w=0;
       gl.depthRange(.125,1);
       renderer.render(scene,camera);
       gl.depthRange(0,.125);
       viewCamera.layers.set(1);
       renderer.render(viewScene,viewCamera);
-      gl.invalidateFramebuffer?.(gl.FRAMEBUFFER,spentDepth);
     }finally{
-      if(burst) burst.w=0;
       gl.depthRange(0,1);
       scene.background=sky;
       viewCamera.layers.mask=mask;
@@ -3721,7 +3741,7 @@ $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
 if(touch){
-  if(window.requestIdleCallback) window.requestIdleCallback(primeMobileArena,{timeout:450});
-  else setTimeout(primeMobileArena,80);
+  // Give the menu its first paint, then start uploads even on busy devices.
+  requestAnimationFrame(()=>setTimeout(primeMobileArena,0));
 }
 requestAnimationFrame(frame);
