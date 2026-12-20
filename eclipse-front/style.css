@@ -50,6 +50,10 @@ body.touch #gun{margin-right:4.75rem}
 .panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.7rem}.panel-head .quiet{white-space:nowrap}
 #graphics-recovery{position:absolute;inset:0;display:grid;place-items:center;background:#041216e8;padding:1rem;z-index:5}
 #graphics-recovery .panel{width:min(28rem,98%)}
+#loading{position:absolute;inset:0;z-index:4;display:grid;place-items:center;background:#051321bf;padding:1rem}
+#loading .panel{width:min(22rem,100%);text-align:center}
+#loading strong{font-size:1.2rem}#loading p{margin-bottom:.1rem}
+#cross{top:50%;left:50%}
 body.touch .top-actions{right:max(.5rem,env(safe-area-inset-right))}body.touch .mission{left:max(.5rem,env(safe-area-inset-left))}
 body.touch #stick{left:max(1rem,env(safe-area-inset-left));bottom:max(1rem,env(safe-area-inset-bottom))}
 body.touch .touch-actions{right:max(.8rem,env(safe-area-inset-right));bottom:max(1rem,env(safe-area-inset-bottom))}

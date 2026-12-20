@@ -200,6 +200,7 @@ let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight,
 let viewScene, viewCamera, held, gunRig;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let graphicsLost=false, interruptedScreen=null;
+let entryPending=false;
 let run, screen = "home", homePanel = "", last = 0;
 const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aqua:0x6dfad7 };
 const cache = new Map();
@@ -279,7 +280,7 @@ function init3D() {
   renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?1.10:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(238000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -306,21 +307,24 @@ function resize() {
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
 }
+function mobileCeiling(pixels=340000){
+  return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
+}
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
-  frameMs+=(Math.min(60,frameTime)-frameMs)*.045;
+  frameMs+=(Math.min(60,frameTime)-frameMs)*(frameTime>28?.105:.055);
   resolutionTime+=frameTime;
-  if(++resolutionFrames<12 || resolutionTime<780) return;
+  if(++resolutionFrames<8 || resolutionTime<580) return;
   resolutionFrames=0; resolutionTime=0;
   if(frameMs>28){
     fastFrames=0;
-    const lower=Math.max(.62,mobileRatio-.14);
+    const lower=Math.max(.50,mobileRatio-.12);
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
     if(frameMs>19.5){ fastFrames=0; return; }
-    if(++fastFrames<3) return;
-    const higher=Math.min(devicePixelRatio,1.10,mobileRatio+.08);
+    if(++fastFrames<8) return;
+    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
@@ -779,12 +783,15 @@ function stamp(parent,text,x,y,z) {
   decal.position.set(x,y,z); parent.add(decal);
 }
 const enemyModels=new Map();
-function ordinaryModel(type) {
+function enemyTemplate(type){
   if(!enemyModels.has(type)){
     const template=buildEnemyModel(type);
     combineRigidMeshes(template); enemyModels.set(type,template);
   }
-  const enemy=enemyModels.get(type).clone();
+  return enemyModels.get(type);
+}
+function ordinaryModel(type) {
+  const enemy=enemyTemplate(type).clone();
   actorLayer.add(enemy); return enemy;
 }
 function buildEnemyModel(type) {
@@ -934,7 +941,7 @@ function renderHome(panel=homePanel) {
         const elite=profile.cleared>i?`<button data-sector="${i}" data-elite title="적 체력 증가 · 증원 · 합금 보상 45% 증가">정예</button>`:"";
         return `<div class="row"><div><h3>${chapter.area}</h3><p>${chapter.goals.filter(Boolean).map(goal=>goalInfo[goal.kind].label).join(" · ")}<br>${chapter.boss}</p>${score}</div><div class="sector-actions"><button data-sector="${i}" ${profile.cleared<i?"disabled":""}>${profile.cleared<i?"잠김":"진입"}</button>${elite}</div></div>`;
       }).join("");
-    root.querySelectorAll("[data-sector]").forEach(button=>button.onclick=()=>start(+button.dataset.sector,button.hasAttribute("data-elite")));
+    root.querySelectorAll("[data-sector]").forEach(button=>button.onclick=()=>requestStart(+button.dataset.sector,button.hasAttribute("data-elite")));
   }
   if(panel==="forge"){
     root.innerHTML=`<div class="panel-head"><h2>장비 공방</h2><button class="quiet" data-panel-back>돌아가기</button></div><p>합금 ${profile.credits} · 채집한 합금으로 장비를 영구 강화할 수 있어.</p>`+
@@ -971,6 +978,23 @@ function enterHome(panel="deploy") {
   releaseLook();
   clearInput(); renderHome(panel);
 }
+function requestStart(index,elite=false){
+  if(!touch){ start(index,elite); return; }
+  if(entryPending) return;
+  entryPending=true;
+  $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
+  show("loading",true);
+  window.setTimeout(()=>{
+    try { start(index,elite); }
+    finally{
+      entryPending=false; show("loading",false);
+      if(screen!=="graphics"){
+        $("home").inert=false; $("modal").inert=false;
+        $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
+      }
+    }
+  },45);
+}
 function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
   try { if(!renderer) init3D(); }
@@ -984,6 +1008,11 @@ function start(index,elite=false) {
     return;
   }
   if(graphicsLost){ onGraphicsLost(); return; }
+  if(touch){
+    const entryRatio=Math.min(mobileRatio,mobileCeiling(238000));
+    if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
+    resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
+  }
   retireRunVisuals();
   makeArena(index);
   modelGun(0);
@@ -1008,12 +1037,27 @@ function start(index,elite=false) {
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
-  if(touch){
-    renderer.compile(scene,camera);
-    renderer.compile(viewScene,viewCamera);
-  }
+  if(touch) warmEncounterAssets();
   renderFrame();
   updateHud(); show("ready",!run.ready);
+}
+function warmEncounterAssets(){
+  const offer=chapters[run.index];
+  const types=new Set(offer.rounds.flat());
+  if(run.elite){ types.add("medic"); types.add("sniper"); }
+  const precache=group(actorLayer);
+  for(const type of types) precache.add(enemyTemplate(type).clone());
+  run.reserveBoss=guardianModel(run.index);
+  renderer.compile(scene,camera);
+  actorLayer.remove(precache,run.reserveBoss.g);
+  const rifle=gunRig;
+  modelGun(1);
+  const pistol=gunRig;
+  held.add(rifle.g);
+  renderer.compile(viewScene,viewCamera);
+  held.remove(pistol.g);
+  gunRig=rifle;
+  poseCamera(0);
 }
 function retireRunVisuals(){
   if(!run) return;
@@ -1026,9 +1070,10 @@ function retireRunVisuals(){
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
     warningFill.dispose();
   }
-  if(run.boss){
-    actorLayer.remove(run.boss.g);
-    run.boss.g.traverse(item=>{
+  const guardian=run.boss||run.reserveBoss;
+  if(guardian){
+    actorLayer.remove(guardian.g);
+    guardian.g.traverse(item=>{
       if(item.geometry?.userData.rigidBatch) item.geometry.dispose();
     });
   }
@@ -1040,7 +1085,9 @@ function advance() {
   if(run.wave===4){
     const chapter=chapters[run.index];
     const hp=Math.round(chapter.hp*(run.elite?1.30:1));
-    const enemy={...guardianModel(run.index),x:0,z:-7.1,hp,max:hp,phase:1,time:2.1,attack:0,stun:0,flash:0};
+    const model=run.reserveBoss||guardianModel(run.index);
+    if(run.reserveBoss){ actorLayer.add(model.g); run.reserveBoss=null; }
+    const enemy={...model,x:0,z:-7.1,hp,max:hp,phase:1,time:2.1,attack:0,stun:0,flash:0};
     run.boss=enemy;
     beginBossArrival(enemy,chapter);
   }else{
@@ -1236,8 +1283,8 @@ function finish(victory) {
   $("modalbody").innerHTML=`<div class="eyebrow">${chapters[index].area}${elite?" · 정예":""}</div><h2>${victory?"작전 완료":"작전 실패"}</h2><p>처치 ${kills} · 경과 ${Math.round(clock)}초 · 회수 합금 +${victory?run.reward:reward}</p>${firstClear?`<p class="loot">신규 유물 · ${relics[index].name}</p>`:""}${victory?`<p class="loot">훈장 ${profile.distinctions[index].length}/3${earned.length?" · 신규 "+earned.join(", "):""}</p><p>신속 대응 ${chapters[index].par}초 이내 · 무수리 ${run.repairs}회 사용</p>`:""}<div class="actions">
   ${victory && index<2?'<button class="primary" id="next">다음 작전</button>':""}<button id="retry">${victory?"다시 도전":"재도전"}</button><button id="return">전초기지</button><button id="result-forge">공방</button></div>`;
   setModal(true);
-  const next=$("next"); if(next) next.onclick=()=>start(index+1);
-  $("retry").onclick=()=>start(index,elite); $("return").onclick=()=>enterHome();
+  const next=$("next"); if(next) next.onclick=()=>requestStart(index+1);
+  $("retry").onclick=()=>requestStart(index,elite); $("return").onclick=()=>enterHome();
   $("result-forge").onclick=()=>enterHome("forge");
 }
 function offerAugment() {
@@ -1861,26 +1908,31 @@ function visualStep(dt) {
     fx.life-=dt;
     if(fx.r&&fx.g) fx.g.scale.setScalar(clamp(1-fx.life/fx.total,.035,1)*fx.r);
   }
-  const matrix=new T.Matrix4();
-  let count=0;
   run.sparks=run.sparks.filter(spark=>{
     spark.life-=dt;
     if(spark.life<=0) return false;
     spark.x+=spark.vx*dt; spark.y+=spark.vy*dt; spark.z+=spark.vz*dt;
     spark.vy-=10*dt; spark.size*=1-dt*2.9;
-    matrix.makeScale(spark.size,spark.size,spark.size);
-    matrix.setPosition(spark.x,spark.y,spark.z);
-    run.sparkMesh.setMatrixAt(count,matrix);
-    run.sparkMesh.setColorAt(count++,spark.tint);
     return true;
   });
-  run.sparkMesh.count=count;
-  if(count){
-    run.sparkMesh.instanceMatrix.needsUpdate=true;
-    run.sparkMesh.instanceColor.needsUpdate=true;
-  }
   const alive=particle=>{ if(particle.life<=0&&particle.g) effectLayer.remove(particle.g); return particle.life>0; };
   run.traces=run.traces.filter(alive);
+}
+const sparkTransform=new T.Matrix4();
+function syncSparks(){
+  const {sparks,sparkMesh}=run;
+  sparkMesh.count=sparks.length;
+  for(let i=0;i<sparks.length;i++){
+    const spark=sparks[i];
+    sparkTransform.makeScale(spark.size,spark.size,spark.size);
+    sparkTransform.setPosition(spark.x,spark.y,spark.z);
+    sparkMesh.setMatrixAt(i,sparkTransform);
+    sparkMesh.setColorAt(i,spark.tint);
+  }
+  if(sparks.length){
+    sparkMesh.instanceMatrix.needsUpdate=true;
+    sparkMesh.instanceColor.needsUpdate=true;
+  }
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
@@ -2081,6 +2133,7 @@ function poseCamera(dt) {
   });
 }
 function renderFrame(){
+  syncSparks();
   updateMobileEffects();
   renderer.autoClear=true;
   renderer.render(scene,camera);
@@ -2088,7 +2141,7 @@ function renderFrame(){
   renderer.clearDepth();
   renderer.render(viewScene,viewCamera);
 }
-function step(dt) {
+function step(dt,present=true) {
   const p=run.player;
   look((+keys.has("ArrowRight")-keys.has("ArrowLeft"))*dt,(+keys.has("ArrowDown")-keys.has("ArrowUp"))*dt,1.9);
   input.manualLook=Math.max(0,input.manualLook-dt);
@@ -2113,6 +2166,7 @@ function step(dt) {
   if(p.dashTime>0) move(p,p.dashX*24*dt,p.dashZ*24*dt,.47);
   else move(p,m.x*speed*dt,m.z*speed*dt,.47);
   const aim=aimPoint();
+  run.hasAimLock=aim.lock;
   if(aim.lock){
     const follow=1-Math.exp(-dt*(touch?16:12));
     input.yaw+=aim.error*follow;
@@ -2137,9 +2191,12 @@ function step(dt) {
   hazardStep(dt);
   if(screen==="play") bulletStep(dt);
   visualStep(dt);
+  if(present&&screen==="play") presentCombat(dt);
+}
+function presentCombat(dt){
+  const p=run.player;
   const cross=$("cross");
-  cross.style.left="50%"; cross.style.top="50%";
-  cross.style.color=p.hitConfirm>0?"#ffcc86":aim.lock?"#8cffe3":"#dcfffa";
+  cross.style.color=p.hitConfirm>0?"#ffcc86":run.hasAimLock?"#8cffe3":"#dcfffa";
   cross.classList.toggle("confirmed",p.hitConfirm>0);
   cross.classList.toggle("ads",p.adsBlend>.82);
   cross.style.setProperty("--spread",(p.kick*5+(p.moving?2:0))+"px");
@@ -2155,10 +2212,12 @@ function frame(ms){
     if(run.ready){
       adjustMobileResolution(elapsed);
       let remaining=Math.min(.066,elapsed/1000||0);
+      const simulated=remaining;
       while(screen==="play"&&remaining>.00001){
         const dt=Math.min(.033,remaining);
-        step(dt); remaining-=dt;
+        step(dt,false); remaining-=dt;
       }
+      if(screen==="play"&&simulated>0) presentCombat(simulated);
     }
     renderFrame();
   }
