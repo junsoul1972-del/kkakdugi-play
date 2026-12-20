@@ -955,7 +955,13 @@ function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
   try { if(!renderer) init3D(); }
   catch {
-    $("panel").innerHTML="<h2>3D 전장을 열 수 없어</h2><p>이 기기의 브라우저에서 WebGL을 사용할 수 있는지 확인해 줘.</p>"; return;
+    renderHome("deploy");
+    const message=document.createElement("p");
+    message.className="loot";
+    message.setAttribute("role","alert");
+    message.textContent="이 브라우저에서 3D 전장을 열 수 없어. 아래에서 다시 진입하거나 전초기지로 돌아갈 수 있어.";
+    $("panel").querySelector(".panel-head").after(message);
+    return;
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   retireRunVisuals();
