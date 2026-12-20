@@ -265,7 +265,7 @@ async function benchmark(browser, candidate) {
       }
       async function runChapter(chapter) {
         const samples=new Set();
-        start(chapter);
+        if(!(chapter===0&&run.index===0&&run.wave===1&&run.clock===0&&screen==='play')) start(chapter);
         for(let n=0;n<11000;n++){
           if(screen==='result') return run.boss?.hp===0&&run.player.hp>0;
           if(screen==='upgrade'){ equipAugment('armor'); path=null; continue; }

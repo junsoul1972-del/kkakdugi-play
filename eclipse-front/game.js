@@ -201,6 +201,7 @@ let viewScene, viewCamera, held, gunRig;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let graphicsLost=false, interruptedScreen=null;
 let entryPending=false;
+const warmedEncounters=new Set();
 let run, screen = "home", homePanel = "", last = 0;
 const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aqua:0x6dfad7 };
 const cache = new Map();
@@ -280,7 +281,7 @@ function init3D() {
   renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(238000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -1009,7 +1010,7 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=Math.min(mobileRatio,mobileCeiling(238000));
+    const entryRatio=Math.min(mobileRatio,mobileCeiling(190000));
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
@@ -1049,12 +1050,28 @@ function warmEncounterAssets(){
   for(const type of types) precache.add(enemyTemplate(type).clone());
   run.reserveBoss=guardianModel(run.index);
   renderer.compile(scene,camera);
-  actorLayer.remove(precache,run.reserveBoss.g);
   const rifle=gunRig;
   modelGun(1);
   const pistol=gunRig;
   held.add(rifle.g);
   renderer.compile(viewScene,viewCamera);
+  const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
+  const key=run.index+":"+tier+":"+run.elite;
+  if(!warmedEncounters.has(key)){
+    // Upload the visible meshes under the loading panel before the first playable frame.
+    renderer.autoClear=true;
+    renderer.render(scene,camera);
+    renderer.autoClear=false;
+    renderer.clearDepth();
+    renderer.render(viewScene,viewCamera);
+    const gl=renderer.getContext();
+    if(!gl.isContextLost()){
+      gl.finish();
+      warmedEncounters.add(key);
+    }
+  }
+  weaponAudio();
+  actorLayer.remove(precache,run.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;
   poseCamera(0);
@@ -1230,6 +1247,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
+  warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
   screen="graphics"; releaseLook(); clearInput();
