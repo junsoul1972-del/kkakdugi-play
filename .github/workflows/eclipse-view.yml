@@ -1,0 +1,15 @@
+name: Mobile screenshots
+on:
+  push:
+    branches: [qa/eclipse-view-v26]
+permissions:
+  contents: read
+jobs:
+  view:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: npm install --no-save playwright && npx playwright install chromium --with-deps
+      - run: node .github/qa/capture.cjs

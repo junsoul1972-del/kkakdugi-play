@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#071419">
 <title>일식 전선 · Eclipse Front</title>
 <link rel="preload" href="cover.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <script defer src="three.min.js"></script>
-<script defer src="game.js?v=25"></script>
+<script defer src="game.js?v=26"></script>
 </head>
 <body>
 <div id="play-surface"><canvas id="world" tabindex="-1" aria-label="3D 전장"></canvas></div>
@@ -37,15 +37,20 @@
   <div id="objective-markers" aria-hidden="true"></div>
   <div id="bearing" hidden></div>
   <button id="ready" class="primary" hidden>클릭해서 전투 시작</button>
-  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="cross"><svg aria-hidden="true" viewBox="-100 -100 200 200" fill="none">
+    <path stroke="#061419" stroke-width="2" d="M-81 0H-20M81 0H20M0 20V78"/>
+    <path stroke="#b3ffef" stroke-width="1" d="M-81 0H-20M81 0H20M0 20V78M-60 -4v8M-40 -3v6M60 -4v8M40 -3v6M-4 30h8M-7 45h14M-10 60h20"/>
+    <circle r="12" stroke="#ff7043" stroke-width="2" stroke-dasharray="12.85 6" transform="rotate(9)"/>
+    <path stroke="#ffb777" stroke-width="1.7" d="M-4 6L0 2L4 6"/>
+  </svg><i></i><i></i><i></i><i></i><b></b></div>
   <div id="danger" hidden><span>공격 범위 안</span><strong id="danger-time"></strong><div class="track"><b id="danger-fill"></b></div></div>
   <div id="impact" hidden aria-hidden="true"></div>
   <div class="bottom">
     <div class="meter"><div><span>체력</span><strong id="health"></strong></div><div class="track"><b id="hp"></b></div><div class="cool" id="skills"></div></div>
     <button id="gun" aria-label="무기 교체" title="무기 교체"><strong id="ammo"></strong><span id="gunname"></span></button>
   </div>
-  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 조준　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 펄스　·　F 수리　·　M 자동　·　Esc 메뉴</div>
-  <div id="touch" hidden><div id="stick" aria-label="이동 스틱"><b></b></div><button id="touch-fire" aria-label="발사">발사</button><div class="touch-actions"><button data-act="repair">수리</button><button data-act="pulse">펄스</button><button data-act="swap">교체</button><button data-act="reload">장전</button><button data-act="dash">대시</button></div></div>
+  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 유지 확대　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 펄스　·　F 수리　·　M 자동　·　Esc 메뉴</div>
+  <div id="touch" hidden><div id="stick" aria-label="이동 스틱"><b></b></div><button id="touch-fire" aria-label="발사">발사</button><div class="touch-actions"><button data-act="repair">수리</button><button data-act="pulse">펄스</button><button data-act="swap">교체</button><button data-act="reload">장전</button><button id="touch-aim" aria-pressed="false">조준</button><button data-act="dash">대시</button></div></div>
 </section>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden><div class="panel" id="modalbody"></div></div>
 <div id="loading" hidden role="status"><div class="panel"><strong>전장 준비 중</strong><p>무기와 적 모델을 불러오는 중이야.</p></div></div>
