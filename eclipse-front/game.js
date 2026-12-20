@@ -114,6 +114,7 @@ function updateSaveStatus(){
 const level = () => 1 + Math.floor(Math.sqrt(profile.xp / 140));
 let audio;
 let weaponNoise, weaponBus;
+let shotBank=null;
 function weaponAudio() {
   if(profile.muted) return;
   try {
@@ -128,40 +129,65 @@ function weaponAudio() {
       const data=weaponNoise.getChannelData(0);
       let seed=1139907;
       for(let i=0;i<data.length;i++){ seed=(Math.imul(seed,1664525)+1013904223)>>>0; data[i]=2*seed/4294967296-1; }
+      if(touch) prepareShots();
     }
     return audio.currentTime;
   }catch{}
 }
-function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8) {
-  const source=audio.createBufferSource(), frequency=audio.createBiquadFilter(), gain=audio.createGain();
+function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8,context=audio,bus=weaponBus) {
+  const source=context.createBufferSource(), frequency=context.createBiquadFilter(), gain=context.createGain();
   source.buffer=weaponNoise;
   frequency.type=filter; frequency.frequency.setValueAtTime(hz,at); frequency.frequency.exponentialRampToValueAtTime(endHz,at+length);
   frequency.Q.value=q;
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  source.connect(frequency).connect(gain).connect(weaponBus);
+  source.connect(frequency).connect(gain).connect(bus);
   source.start(at,Math.random()*.22); source.stop(at+length);
 }
-function toneLayer(at,length,volume,hz,endHz,type="sine"){
-  const oscillator=audio.createOscillator(),gain=audio.createGain();
+function toneLayer(at,length,volume,hz,endHz,type="sine",context=audio,bus=weaponBus){
+  const oscillator=context.createOscillator(),gain=context.createGain();
   oscillator.type=type;
   oscillator.frequency.setValueAtTime(hz,at); oscillator.frequency.exponentialRampToValueAtTime(endHz,at+length);
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  oscillator.connect(gain).connect(weaponBus); oscillator.start(at); oscillator.stop(at+length);
+  oscillator.connect(gain).connect(bus); oscillator.start(at); oscillator.stop(at+length);
+}
+// Render three noise variations per weapon once, keeping the compressor
+// on the live bus. A phone can then fire with a single buffer source.
+const shotSpan=.20;
+async function prepareShots(){
+  if(!window.OfflineAudioContext) return;
+  try{
+    const rate=audio.sampleRate;
+    const offline=new OfflineAudioContext(1,Math.ceil(rate*shotSpan*6),rate);
+    for(let i=0;i<6;i++) buildShot(i%2,i*shotSpan,offline,offline.destination);
+    shotBank=await offline.startRendering();
+  }catch{ /* Use live layers if offline rendering is unavailable. */ }
 }
 function gunshot(slot) {
   const at=weaponAudio(); if(at===undefined) return;
+  if(shotBank){
+    const source=audio.createBufferSource();
+    source.buffer=shotBank;
+    source.connect(weaponBus);
+    source.start(at,(slot+2*Math.floor(Math.random()*3))*shotSpan,shotSpan-.002);
+    return;
+  }
+  buildShot(slot,at,audio,weaponBus);
+}
+function buildShot(slot,at,context,bus){
+  const noise=(time,len,vol,filter,hz,end,q)=>noiseLayer(time,len,vol,filter,hz,end,q,context,bus);
+  const tone=(time,len,vol,hz,end,type)=>toneLayer(time,len,vol,hz,end,type,context,bus);
   if(slot===0){
-    noiseLayer(at,.043,.45,"highpass",1600,770);
-    noiseLayer(at+.002,.105,.47,"lowpass",570,104,1.17);
-    toneLayer(at,.089,.24,126,46,"triangle");
-    noiseLayer(at+.026,.144,.21,"bandpass",515,215,.63);
-    noiseLayer(at+.047,.026,.14,"bandpass",1820,1120,2.5);
+    noise(at,.043,.45,"highpass",1600,770);
+    noise(at+.002,.105,.47,"lowpass",570,104,1.17);
+    tone(at,.089,.24,126,46,"triangle");
+    noise(at+.026,.144,.21,"bandpass",515,215,.63);
+    noise(at+.047,.026,.14,"bandpass",1820,1120,2.5);
   }else{
-    noiseLayer(at,.029,.65,"highpass",2660,1360);
-    noiseLayer(at+.001,.058,.36,"bandpass",757,330,1.1);
-    toneLayer(at,.048,.15,212,86,"triangle");
-    noiseLayer(at+.023,.049,.22,"bandpass",3040,1550,2.7);
-    toneLayer(at+.054,.027,.047,2280,1460);
+    noise(at,.029,.65,"highpass",2660,1360);
+    noise(at+.001,.058,.36,"bandpass",757,330,1.1);
+    tone(at,.048,.15,212,86,"triangle");
+    noise(at+.023,.049,.22,"bandpass",3040,1550,2.7);
+    tone(at+.054,.027,.047,2280,1460);
   }
 }
 function shotImpact(kind) {

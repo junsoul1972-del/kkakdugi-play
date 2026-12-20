@@ -68,10 +68,10 @@ async function cold(fresh) {
         analyser.getFloatTimeDomainData(data);
         peaks.push(Math.max(...data.map(Math.abs)));
       }
-      return {peaks,gl:renderer.getContext().getContextAttributes().desynchronized,radar:document.getElementById("radar").getContext("2d").getContextAttributes().willReadFrequently};
+      return {bank:shotBank?.duration,peaks,gl:renderer.getContext().getContextAttributes().desynchronized,radar:document.getElementById("radar").getContext("2d").getContextAttributes().willReadFrequently};
     });
     console.log('SOUND '+JSON.stringify(audioStats));
-    assert.ok(audioStats.peaks.every(n=>n>.002));
+    assert.ok(audioStats.bank>=1.19);assert.ok(audioStats.peaks.every(n=>n>.002));
   }
   assert.deepEqual(errors,[]);
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
