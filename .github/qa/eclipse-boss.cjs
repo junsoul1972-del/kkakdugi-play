@@ -181,19 +181,19 @@ async function benchmark(browser, candidate) {
       let random = 128928;
       Math.random = () => { random = (Math.imul(1664525,random)+1013904223)>>>0; return random/4294967296; };
       profile=readProfile({muted:true});input.auto=true;start(0);random=128928;
-      const records=[],intervals=[],gaps=[],fullTimes=[],counts={};let lastFrame=0,previousPhase=0;
+      const records=[],intervals=[],gaps=[],fullTimes=[],counts={};let lastFrame=0,previousPhase=0,flashes=0;
       async function playFrame(){
         const ms=await new Promise(r=>qaFrame(r)),dt=ms-lastFrame;
         const phase=run.boss?.phase||0;
         if(lastFrame){
           adjustMobileResolution(dt);
-          if(previousPhase===3&&run.index===2){intervals.push(dt);if(dt>17)gaps.push([intervals.length,Math.round(dt),run.hazards.length,run.bullets.length,run.sparks.length,run.player.reload>0,run.clock>=run.hudAt,mobileRatio]);}
+          if(previousPhase===3&&run.index===2){if(run.flash>0)flashes++;intervals.push(dt);if(dt>17)gaps.push([intervals.length,Math.round(dt),run.hazards.length,run.bullets.length,run.sparks.length,run.player.reload>0,run.flash>0,mobileRatio]);}
           fullTimes.push(dt);
         }
         lastFrame=ms;previousPhase=phase;
         const key=[run.index,run.wave,phase].join('/');
         counts[key]=(counts[key]||0)+1;
-        activeFrame();renderFrame();
+        activeFrame();renderFrame();if(typeof damageOverlay!=="undefined"&&damageOverlay.visible!==(run.flash>0))throw Error("damage overlay");
       }
       function exposed(target, position=run.player) {
         const from = new T.Vector3(position.x,eyeHeight,position.z);
@@ -342,7 +342,7 @@ async function benchmark(browser, candidate) {
         if(!passed)throw Error(JSON.stringify({chapter, screen, wave:run.wave,hp:run.player.hp,boss:run.boss?.hp,clock:run.clock,nodes:run.objective?.nodes.map(n=>n.done),enemies:run.combatants.map(e=>[e.type,e.hp,e.x,e.z]),player:[run.player.x,run.player.z],records}));
       }
       const sorted=intervals.slice().sort((a,b)=>a-b);
-      const finalPhase={gaps:gaps.slice(0,16),count:sorted.length,fps:1000*sorted.length/sorted.reduce((a,b)=>a+b,0),missed:sorted.filter(t=>t>17).length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,allLong:fullTimes.filter(x=>x>=100).length,counts};
+      const finalPhase={flashes,gaps:gaps.slice(0,16),count:sorted.length,fps:1000*sorted.length/sorted.reduce((a,b)=>a+b,0),missed:sorted.filter(t=>t>17).length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,allLong:fullTimes.filter(x=>x>=100).length,counts};
       if(!sorted.length)throw Error("no phase 3");
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
       start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }

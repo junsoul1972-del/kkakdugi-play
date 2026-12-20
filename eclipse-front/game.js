@@ -212,6 +212,7 @@ function sound(freq, length, gain=.11, type="triangle", bend=.4) {
 const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
+let damageOverlay;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -349,11 +350,41 @@ function init3D() {
   const rim=new T.DirectionalLight(0x72dafa,3.1); rim.position.set(-3,1,-4);
   viewScene.add(key,rim);
   held=group(viewScene);
+  if(touch){
+    // Composite the hit vignette in the small game framebuffer. The HUD
+    // stays sharp, and a hit no longer repaints a phone-sized CSS shadow.
+    const mat=new T.ShaderMaterial({
+      transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+      uniforms:{strength:{value:0},aspect:{value:new T.Vector2(1,1)}},
+      vertexShader:`
+        varying vec2 edge;
+        void main(){
+          edge=position.xy;
+          gl_Position=vec4(position.xy,0.,1.);
+        }`,
+      fragmentShader:`
+        uniform float strength;
+        uniform vec2 aspect;
+        varying vec2 edge;
+        void main(){
+          vec2 d=(1.-abs(edge))*aspect;
+          float fade=1.-smoothstep(0.,.65,min(d.x,d.y));
+          gl_FragColor=vec4(.988,.322,.298,fade*strength);
+        }`
+    });
+    damageOverlay=new T.Mesh(new T.PlaneGeometry(2,2),mat);
+    damageOverlay.frustumCulled=false;
+    damageOverlay.renderOrder=100;
+    damageOverlay.visible=false;
+    viewScene.add(damageOverlay);
+  }
   window.addEventListener("resize",resize);
   resize();
 }
 function resize() {
   camera.aspect=viewCamera.aspect=innerWidth/innerHeight;
+  if(damageOverlay) damageOverlay.material.uniforms.aspect.value.set(innerWidth,innerHeight)
+    .divideScalar(Math.max(1,Math.min(innerWidth,innerHeight)));
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
 }
@@ -1404,13 +1435,15 @@ function warmEncounterAssets(assets){
     const viewport=renderer.getViewport(new T.Vector4());
     const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
+    damageOverlay.material.uniforms.strength.value=0;
+    damageOverlay.visible=true;
     try{
       renderer.autoClear=true;
       renderer.render(scene,camera);
       renderer.autoClear=false;
       renderer.clearDepth();
       renderer.render(viewScene,viewCamera);
-    }finally{ renderer.setViewport(viewport); }
+    }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     assets.sparkMesh.visible=false;
     rifle.flash.visible=pistol.flash.visible=false;
@@ -2448,7 +2481,7 @@ function updateHud(includeRadar=true) {
   setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
-  $("hit").style.opacity=String(run.flash);
+  if(!touch) $("hit").style.opacity=String(run.flash);
   updateCombatFeedback();
   if(includeRadar) updateRadar();
 }
@@ -2621,7 +2654,11 @@ function poseCamera(dt) {
   }
 }
 function renderFrame(previewSparks){
-  if(touch) cullArena();
+  if(touch){
+    cullArena();
+    damageOverlay.visible=run.flash>0;
+    damageOverlay.material.uniforms.strength.value=run.flash;
+  }
   syncSparks(previewSparks);
   updateMobileEffects();
   renderer.autoClear=true;
