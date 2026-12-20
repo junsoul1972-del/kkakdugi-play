@@ -1692,17 +1692,26 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame();
+  let fence=markFrame(),presented=false;
   try{
     for(;;){
-      // Yield to the event loop before polling a WebGL fence. A timer
-      // lets the HUD join the next paint as soon as the GPU is ready.
-      if(fence) await new Promise(resolve=>setTimeout(resolve,8));
-      else await new Promise(resolve=>requestAnimationFrame(resolve));
+      // Give the browser a paint opportunity for the new canvas/HUD.
+      // On a busy GPU use the pending interval to prepare the next back
+      // buffer, including the real dynamic uploads, before accepting fire.
+      if(!presented||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
+      else await new Promise(resolve=>setTimeout(resolve,6));
       const now=performance.now();
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(now-begin>1800) break;
-      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+        if(!presented){
+          presented=true;
+          gl.deleteSync(fence); fence=null;
+          renderFrame(openingSparks);
+          fence=markFrame();
+        }
+        continue;
+      }
       if(fence){ gl.deleteSync(fence); fence=null; }
       if(now-begin<=160||mobileRatio<=.50) break;
       mobileRatio=.50;
@@ -1845,8 +1854,9 @@ function warmEncounterAssets(assets){
     const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
-      renderer.compile(actorLayer,camera,scene);
-      renderer.compile(viewScene,viewCamera);
+      // The menu has already linked the shared actor program.
+      if(assets!==previewAssets) renderer.compile(actorLayer,camera,scene);
+      renderer.compile(held,viewCamera,viewScene);
       primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
