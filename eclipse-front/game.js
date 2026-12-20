@@ -337,7 +337,7 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(120000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(96000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -413,7 +413,7 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Reserve the lowest setting for sustained misses. HUD and controls
     // remain at the device's native CSS resolution.
-    const floor=slowWindows>=6&&frameMs>19.5?.40:slowWindows>=3&&frameMs>21?.44:.50;
+    const floor=slowWindows>=6?.40:slowWindows>=3?.44:.50;
     const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
@@ -456,7 +456,7 @@ function makeArena(n) {
   // Reuse the same shader variant. The weapon camera ends at 12, well
   // before the world fog starts at 31.
   if(touch) viewScene.fog=scene.fog;
-  const atmosphere=new T.SphereGeometry(85,32,16);
+  const atmosphere=new T.SphereGeometry(85,touch?24:32,touch?12:16);
   const dome=new T.Mesh(atmosphere,touch?mobileSkyMaterial(atmosphere,sky):new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms:{haze:{value:new T.Color(sky)},upper:{value:new T.Color(0x081721)}},
     vertexShader:"varying vec3 direction; void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
@@ -537,7 +537,10 @@ function makeArena(n) {
     }
     for(let i=0;i<5;i++) box(arena,0x314752,x-w*.31+i*w*.15,h+.027,z,w*.065,.017,d*.76);
   }
-  for(const r of [1.25,2.35,3.9]) ring(arena,0x4a8882,0,.045,-6.8,r);
+  for(const r of [1.25,2.35,3.9]){
+    if(touch) mesh(arena,"floorEdge",0x4a8882,0,.045,-6.8,r,r,r,true).rotation.x=-Math.PI/2;
+    else ring(arena,0x4a8882,0,.045,-6.8,r);
+  }
   for(const side of [-1,1]) for(let i=0;i<6;i++) box(arena,0x4f8e88,side*(3+i*1.7),.035,9.4,.8,.021,.093,true);
   makeLandmark(arena,n);
   batchStatic(arena);
@@ -551,10 +554,22 @@ function mobileSkyMaterial(geometry,sky) {
     vector.fromBufferAttribute(points,i).normalize();
     shade.copy(horizon).lerp(upper,T.MathUtils.smoothstep(vector.y,-.15,.52));
     shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),27)*.58);
-    shade.toArray(colors,i*3);
+    shade.convertLinearToSRGB().toArray(colors,i*3);
   }
   geometry.setAttribute("color",new T.BufferAttribute(colors,3));
-  return new T.MeshBasicMaterial({side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false});
+  return new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false,
+    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()}},
+    vertexShader:`varying vec3 skyTint;
+      uniform vec3 haze;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        skyTint=mix(color,haze,smoothstep(31.,105.,-mv.z));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`varying vec3 skyTint;
+      void main(){gl_FragColor=vec4(skyTint,1.);}`
+  });
 }
 function makeLandmark(parent,index) {
   const shades=[0x68e4d9,0x8bf7df,0xff8750], shade=shades[index];
@@ -867,7 +882,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     outline.closePath();
     const geometry=new T.ExtrudeGeometry(outline,{
       depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,
-      bevelSegments:touch?(bevel<.008?1:2):3,steps:1
+      bevelSegments:touch?1:3,steps:1
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
@@ -881,7 +896,7 @@ function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
     const radius=Math.max(...profile.map(point=>point[0]));
-    const sides=touch?(radius<=.015?10:radius<=.026?14:radius<=.05?18:22):40;
+    const sides=touch?(radius<=.015?8:radius<=.026?10:radius<=.05?14:18):40;
     const geometry=new T.LatheGeometry(section,sides);
     // A closed end has only one non-degenerate triangle per segment.
     if(touch&&profile.some(point=>point[0]===0)){
@@ -1237,7 +1252,7 @@ function stamp(parent,text,x,y,z,lens=false) {
       ctx.fillRect(0,48,256,16);
     }
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
-    cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
+    cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:!touch,fog:!touch}));
   }
   const geoId=id+":mesh";
   if(!cache.has(geoId)){
@@ -1507,6 +1522,16 @@ function primeMobileArena(){
   makeArena(zone);
   camera.position.set(3.8,eyeHeight,8);
   camera.rotation.set(-.045,.12,0);
+  camera.updateMatrixWorld();
+  cullArena();
+  // Start compiling the arena on the GPU while the CPU assembles the rigs.
+  const viewport=renderer.getViewport(new T.Vector4());
+  renderer.setViewport(0,0,64,64);
+  try{
+    renderer.autoClear=true;
+    renderer.render(scene,camera);
+    renderer.getContext().flush();
+  }finally{ renderer.setViewport(viewport); }
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
@@ -1514,21 +1539,21 @@ function primeMobileArena(){
   selectGunFaces();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
-  warmEncounterAssets(previewAssets);
+  arena.visible=arena.sky.visible=false;
+  try{ warmEncounterAssets(previewAssets); }
+  finally{ arena.visible=arena.sky.visible=true; }
   const gl=renderer.getContext();
-  previewAssets.submitted=performance.now();
   previewAssets.fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   gl.flush();
 }
 function openingRatio(){
   const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(120000));
+  let ratio=Math.min(mobileRatio,mobileCeiling(96000));
   if(preview?.fence){
     const gl=renderer.getContext();
     // A menu frame still in the queue signals a slow start. Set the budget
     // before drawing the first playable scene to avoid a second full draw.
-    if(performance.now()-preview.submitted>32&&
-       gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
+    if(gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
     gl.deleteSync(preview.fence);
     preview.fence=null;
   }
@@ -1687,14 +1712,16 @@ function warmEncounterAssets(assets){
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const instances=assets.mobileFx.list;
-    const preview={x:3.2,y:1.4,z:4,size:.12,tint:new T.Color(0xffcc83)};
+    const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
     streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
     const sample=new T.Matrix4();
     for(const pool of instances){
       pool.visible=true;
-      pool.count=2;
+      // The opening rifle shot draws exactly one tracer. Drivers can
+      // specialize a single-instance draw separately from a burst.
+      pool.count=pool===assets.mobileFx.pools.tracers?1:2;
       for(let i=0;i<pool.count;i++){
-        sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
+        sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
         pool.setMatrixAt(i,sample);
         pool.setColorAt(i,pool.material.color);
       }
@@ -1703,7 +1730,7 @@ function warmEncounterAssets(assets){
     }
     // Compile the same draw paths in a small viewport before combat.
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     damageOverlay.material.uniforms.strength.value=0;
     damageOverlay.visible=true;
@@ -1774,7 +1801,7 @@ function advance() {
 }
 function beginBossArrival(boss,chapter){
   if(touch&&run.index===2&&slowWindows>0){
-    const budget=slowWindows>=6?.40:slowWindows>=3?.44:.50;
+    const budget=slowWindows>=3?.40:slowWindows>=2?.44:.50;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
