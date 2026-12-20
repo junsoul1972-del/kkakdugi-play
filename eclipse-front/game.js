@@ -379,7 +379,7 @@ function makeArena(n) {
         #include <colorspace_fragment>
       }`
   }));
-  dome.renderOrder=-10; scene.add(dome); arena.sky=dome;
+  dome.renderOrder=touch?10:-10; scene.add(dome); arena.sky=dome;
   box(arena,0x17252e,0,-.75,0,34,1.25,24);
   box(arena,0x151f28,0,-2.1,0,35,1.35,25);
   for (let ix=0;ix<12;ix++) for(let iz=0;iz<8;iz++) {
@@ -493,6 +493,28 @@ function makeLandmark(parent,index) {
   }
   mesh(parent,"oct",shade,0,index===1?9:8.7,-15.2,index===1?.63:1.42,index===1?3.2:1.57,.56,true);
 }
+// A box face has one normal. Evaluate the arena's fixed Lambert lights once
+// per vertex; retain the original texture, fog and tone map per pixel.
+function mobilePanelMaterial(source){
+  const mat=new T.MeshBasicMaterial({map:source.map});
+  mat.onBeforeCompile=shader=>{
+    const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
+    shader.uniforms.panelSky={value:lightColor(skyLight)};
+    shader.uniforms.panelGround={value:lightColor(skyLight,skyLight.groundColor)};
+    shader.uniforms.panelKey={value:lightColor(artLight)};
+    shader.uniforms.panelRim={value:lightColor(dawnLight)};
+    shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
+    shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
+    shader.vertexShader="uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+      shader.vertexShader.replace("#include <color_vertex>",`
+        #include <color_vertex>
+        vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
+        vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
+          +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
+      `);
+  };
+  return mat;
+}
 function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
@@ -505,9 +527,10 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const id="instance-palette:"+family;
+    const panel=touch&&first.geometry===shape("box")&&first.material.isMeshLambertMaterial;
+    const id=(panel?"panel-palette:":"instance-palette:")+family;
     if(family&&!cache.has(id)){
-      const neutral=first.material.clone();
+      const neutral=panel?mobilePanelMaterial(first.material):first.material.clone();
       neutral.color.setHex(0xffffff);
       cache.set(id,neutral);
     }
@@ -1139,7 +1162,17 @@ function warmEncounterAssets(){
     const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
     rifle.flash.visible=pistol.flash.visible=true;
     const instances=[run.sparkMesh,...Object.values(run.mobileFx.pools)];
-    for(const pool of instances) pool.count=1;
+    const sample=new T.Matrix4();
+    for(const pool of instances){
+      pool.count=pool===run.sparkMesh?12:2;
+      for(let i=0;i<pool.count;i++){
+        sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
+        pool.setMatrixAt(i,sample);
+        pool.setColorAt(i,pool.material.color);
+      }
+      pool.instanceMatrix.needsUpdate=true;
+      pool.instanceColor.needsUpdate=true;
+    }
     renderer.autoClear=true;
     renderer.render(scene,camera);
     renderer.autoClear=false;

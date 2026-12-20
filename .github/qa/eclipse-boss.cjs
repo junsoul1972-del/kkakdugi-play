@@ -14,7 +14,7 @@ async function benchmark(browser, candidate) {
       window.requestAnimationFrame = fn => fn.name==="frame"?0:qaFrame(fn);
     });
     const page = await context.newPage();
-    page.on('pageerror', error => console.error('Page error:', error.message));
+    const issues=[];page.on('pageerror',e=>issues.push(e.message));page.on('console',m=>{if(/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))issues.push(m.text())});
     if(candidate) await page.route(/\/eclipse-front\/(?:game\.js|style\.css)?(?:\?.*)?$/, async route => {
       const file=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html'; const type=file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/javascript'; await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fs.readFileSync('eclipse-front/'+file)});
     });
@@ -319,7 +319,7 @@ async function benchmark(browser, candidate) {
       return {cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
     });
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
-    assert.equal(report.cleared,3);
+    assert.deepEqual(issues,[]);assert.equal(report.cleared,3);
     assert.equal(report.pressure,6);
     assert.ok(report.records.some(r=>r.name==='boss 3 phase 3'),'Did not sample live final phase');
     return report;
@@ -344,6 +344,7 @@ async function benchmark(browser, candidate) {
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
 
 
 

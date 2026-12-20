@@ -7,7 +7,7 @@ async function cold(fresh) {
  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
  try{
   const p=await browser.newPage({...devices['Pixel 7']});const errors=[];
-  p.on('pageerror',e=>errors.push(e.message));
+  p.on('console',m=>{if(/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text())});p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>{
     const original=requestAnimationFrame.bind(window), windows=[];
     let last=0,readyAt=0,spikes=[];
@@ -49,6 +49,7 @@ async function cold(fresh) {
  }finally{await browser.close();}
 }
 (async()=>{for(let i=0;i<3;i++){await cold(false);await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 
 
