@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,devices}=require('playwright');
 const url='https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
-const code=file=>execFileSync('git',['show','d0d32c2:eclipse-front/'+file],{maxBuffer:1048576});
+const code=file=>execFileSync('git',['show','039ca2d:eclipse-front/'+file],{maxBuffer:1048576});
 async function cold(fresh) {
  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
  try{
@@ -10,13 +10,13 @@ async function cold(fresh) {
   p.on('console',m=>{if(/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text())});p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(()=>{
     const original=requestAnimationFrame.bind(window), windows=[];
-    let last=0,readyAt=0,spikes=[];
+    let last=0,readyAt=0,spikes=[],cpu=0,prior=0;
     window.measureFirst=new Promise(resolve=>{
       window.requestAnimationFrame=callback=>original(now=>{
         const play=callback.name==="frame" && !entryPending && screen==="play";
-        callback(now);
+        const begin=performance.now();callback(now);if(play){prior=cpu;cpu=Math.round(performance.now()-begin);}
         if(!play)return;
-        if(last){windows.push(now-last);if(now-last>=95)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length]);}
+        if(last){windows.push(now-last);if(now-last>=95)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length,prior,cpu,run.sparks.length,mobileRatio]);}
         else readyAt=now;
         last=now;
         if(windows.length===90){
@@ -29,6 +29,7 @@ async function cold(fresh) {
       });
     });
   });
+  await p.route(/\/(cover|guardian)\.(png|jpg)$/,route=>route.fulfill({path:"eclipse-front/"+new URL(route.request().url()).pathname.split("/").at(-1)}));
   await p.route(/\/eclipse-front\/(?:game\.js|style\.css)?(?:\?.*)?$/,async route=>{
     const name=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html';
     const type=name.endsWith('.css')?'text/css':name.endsWith('.html')?'text/html':'application/javascript';
@@ -48,7 +49,8 @@ async function cold(fresh) {
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
  }finally{await browser.close();}
 }
-(async()=>{for(let i=0;i<3;i++){await cold(false);await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(let i=0;i<4;i++){await cold(i%2===1);await cold(i%2===0);}})().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 
 

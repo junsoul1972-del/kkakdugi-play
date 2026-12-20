@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','d0d32c2:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','039ca2d:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -15,6 +15,7 @@ async function benchmark(browser, candidate) {
     });
     const page = await context.newPage();
     const issues=[];page.on('pageerror',e=>issues.push(e.message));page.on('console',m=>{if(/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))issues.push(m.text())});
+    await page.route(/\/(cover|guardian)\.(png|jpg)$/,route=>route.fulfill({path:"eclipse-front/"+new URL(route.request().url()).pathname.split("/").at(-1)}));
     if(candidate) await page.route(/\/eclipse-front\/(?:game\.js|style\.css)?(?:\?.*)?$/, async route => {
       const file=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html'; const type=file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/javascript'; await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fs.readFileSync('eclipse-front/'+file)});
     });
@@ -344,6 +345,7 @@ async function benchmark(browser, candidate) {
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
 
 
 

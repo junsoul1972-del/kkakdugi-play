@@ -624,7 +624,19 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
 function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
-    const geometry=new T.LatheGeometry(section,touch?28:40);
+    const radius=Math.max(...profile.map(point=>point[0]));
+    const sides=touch?(radius<=.015?12:radius<=.026?18:28):40;
+    const geometry=new T.LatheGeometry(section,sides);
+    // A closed end has only one non-degenerate triangle per segment.
+    if(touch&&profile.some(point=>point[0]===0)){
+      const valid=[],ids=geometry.index.array;
+      for(let i=0;i<ids.length;i+=3){
+        let axis=0;
+        for(let j=i;j<i+3;j++) if(profile[ids[j]%profile.length][0]===0) axis++;
+        if(axis<2) valid.push(ids[i],ids[i+1],ids[i+2]);
+      }
+      geometry.setIndex(valid);
+    }
     geometry.rotateX(Math.PI/2);
     gunGeometries.set(name,geometry);
   }
@@ -1089,7 +1101,7 @@ async function settleOpening(session){
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=2||samples>=5) break;
+      if(stable>=1||samples>=3) break;
       previous=now;
       renderFrame();
       fence=markFrame();
@@ -1680,8 +1692,7 @@ function fire(aim) {
   p.recoilPitch=Math.min(.095,p.recoilPitch+snap*(input.ads?.69:1));
   p.recoilYaw+=pattern*.009+(Math.random()-.5)*.007;
   p.muzzle=p.slot===0?.047:.072;
-  const casing=mesh(viewScene,"post",0xd49749,held.position.x+.13,held.position.y+.035,-.58,.029,.073,.029);
-  p.cases.push({age:0,g:casing,x:casing.position.x,y:casing.position.y});
+  ejectCase(p);
   run.shake=Math.max(run.shake,p.slot===0?.09:.12);
   gunshot(p.slot);
   if(!hit.enemy){
@@ -1703,6 +1714,20 @@ function fire(aim) {
   burst(end.x,end.y,end.z,weak?0xffcc83:armored?0x81c6ff:0xff9170,weak?8:4);
   showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak,armored);
   return true;
+}
+const spareCases=[];
+function ejectCase(p){
+  const x=held.position.x+.13, y=held.position.y+.035;
+  // The shell moves right and towards the camera. If it starts outside
+  // the right plane, the entire arc stays outside a portrait viewport.
+  if(touch&&x-.05>.63/viewCamera.projectionMatrix.elements[0]) return;
+  const casing=spareCases.pop()||{g:new T.Mesh(shape("post"),material(0xd49749))};
+  casing.x=x; casing.y=y; casing.age=0;
+  casing.g.position.set(x,y,-.58);
+  casing.g.scale.set(.029,.073,.029);
+  casing.g.rotation.set(0,0,0);
+  viewScene.add(casing.g);
+  p.cases.push(casing);
 }
 function shieldCovers(enemy,source){
   const bearing=Math.atan2(source.x-enemy.x,source.z-enemy.z);
@@ -1861,6 +1886,13 @@ function createMobileEffects() {
     warningFill, transform:new T.Object3D(), tint:new T.Color()
   };
 }
+function uploadInstances(pool){
+  for(const attribute of [pool.instanceMatrix,pool.instanceColor]){
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0,pool.count*attribute.itemSize);
+    attribute.needsUpdate=true;
+  }
+}
 function updateMobileEffects() {
   const fx=run.mobileFx;
   if(!fx) return;
@@ -1908,9 +1940,7 @@ function updateMobileEffects() {
     }
     put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
   }
-  for(const pool of Object.values(pools)) if(pool.count){
-    pool.instanceMatrix.needsUpdate=true; pool.instanceColor.needsUpdate=true;
-  }
+  for(const pool of Object.values(pools)) if(pool.count) uploadInstances(pool);
 }
 function seek(enemy,p,dt) {
   const config=foes[enemy.type];
@@ -2084,10 +2114,7 @@ function syncSparks(){
     sparkMesh.setMatrixAt(i,sparkTransform);
     sparkMesh.setColorAt(i,spark.tint);
   }
-  if(sparks.length){
-    sparkMesh.instanceMatrix.needsUpdate=true;
-    sparkMesh.instanceColor.needsUpdate=true;
-  }
+  if(sparks.length) uploadInstances(sparkMesh);
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
@@ -2282,10 +2309,11 @@ function poseCamera(dt) {
     casing.g.position.z=-.58+casing.age*.18;
     casing.g.rotation.set(casing.age*21,casing.age*15,casing.age*24);
   }
-  p.cases=p.cases.filter(casing=>{
-    if(casing.age>.48) viewScene.remove(casing.g);
-    return casing.age<=.48;
-  });
+  while(p.cases.length&&p.cases[0].age>.48){
+    const casing=p.cases.shift();
+    viewScene.remove(casing.g);
+    spareCases.push(casing);
+  }
 }
 function renderFrame(){
   syncSparks();
