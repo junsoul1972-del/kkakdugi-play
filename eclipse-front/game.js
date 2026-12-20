@@ -239,6 +239,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let damageOverlay;
+let frontPass=false;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -389,6 +390,10 @@ function init3D() {
     if(context) options.context=context;
   }
   renderer=new T.WebGLRenderer(options);
+  if(touch){
+    const gl=renderer.getContext();
+    frontPass=gl.getParameter(gl.DEPTH_BITS)>=24;
+  }
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
@@ -439,6 +444,7 @@ function init3D() {
     damageOverlay.frustumCulled=false;
     damageOverlay.renderOrder=100;
     damageOverlay.visible=false;
+    if(frontPass) damageOverlay.layers.set(1);
     viewScene.add(damageOverlay);
   }
   window.addEventListener("resize",resize);
@@ -935,8 +941,15 @@ function mobileRigidMaterial(){
       #include <fog_pars_vertex>
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
+      // Approximate the display curve to within a single 8-bit level.
+      // Retain the linear segment at black and avoid repeated vector powers.
+      vec3 encodeRig(vec3 v){
+        vec3 a=sqrt(v), b=sqrt(a), c=sqrt(b);
+        vec3 curve=.662002687*a+.684122060*b-.323583601*c-.022541147*v;
+        return mix(v*12.92,curve,step(vec3(.0031308),v));
+      }
       vec3 displayMetal(vec3 v){
-        return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;
+        return encodeRig(ACESFilmicToneMapping(v));
       }
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
@@ -974,7 +987,7 @@ function mobileRigidMaterial(){
             // specular lobe independent of the grain, as on the receiver.
             highlight=(baseLight-displayMetal(albedo*.64+highlight))/.36;
           }
-        }else baseLight=sRGBTransferOETF(vec4(color.rgb,1.)).rgb;
+        }else baseLight=encodeRig(color.rgb);
       }`,
     fragmentShader:`
       #include <common>
@@ -1557,7 +1570,9 @@ function stamp(parent,text,x,y,z,lens=false) {
       cache.set(geoId,combined);
     }else cache.set(geoId,plane);
   }
-  parent.add(new T.Mesh(cache.get(geoId),cache.get(id)));
+  const stampMesh=new T.Mesh(cache.get(geoId),cache.get(id));
+  if(frontPass) stampMesh.layers.set(1);
+  parent.add(stampMesh);
 }
 const enemyModels=new Map();
 function enemyTemplate(type){
@@ -1906,8 +1921,10 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Release the input handler before the first world draw.
-  window.setTimeout(enter,0);
+  // Submit a prepared level immediately. Allow a paint for the progress
+  // panel when a different mission still needs to build its geometry.
+  if(previewAssets?.index===index&&!elite) void enter();
+  else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -3355,6 +3372,30 @@ function poseCamera(dt) {
   }
 }
 function drawLayers(){
+  if(frontPass){
+    // Depth-test the opaque weapon before shading scenery behind it. Keep
+    // the lens and damage vignette in the last pass for correct blending.
+    const gl=renderer.getContext(),sky=scene.background;
+    const mask=viewCamera.layers.mask;
+    renderer.setClearColor(sky);
+    scene.background=null;
+    try{
+      renderer.autoClear=true;
+      gl.depthRange(0,.125);
+      renderer.render(viewScene,viewCamera);
+      renderer.autoClear=false;
+      gl.depthRange(.125,1);
+      renderer.render(scene,camera);
+      gl.depthRange(0,.125);
+      viewCamera.layers.set(1);
+      renderer.render(viewScene,viewCamera);
+    }finally{
+      gl.depthRange(0,1);
+      scene.background=sky;
+      viewCamera.layers.mask=mask;
+    }
+    return;
+  }
   renderer.autoClear=true;
   renderer.render(scene,camera);
   renderer.autoClear=false;
