@@ -99,6 +99,24 @@ async function benchmark(browser, candidate) {
         const visible=id=>{const r=document.getElementById(id).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;};
         return visible('stick')&&visible('touch-fire')&&visible('pause');
       }));
+      const viewportCheck=await page.evaluate(()=>{
+        resize();
+        const gl=renderer.getContext(),world=renderer.domElement;
+        const old=mobileRatio;
+        const widths=[];
+        for(const ratio of [.85,.64,.93,old]){
+          mobileRatio=ratio;fitCombatViewport();renderFrame();
+          const r=world.getBoundingClientRect(),v=gl.getParameter(gl.VIEWPORT);
+          if(Math.abs(r.left)>.05||Math.abs(r.bottom-innerHeight)>.05||
+             Math.abs(r.width*v[2]/world.width-innerWidth)>.1||Math.abs(r.height*v[3]/world.height-innerHeight)>.1)
+            throw Error("cropped viewport "+JSON.stringify([Array.from(v),r]));
+          if(v[2]<Math.floor(ratio*innerWidth)||v[3]<Math.floor(ratio*innerHeight))throw Error("lowered pixel count");
+          widths.push(world.width);
+        }
+        return widths;
+      });
+      assert.equal(new Set(viewportCheck).size,1);
+      console.log("VIEWPORT "+JSON.stringify(viewportCheck));
       await page.setViewportSize({width:412,height:839});
       await page.locator('#auto').tap();
       assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'false');
@@ -338,7 +356,7 @@ async function benchmark(browser, candidate) {
           last=time;
           if(mode==='run')activeFrame();
           renderer.info.reset(); renderFrame();
-          if(i>5){calls.push(renderer.info.render.calls);pixels.push(renderer.getPixelRatio());}
+          if(i>5){calls.push(renderer.info.render.calls);pixels.push(mobileRatio);}
         }
         renderer.info.autoReset=true;if(mode==="run"){lastFrame=last;previousPhase=run.boss?.phase||0;}
         const percentile=(values,p)=>values.slice().sort((a,b)=>a-b)[Math.ceil(values.length*p)-1];
@@ -394,7 +412,7 @@ async function benchmark(browser, candidate) {
       run.boss.time=6; run.player.x=3; run.player.z=4; poseCamera(0);
       signatureAttack(run.boss,run.player,1.45,20);
       const pressure=run.hazards.length;
-      renderer.setPixelRatio(.78); mobileRatio=.78;
+      mobileRatio=.78;if(typeof fitCombatViewport==="function")fitCombatViewport();else renderer.setPixelRatio(.78);
       for(let i=-8;i<=8;i++)shootOrb(run.boss,i*.13,8,13,0xffa858);
       burst(0,2,-5,0xff9755,65); visualStep(.025);
       renderFrame();

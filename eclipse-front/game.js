@@ -456,7 +456,24 @@ function resize() {
     .divideScalar(Math.max(1,Math.min(innerWidth,innerHeight)));
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   const size=renderer.getSize(new T.Vector2());
-  if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight);
+  if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight,false);
+  if(touch) fitCombatViewport();
+}
+// Keep the allocated drawing buffer on downshifts. The same number of
+// pixels as setPixelRatio is rendered into its bottom-left corner. Scale
+// the canvas around that corner so the HUD and touch surface stay aligned.
+function fitCombatViewport(){
+  const canvas=renderer.domElement;
+  if(mobileRatio>renderer.getPixelRatio()){
+    renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
+  }
+  const ratio=renderer.getPixelRatio();
+  const w=Math.min(canvas.width,Math.ceil(innerWidth*mobileRatio));
+  const h=Math.min(canvas.height,Math.ceil(innerHeight*mobileRatio));
+  renderer.setViewport(0,0,(w+.001)/ratio,(h+.001)/ratio);
+  canvas.style.transformOrigin="left bottom";
+  canvas.style.transform=w===canvas.width&&h===canvas.height?"none":
+    `scale(${canvas.width/w},${canvas.height/h})`;
 }
 function mobileCeiling(pixels=940000){
   return Math.min(1.55,Math.max(.78,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
@@ -491,7 +508,7 @@ function adjustMobileResolution(frameTime) {
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
-  renderer.setPixelRatio(mobileRatio);
+  fitCombatViewport();
 }
 const layouts = [
   [[-7,-2,3.8,2],[7,-2,3.8,2],[-10,5,3,2],[10,5,3,2],[0,1,2.9,1.8],[-13,-9,2.4,4],[13,-9,2.4,4]],
@@ -1968,7 +1985,7 @@ function requestStart(index,elite=false){
     }
   }
   // Hand off a prepared level at the next paint, outside the input task.
-  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
+  if(previewAssets?.index===index&&!elite) void enter();
   else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
@@ -1986,9 +2003,11 @@ async function settleOpening(session){
   try{
     // A complete first-shot draw is hidden behind the loading panel. Resolve
     // its fence before submitting the clean opening frame for presentation.
-    for(let pass=session.shotPrimed?1:0;pass<2;pass++){
+    for(let pass=0;pass<2;pass++){
       await new Promise(resolve=>requestAnimationFrame(resolve));
-      while(fence&&performance.now()-begin<1800&&
+      // For prepared rigs the second draw can already be queued while the
+      // first presentation finishes. Its fence covers both submissions.
+      while((pass===1||!session.shotPrimed)&&fence&&performance.now()-begin<1800&&
             gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(screen!=="play"||run!==session||graphicsLost) return;
         await new Promise(resolve=>setTimeout(resolve,5));
@@ -2052,7 +2071,7 @@ function start(index,elite=false) {
     weaponAudio();
     warmEncounterAssets(run);
   }
-  if(touch&&entryPending&&!run.shotPrimed){
+  if(touch&&entryPending){
     gunRig.flash.visible=true;
     try{renderFrame(openingSparks);}
     finally{gunRig.flash.visible=false;}
@@ -2355,6 +2374,7 @@ function onGraphicsLost(event){
 }
 function onGraphicsRestored(){
   graphicsLost=false;
+  if(touch) fitCombatViewport();
   if(interruptedScreen!==null){
     $("graphics-status").textContent="3D 화면이 복구됐어.";
     $("graphics-resume").disabled=false;

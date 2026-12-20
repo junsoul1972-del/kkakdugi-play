@@ -32,7 +32,7 @@ async function cold(fresh) {
             const sorted=list.slice().sort((a,b)=>a-b);
             return {p50:sorted[Math.ceil(sorted.length*.5)-1],p95:sorted[Math.ceil(sorted.length*.95)-1],long:list.filter(n=>n>=100).length,count:list.length,max:sorted.at(-1)};
           };
-          resolve({spikes,tap:Math.round(opened-pressed),nav:Math.round(opened),first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:renderer.getPixelRatio()});
+          resolve({spikes,tap:Math.round(opened-pressed),nav:Math.round(opened),first:stats(windows.slice(0,39)),all:stats(windows),duration:now-readyAt,hp:run.player.hp,ammo:run.player.mag[0],kills:run.kills,ratio:mobileRatio});
         }
       });
     });
