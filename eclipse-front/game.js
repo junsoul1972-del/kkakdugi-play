@@ -1280,6 +1280,19 @@ function rifleModel(g,mag,action) {
   }
   const dial=hardware(g,"optic dial",steel,.078,.219,-.718,.024,.031);
   dial.rotation.y=Math.PI/2;
+  for(let i=0;i<4;i++){
+    const x=.067+i*.007;
+    const rib=hardware(g,"dial grip",i===3?accent:grip,x,.219,-.718,.0247,.0028);
+    rib.rotation.y=Math.PI/2;
+  }
+  // Recessed identification plate, fasteners and datum lines above the ammo display.
+  box(g,grip,0,.173,-.575,.092,.019,.008);
+  for(const s of [-1,1]){
+    hardware(g,"mount lock",steel,s*.054,.172,-.573,.0065,.009);
+    inlay(g,dark,s*.054,.172,-.568,.009,.0014,.001,false).rotation.z=s*.62;
+    for(let j=0;j<3;j++)
+      inlay(g,j===0?accent:steel,s*(.037-j*.004),.173,-.570,.0019,.009,.001,false).rotation.z=-.39;
+  }
   mag.position.set(0,-.113,-.654);
   sculpt(mag,"curved magazine",polymer,[[-.085,.012],[.073,.012],[.074,-.072],[.060,-.144],[.015,-.220],[-.054,-.266],[-.154,-.278],[-.175,-.242],[-.135,-.199],[-.105,-.141],[-.089,-.086]],.121,.017);
   sculpt(mag,"magazine base",steel,[[-.185,-.239],[-.158,-.272],[-.055,-.262],[-.045,-.278],[-.15,-.299],[-.179,-.287],[-.198,-.255]],.129,.01);
@@ -1650,17 +1663,19 @@ function stamp(parent,text,x,y,z,lens=false) {
     const plane=new T.PlaneGeometry(.167,.031);
     plane.rotateY(Math.sign(x)*Math.PI/2).translate(x,y,z);
     if(lens){
+      const badge=new T.PlaneGeometry(.051,.0095).translate(0,.173,-.570);
       const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
       const uv=plane.attributes.uv;
       for(let i=0;i<uv.count;i++) uv.setY(i,.625+.375*uv.getY(i));
+      badge.attributes.uv.copy(uv);
       const guv=glass.attributes.uv;
       for(let i=0;i<guv.count;i++) guv.setXY(i,(89+78*guv.getX(i))/256,(1+78*guv.getY(i))/128);
       const combined=new T.BufferGeometry();
       for(const name of ["position","normal","uv"]){
-        const a=plane.attributes[name],b=glass.attributes[name];
-        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+        const a=plane.attributes[name],b=glass.attributes[name],c=badge.attributes[name];
+        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...c.array,...b.array],a.itemSize));
       }
-      combined.setIndex([...plane.index.array,...Array.from(glass.index.array,i=>i+4)]);
+      combined.setIndex([...plane.index.array,...Array.from(badge.index.array,i=>i+4),...Array.from(glass.index.array,i=>i+8)]);
       cache.set(geoId,combined);
     }else cache.set(geoId,plane);
   }
