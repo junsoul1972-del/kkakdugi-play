@@ -292,7 +292,14 @@ function ring(parent, shade, x,y,z, radius) {
 }
 function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 function init3D() {
-  renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
+  const canvas=$("world");
+  const options={canvas,antialias:!touch,alpha:false,powerPreference:"high-performance"};
+  if(touch){
+    const context=canvas.getContext("webgl2",{antialias:false,alpha:false,depth:true,stencil:false,
+      powerPreference:options.powerPreference,desynchronized:true});
+    if(context) options.context=context;
+  }
+  renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
@@ -541,7 +548,57 @@ function batchStatic(parent) {
     });
     batch.instanceMatrix.needsUpdate=true;
     if(family) batch.instanceColor.needsUpdate=true;
+    if(touch&&family&&items.length>=32){
+      // Keep the original transforms separate from the visible subset.
+      if(!first.geometry.boundingSphere) first.geometry.computeBoundingSphere();
+      const bounds=items.map(item=>{
+        const sphere=first.geometry.boundingSphere.clone().applyMatrix4(item.matrix);
+        return {sphere,base:sphere.radius};
+      });
+      batch.frustumCulled=false;
+      (parent.userData.mobileBatches??=[]).push({
+        batch,bounds,indices:new Int32Array(items.length).fill(-1),
+        matrices:batch.instanceMatrix.array.slice(),colors:batch.instanceColor.array.slice()
+      });
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      batch.instanceColor.setUsage(T.DynamicDrawUsage);
+    }
     parent.remove(...items); parent.add(batch);
+  }
+}
+const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
+const cullOrigin=new T.Vector3(),cullFacing=new T.Quaternion();
+const cullTravel=1.25,cullTurn=.34;
+function cullArena(){
+  const batches=arena.userData.mobileBatches;
+  if(!batches) return;
+  // Expand each bound by the maximum displacement in camera space
+  // over a short move or turn. Keep the instance buffers static inside it.
+  if(batches.fov===camera.fov&&batches.aspect===camera.aspect&&
+    cullOrigin.distanceToSquared(camera.position)<=cullTravel*cullTravel&&
+    Math.abs(cullFacing.dot(camera.quaternion))>=Math.cos(cullTurn/2)) return;
+  cullOrigin.copy(camera.position);
+  cullFacing.copy(camera.quaternion);
+  batches.fov=camera.fov; batches.aspect=camera.aspect;
+  const swing=2*Math.sin(cullTurn/2);
+  arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  arenaFrustum.setFromProjectionMatrix(arenaClip);
+  for(const {batch,bounds,indices,matrices,colors} of batches){
+    let visible=0,changed=false;
+    for(let i=0;i<bounds.length;i++){
+      const {sphere,base}=bounds[i];
+      sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
+      if(!arenaFrustum.intersectsSphere(sphere)) continue;
+      if(indices[visible]!==i){
+        changed=true;
+        indices[visible]=i;
+        for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
+        for(let j=0;j<3;j++) batch.instanceColor.array[visible*3+j]=colors[i*3+j];
+      }
+      visible++;
+    }
+    batch.count=visible;
+    if(changed) uploadInstances(batch);
   }
 }
 function combineRigidMeshes(parent) {
@@ -624,7 +681,19 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
 function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
-    const geometry=new T.LatheGeometry(section,touch?28:40);
+    const radius=Math.max(...profile.map(point=>point[0]));
+    const sides=touch?(radius<=.015?12:radius<=.026?18:28):40;
+    const geometry=new T.LatheGeometry(section,sides);
+    // A closed end has only one non-degenerate triangle per segment.
+    if(touch&&profile.some(point=>point[0]===0)){
+      const valid=[],ids=geometry.index.array;
+      for(let i=0;i<ids.length;i+=3){
+        let axis=0;
+        for(let j=i;j<i+3;j++) if(profile[ids[j]%profile.length][0]===0) axis++;
+        if(axis<2) valid.push(ids[i],ids[i+1],ids[i+2]);
+      }
+      geometry.setIndex(valid);
+    }
     geometry.rotateX(Math.PI/2);
     gunGeometries.set(name,geometry);
   }
@@ -817,7 +886,7 @@ function stamp(parent,text,x,y,z) {
   const id="stamp:"+text;
   if(!cache.has(id)){
     const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=48;
-    const ctx=canvas.getContext("2d");
+    const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 28px monospace"; ctx.fillStyle="#c7d7d2"; ctx.textBaseline="middle";
     ctx.fillText(text,5,25);
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
@@ -1089,7 +1158,7 @@ async function settleOpening(session){
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=2||samples>=5) break;
+      if(stable>=1||samples>=3) break;
       previous=now;
       renderFrame();
       fence=markFrame();
@@ -1188,11 +1257,17 @@ function warmEncounterAssets(assets){
       pool.instanceMatrix.needsUpdate=true;
       pool.instanceColor.needsUpdate=true;
     }
-    renderer.autoClear=true;
-    renderer.render(scene,camera);
-    renderer.autoClear=false;
-    renderer.clearDepth();
-    renderer.render(viewScene,viewCamera);
+    // Compile the same draw paths in a small viewport before combat.
+    const viewport=renderer.getViewport(new T.Vector4());
+    const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
+    renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
+    try{
+      renderer.autoClear=true;
+      renderer.render(scene,camera);
+      renderer.autoClear=false;
+      renderer.clearDepth();
+      renderer.render(viewScene,viewCamera);
+    }finally{ renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -1680,8 +1755,7 @@ function fire(aim) {
   p.recoilPitch=Math.min(.095,p.recoilPitch+snap*(input.ads?.69:1));
   p.recoilYaw+=pattern*.009+(Math.random()-.5)*.007;
   p.muzzle=p.slot===0?.047:.072;
-  const casing=mesh(viewScene,"post",0xd49749,held.position.x+.13,held.position.y+.035,-.58,.029,.073,.029);
-  p.cases.push({age:0,g:casing,x:casing.position.x,y:casing.position.y});
+  ejectCase(p);
   run.shake=Math.max(run.shake,p.slot===0?.09:.12);
   gunshot(p.slot);
   if(!hit.enemy){
@@ -1704,6 +1778,20 @@ function fire(aim) {
   showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak,armored);
   return true;
 }
+const spareCases=[];
+function ejectCase(p){
+  const x=held.position.x+.13, y=held.position.y+.035;
+  // The shell moves right and towards the camera. If it starts outside
+  // the right plane, the entire arc stays outside a portrait viewport.
+  if(touch&&x-.05>.63/viewCamera.projectionMatrix.elements[0]) return;
+  const casing=spareCases.pop()||{g:new T.Mesh(shape("post"),material(0xd49749))};
+  casing.x=x; casing.y=y; casing.age=0;
+  casing.g.position.set(x,y,-.58);
+  casing.g.scale.set(.029,.073,.029);
+  casing.g.rotation.set(0,0,0);
+  viewScene.add(casing.g);
+  p.cases.push(casing);
+}
 function shieldCovers(enemy,source){
   const bearing=Math.atan2(source.x-enemy.x,source.z-enemy.z);
   return Math.cos(bearing-enemy.g.rotation.y)>=.45;
@@ -1725,10 +1813,13 @@ function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
 }
 function burst(x,y,z,shade,count) {
   const limit=run.sparkMesh.instanceMatrix.count;
-  const allowed=Math.min(limit-run.sparks.length,touch?Math.ceil(count*(mobileRatio<.9?.43:.65)):count);
+  // Reserve room for fresh impacts even when a finishing shot triggers
+  // several overlapping bursts. Leave boss and hazard effects intact.
+  const compact=touch&&mobileRatio<=.55&&!run.boss;
+  const allowed=Math.min(limit-run.sparks.length,touch?Math.ceil(count*(compact?.28:mobileRatio<.9?.43:.65)):count);
   const tint=new T.Color(shade);
   for(let i=0;i<allowed;i++){
-    run.sparks.push({x,y,z,tint,size:.08+Math.random()*.14,vx:(Math.random()-.5)*7,vy:.6+Math.random()*5,vz:(Math.random()-.5)*7,life:.16+Math.random()*.36});
+    run.sparks.push({x,y,z,tint,size:(compact?.10:.08)+Math.random()*.14,vx:(Math.random()-.5)*7,vy:.6+Math.random()*5,vz:(Math.random()-.5)*7,life:.16+Math.random()*(compact?.21:.36)});
   }
 }
 function waveEffect(x,z,r,shade,life) {
@@ -1861,6 +1952,13 @@ function createMobileEffects() {
     warningFill, transform:new T.Object3D(), tint:new T.Color()
   };
 }
+function uploadInstances(pool){
+  for(const attribute of [pool.instanceMatrix,pool.instanceColor]){
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0,pool.count*attribute.itemSize);
+    attribute.needsUpdate=true;
+  }
+}
 function updateMobileEffects() {
   const fx=run.mobileFx;
   if(!fx) return;
@@ -1908,9 +2006,7 @@ function updateMobileEffects() {
     }
     put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
   }
-  for(const pool of Object.values(pools)) if(pool.count){
-    pool.instanceMatrix.needsUpdate=true; pool.instanceColor.needsUpdate=true;
-  }
+  for(const pool of Object.values(pools)) if(pool.count) uploadInstances(pool);
 }
 function seek(enemy,p,dt) {
   const config=foes[enemy.type];
@@ -2084,10 +2180,7 @@ function syncSparks(){
     sparkMesh.setMatrixAt(i,sparkTransform);
     sparkMesh.setColorAt(i,spark.tint);
   }
-  if(sparks.length){
-    sparkMesh.instanceMatrix.needsUpdate=true;
-    sparkMesh.instanceColor.needsUpdate=true;
-  }
+  if(sparks.length) uploadInstances(sparkMesh);
 }
 function updateHud() {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
@@ -2184,7 +2277,9 @@ function updateGoalMarkers(goal) {
 function updateRadar() {
   if(run.clock<run.radarAt) return;
   run.radarAt=run.clock+.085;
-  const canvas=$("radar"),ctx=canvas.getContext?.("2d");
+  // Keep the tiny radar on a CPU-backed canvas where supported, so its
+  // periodic repaint need not switch away from the WebGL context.
+  const canvas=$("radar"),ctx=canvas.getContext?.("2d",{willReadFrequently:touch});
   if(!ctx) return;
   const {width,height}=canvas, scale=4.55;
   const sx=x=>width*.5+x*scale, sz=z=>height*.5+z*scale;
@@ -2282,12 +2377,14 @@ function poseCamera(dt) {
     casing.g.position.z=-.58+casing.age*.18;
     casing.g.rotation.set(casing.age*21,casing.age*15,casing.age*24);
   }
-  p.cases=p.cases.filter(casing=>{
-    if(casing.age>.48) viewScene.remove(casing.g);
-    return casing.age<=.48;
-  });
+  while(p.cases.length&&p.cases[0].age>.48){
+    const casing=p.cases.shift();
+    viewScene.remove(casing.g);
+    spareCases.push(casing);
+  }
 }
 function renderFrame(){
+  if(touch) cullArena();
   syncSparks();
   updateMobileEffects();
   renderer.autoClear=true;
