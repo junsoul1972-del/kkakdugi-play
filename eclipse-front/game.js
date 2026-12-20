@@ -541,7 +541,41 @@ function batchStatic(parent) {
     });
     batch.instanceMatrix.needsUpdate=true;
     if(family) batch.instanceColor.needsUpdate=true;
+    if(touch&&family&&items.length>=32){
+      // Keep the original transforms separate from the visible subset.
+      if(!first.geometry.boundingSphere) first.geometry.computeBoundingSphere();
+      const bounds=items.map(item=>first.geometry.boundingSphere.clone().applyMatrix4(item.matrix));
+      batch.frustumCulled=false;
+      (parent.userData.mobileBatches??=[]).push({
+        batch,bounds,indices:new Int32Array(items.length).fill(-1),
+        matrices:batch.instanceMatrix.array.slice(),colors:batch.instanceColor.array.slice()
+      });
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      batch.instanceColor.setUsage(T.DynamicDrawUsage);
+    }
     parent.remove(...items); parent.add(batch);
+  }
+}
+const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
+function cullArena(){
+  const batches=arena.userData.mobileBatches;
+  if(!batches) return;
+  arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  arenaFrustum.setFromProjectionMatrix(arenaClip);
+  for(const {batch,bounds,indices,matrices,colors} of batches){
+    let visible=0,changed=false;
+    for(let i=0;i<bounds.length;i++){
+      if(!arenaFrustum.intersectsSphere(bounds[i])) continue;
+      if(indices[visible]!==i){
+        changed=true;
+        indices[visible]=i;
+        for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
+        for(let j=0;j<3;j++) batch.instanceColor.array[visible*3+j]=colors[i*3+j];
+      }
+      visible++;
+    }
+    batch.count=visible;
+    if(changed) uploadInstances(batch);
   }
 }
 function combineRigidMeshes(parent) {
@@ -2325,6 +2359,7 @@ function poseCamera(dt) {
   }
 }
 function renderFrame(){
+  if(touch) cullArena();
   syncSparks();
   updateMobileEffects();
   renderer.autoClear=true;

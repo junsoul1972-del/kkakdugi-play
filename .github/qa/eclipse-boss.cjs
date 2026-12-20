@@ -35,6 +35,30 @@ async function benchmark(browser, candidate) {
       const prepared=await page.evaluate(()=>({ratio:mobileRatio,pistol:weaponRigs.size,guardian:!!run.reserveBoss,visible:run.reserveBoss?.g.parent!==null}));
       assert.ok(prepared.ratio<.92&&prepared.pistol>=2&&prepared.guardian&&!prepared.visible,JSON.stringify(prepared));
       console.log('PREPARED '+JSON.stringify(prepared));
+      const culling=await page.evaluate(()=>{
+        const orientation=camera.quaternion.clone(),counts=[];
+        for(let step=0;step<24;step++){
+          camera.rotation.y=step*Math.PI/12;camera.updateMatrixWorld();cullArena();
+          let total=0,drawn=0;
+          for(const {batch,bounds,indices,matrices,colors} of arena.userData.mobileBatches){
+            total+=bounds.length;drawn+=batch.count;
+            let n=0;
+            for(let i=0;i<bounds.length;i++){
+              if(!arenaFrustum.intersectsSphere(bounds[i]))continue;
+              if(indices[n]!==i)throw Error("order");
+              for(let j=0;j<16;j++)if(batch.instanceMatrix.array[n*16+j]!==matrices[i*16+j])throw Error("matrix");
+              for(let j=0;j<3;j++)if(batch.instanceColor.array[n*3+j]!==colors[i*3+j])throw Error("tint");
+              n++;
+            }
+            if(n!==batch.count)throw Error("missing geometry");
+          }
+          counts.push([drawn,total]);
+        }
+        camera.quaternion.copy(orientation);camera.updateMatrixWorld();renderFrame();
+        return counts;
+      });
+      console.log("CULLING "+JSON.stringify(culling));
+      assert.ok(culling.every(([n,total])=>n>0&&n<total));
     }
 
     if(candidate){
