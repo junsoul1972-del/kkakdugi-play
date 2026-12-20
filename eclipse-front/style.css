@@ -65,3 +65,6 @@ body.touch #touch-fire{right:max(1.3rem,env(safe-area-inset-right))}
   body.touch #bossbar{top:.5rem;width:min(35%,24rem)}
   body.touch #radar{top:5rem;width:5.2rem}
 }
+body.touch #cross,body.touch #impact,body.touch #radar{will-change:transform}
+body.touch #cross{filter:none}
+body.touch #cross :is(i,b){box-shadow:0 1px 2px #000}

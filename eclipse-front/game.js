@@ -1200,11 +1200,17 @@ function warmEncounterAssets(assets){
       pool.instanceMatrix.needsUpdate=true;
       pool.instanceColor.needsUpdate=true;
     }
-    renderer.autoClear=true;
-    renderer.render(scene,camera);
-    renderer.autoClear=false;
-    renderer.clearDepth();
-    renderer.render(viewScene,viewCamera);
+    // Compile the same draw paths in a small viewport before combat.
+    const viewport=renderer.getViewport(new T.Vector4());
+    const scale=Math.min(1,160/Math.max(viewport.z,viewport.w));
+    renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
+    try{
+      renderer.autoClear=true;
+      renderer.render(scene,camera);
+      renderer.autoClear=false;
+      renderer.clearDepth();
+      renderer.render(viewScene,viewCamera);
+    }finally{ renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -1750,10 +1756,13 @@ function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
 }
 function burst(x,y,z,shade,count) {
   const limit=run.sparkMesh.instanceMatrix.count;
-  const allowed=Math.min(limit-run.sparks.length,touch?Math.ceil(count*(mobileRatio<.9?.43:.65)):count);
+  // Reserve room for fresh impacts even when a finishing shot triggers
+  // several overlapping bursts. Leave boss and hazard effects intact.
+  const compact=touch&&mobileRatio<=.55&&!run.boss;
+  const allowed=Math.min(limit-run.sparks.length,touch?Math.ceil(count*(compact?.28:mobileRatio<.9?.43:.65)):count);
   const tint=new T.Color(shade);
   for(let i=0;i<allowed;i++){
-    run.sparks.push({x,y,z,tint,size:.08+Math.random()*.14,vx:(Math.random()-.5)*7,vy:.6+Math.random()*5,vz:(Math.random()-.5)*7,life:.16+Math.random()*.36});
+    run.sparks.push({x,y,z,tint,size:(compact?.10:.08)+Math.random()*.14,vx:(Math.random()-.5)*7,vy:.6+Math.random()*5,vz:(Math.random()-.5)*7,life:.16+Math.random()*(compact?.21:.36)});
   }
 }
 function waveEffect(x,z,r,shade,life) {
