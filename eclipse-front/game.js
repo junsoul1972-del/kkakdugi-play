@@ -1984,9 +1984,8 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Hand off a prepared level at the next paint, outside the input task.
-  if(previewAssets?.index===index&&!elite) void enter();
-  else window.setTimeout(enter,0);
+  // Let the tap and the loading panel reach the compositor first.
+  requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -2005,9 +2004,7 @@ async function settleOpening(session){
     // its fence before submitting the clean opening frame for presentation.
     for(let pass=0;pass<2;pass++){
       await new Promise(resolve=>requestAnimationFrame(resolve));
-      // For prepared rigs the second draw can already be queued while the
-      // first presentation finishes. Its fence covers both submissions.
-      while((pass===1||!session.shotPrimed)&&fence&&performance.now()-begin<1800&&
+      while(fence&&performance.now()-begin<1800&&
             gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(screen!=="play"||run!==session||graphicsLost) return;
         await new Promise(resolve=>setTimeout(resolve,5));
@@ -2059,8 +2056,6 @@ function start(index,elite=false) {
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
     run.reserveBoss=preview.reserveBoss;
-    run.shotPrimed=preview.weapon===gunRig.g&&preview.width===innerWidth&&
-      preview.height===innerHeight&&preview.primed&&!elite;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
