@@ -381,7 +381,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?.48:.46):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(540000):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -439,34 +439,31 @@ function resize() {
   const size=renderer.getSize(new T.Vector2());
   if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight);
 }
-function mobileCeiling(pixels=340000){
-  return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
+function mobileCeiling(pixels=940000){
+  return Math.min(1.55,Math.max(.78,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
 }
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
-  // Ignore sub-millisecond timestamp rounding around a 60 Hz refresh.
-  const target=1000/60;
-  if(frameTime>target+1) missedRefreshes++;
+  // Keep detail at 45–50 FPS. Only lower the scale on sustained pressure.
+  const target=1000/45;
+  if(frameTime>target) missedRefreshes++;
   frameMs+=(Math.min(50,frameTime)-frameMs)*.09;
   resolutionTime+=frameTime;
-  if(++resolutionFrames<10 || resolutionTime<400) return;
-  const stressed=missedRefreshes>=2||frameMs>19.5;
-  const smooth=missedRefreshes===0&&frameMs<=target+.6;
+  if(++resolutionFrames<10 || resolutionTime<550) return;
+  const stressed=resolutionTime/resolutionFrames>target+.35;
+  const smooth=missedRefreshes<=2&&frameMs<19;
   resolutionFrames=0; resolutionTime=0; missedRefreshes=0;
   if(stressed){
     fastFrames=0;
     slowWindows++;
-    // Reserve the lowest setting for sustained misses. HUD and controls
-    // remain at the device's native CSS resolution.
-    const floor=slowWindows>=6?.40:slowWindows>=3?.44:.50;
-    const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
+    const floor=slowWindows>=4?.72:.84;
+    const lower=Math.max(floor,mobileRatio*(frameMs>31?.80:.90));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
-    // Reserve headroom before the last boss and avoid oscillating between sizes.
-    if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
-    if(++fastFrames<(mobileRatio<.50&&!slowWindows?5:12+Math.min(slowWindows,4)*3)) return;
-    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
+    if(!smooth){ fastFrames=0; return; }
+    if(++fastFrames<5+Math.min(slowWindows,4)*2) return;
+    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.1);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
@@ -1029,7 +1026,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     outline.closePath();
     const geometry=new T.ExtrudeGeometry(outline,{
       depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,
-      bevelSegments:touch?1:3,steps:1
+      bevelSegments:touch?(bevel>=.01?2:1):3,steps:1
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
@@ -1043,7 +1040,7 @@ function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
     const radius=Math.max(...profile.map(point=>point[0]));
-    const sides=touch?(radius<=.015?8:radius<=.026?10:radius<=.05?14:18):40;
+    const sides=touch?(radius<=.015?10:radius<=.026?14:radius<=.05?20:28):40;
     const geometry=new T.LatheGeometry(section,sides);
     // A closed end has only one non-degenerate triangle per segment.
     if(touch&&profile.some(point=>point[0]===0)){
@@ -1646,6 +1643,35 @@ function forgeGuardian(g,crown,core,k,palette){
     }
   }
 }
+// A soft corona and a narrow horizontal flare follow the moving weak point.
+function coreCorona(k,palette){
+  const id="core-corona:"+k;
+  if(!cache.has(id))cache.set(id,new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false,
+    uniforms:{tint:{value:new T.Color(palette).convertLinearToSRGB()},power:{value:.65}},
+    vertexShader:`varying vec2 p;
+      void main(){
+        p=position.xy*2.;
+        vec4 center=modelViewMatrix*vec4(0.,0.,0.,1.);
+        center.xy+=position.xy*vec2(5.6,3.7);
+        gl_Position=projectionMatrix*center;
+      }`,
+    fragmentShader:`varying vec2 p;
+      uniform vec3 tint;
+      uniform float power;
+      void main(){
+        vec2 v=p*vec2(1.52,1.);
+        float falloff=max(0.,1.-dot(v,v));
+        float beam=max(0.,1.-abs(p.y)*23.)*(1.-abs(p.x));
+        float a=.46*falloff*falloff*falloff+.68*beam*beam;
+        gl_FragColor=vec4(tint,power*a);
+      }`
+  }));
+  const halo=new T.Mesh(shape("inlay"),cache.get(id));
+  halo.position.set(0,2.99,1.79);
+  halo.frustumCulled=false;
+  return halo;
+}
 function guardianModel(k) {
   const g=group(actorLayer), coreGroup=group(g), crown=group(g);
   const palette=chapters[k].color, smoke=0x202c36, edge=0x5c7780;
@@ -1686,7 +1712,9 @@ function guardianModel(k) {
   if(!touch) g.add(light);
   const scale=[.78,1,1.13][k]; g.scale.setScalar(scale);
   combineRigidMeshes(g);
-  return {g,coreGroup,crown,light,scale};
+  const corona=coreCorona(k,palette);
+  g.add(corona);
+  return {g,coreGroup,crown,light,scale,corona};
 }
 
 function renderHome(panel=homePanel) {
@@ -1828,11 +1856,7 @@ async function settleOpening(session){
         continue;
       }
       if(fence){ gl.deleteSync(fence); fence=null; }
-      if(now-begin<=160||mobileRatio<=.50) break;
-      mobileRatio=.50;
-      renderer.setPixelRatio(mobileRatio);
-      renderFrame(openingSparks);
-      fence=markFrame();
+      break;
     }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
@@ -1850,8 +1874,6 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=previewAssets?mobileRatio:Math.min(mobileRatio,mobileCeiling(96000));
-    if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
     missedRefreshes=0; slowWindows=0;
   }
@@ -2044,13 +2066,6 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2){
-    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.54;
-    if(mobileRatio>budget){
-      mobileRatio=budget;
-      renderer.setPixelRatio(mobileRatio);
-    }
-  }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
   ring(halo,chapter.color,0,.065,0,2.8);
@@ -2951,6 +2966,7 @@ function bossStep(dt) {
   e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
   const charge=clamp(1-e.time/.68,0,1);
   const exposed=e.stun>0?1:0;
+  e.corona.material.uniforms.power.value=.48+exposed*.42+charge*.45+e.flash*1.6;
   const aperture=1+exposed*.19+charge*.095+e.flash*.46;
   e.coreGroup.scale.set(aperture,aperture,exposed?1.10:1);
   e.crown.scale.x+=(1+(phase-1)*.095+charge*.08-e.crown.scale.x)*Math.min(1,dt*7);
