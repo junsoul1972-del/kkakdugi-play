@@ -935,15 +935,21 @@ function start(index,elite=false) {
   const sparkCapacity=touch?96:216;
   run.sparkMesh=new T.InstancedMesh(shape("oct"),material(0xffffff,true),sparkCapacity);
   run.sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  run.sparkMesh.setColorAt(0,new T.Color(0xffffff));
   run.sparkMesh.count=0; run.sparkMesh.frustumCulled=false;
   effectLayer.add(run.sparkMesh);
   if(touch) run.mobileFx=createMobileEffects();
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); show("modal",false); show("hud",true);
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
-  poseCamera(0); renderFrame();
   sound(190,.34,.12,"triangle",2.2);
-  advance(); updateHud(); show("ready",!run.ready);
+  advance(); poseCamera(0);
+  if(touch){
+    renderer.compile(scene,camera);
+    renderer.compile(viewScene,viewCamera);
+  }
+  renderFrame();
+  updateHud(); show("ready",!run.ready);
 }
 function retireRunVisuals(){
   if(!run) return;
@@ -1451,8 +1457,10 @@ function hazardStep(dt) {
 function createMobileEffects() {
   const bright=material(0xffffff,true);
   const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+  const neutral=new T.Color(0xffffff);
   function instance(kind,shade,count){
     const g=new T.InstancedMesh(shape(kind),shade,count);
+    g.setColorAt(0,neutral);
     g.count=0; g.frustumCulled=false; g.instanceMatrix.setUsage(T.DynamicDrawUsage);
     effectLayer.add(g); return g;
   }

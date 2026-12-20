@@ -182,7 +182,7 @@ async function benchmark(browser, candidate) {
       renderer.setPixelRatio(.90);
       for(let i=-8;i<=8;i++)shootOrb(run.boss,i*.13,8,13,0xffa858);
       burst(0,2,-5,0xff9755,65); visualStep(.025);
-      await sample('enraged phase 3 overlap','overlap');
+      for(let i=0;i<3;i++) await sample('enraged phase 3 overlap','overlap');
       return {cleared:profile.cleared,pressure,records,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
     });
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
@@ -201,7 +201,7 @@ async function benchmark(browser, candidate) {
     const base=await benchmark(browser,false);
     if(process.env.QA_CANDIDATE==='1'){
       const optimized=await benchmark(browser,true);
-      const peak=r=>r.records.find(sample=>sample.name==='enraged phase 3 overlap');
+      const peak=r=>{const rows=r.records.filter(sample=>sample.name==='enraged phase 3 overlap'); return {p50:rows.map(x=>x.p50).sort((a,b)=>a-b)[1],p95:rows.map(x=>x.p95).sort((a,b)=>a-b)[1],calls:rows[1].calls,ratio:rows[1].ratio};};
       console.log('PEAK_COMPARE '+JSON.stringify({baseline:peak(base),optimized:peak(optimized)}));
       assert.ok(peak(optimized).calls<peak(base).calls*.92,'Boss rendering calls did not fall');
       assert.ok(peak(optimized).p50<=peak(base).p50,'Median peak frame time regressed');
