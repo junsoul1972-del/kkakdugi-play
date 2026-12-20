@@ -132,68 +132,37 @@ function weaponAudio() {
     return audio.currentTime;
   }catch{}
 }
-function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8,ctx=audio,bus=weaponBus) {
-  const source=ctx.createBufferSource(), frequency=ctx.createBiquadFilter(), gain=ctx.createGain();
+function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8) {
+  const source=audio.createBufferSource(), frequency=audio.createBiquadFilter(), gain=audio.createGain();
   source.buffer=weaponNoise;
   frequency.type=filter; frequency.frequency.setValueAtTime(hz,at); frequency.frequency.exponentialRampToValueAtTime(endHz,at+length);
   frequency.Q.value=q;
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  source.connect(frequency).connect(gain).connect(bus);
+  source.connect(frequency).connect(gain).connect(weaponBus);
   source.start(at,Math.random()*.22); source.stop(at+length);
 }
-function toneLayer(at,length,volume,hz,endHz,type="sine",ctx=audio,bus=weaponBus){
-  const oscillator=ctx.createOscillator(),gain=ctx.createGain();
+function toneLayer(at,length,volume,hz,endHz,type="sine"){
+  const oscillator=audio.createOscillator(),gain=audio.createGain();
   oscillator.type=type;
   oscillator.frequency.setValueAtTime(hz,at); oscillator.frequency.exponentialRampToValueAtTime(endHz,at+length);
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  oscillator.connect(gain).connect(bus); oscillator.start(at); oscillator.stop(at+length);
+  oscillator.connect(gain).connect(weaponBus); oscillator.start(at); oscillator.stop(at+length);
 }
-function buildShot(slot,at,ctx,bus) {
-  const noise=(time,length,volume,filter,hz,endHz,q)=>noiseLayer(time,length,volume,filter,hz,endHz,q,ctx,bus);
-  const tone=(time,length,volume,hz,endHz,type)=>toneLayer(time,length,volume,hz,endHz,type,ctx,bus);
-  if(slot===0){
-    noise(at,.043,.45,"highpass",1600,770);
-    noise(at+.002,.105,.47,"lowpass",570,104,1.17);
-    tone(at,.089,.24,126,46,"triangle");
-    noise(at+.026,.144,.21,"bandpass",515,215,.63);
-    noise(at+.047,.026,.14,"bandpass",1820,1120,2.5);
-  }else{
-    noise(at,.029,.65,"highpass",2660,1360);
-    noise(at+.001,.058,.36,"bandpass",757,330,1.1);
-    tone(at,.048,.15,212,86,"triangle");
-    noise(at+.023,.049,.22,"bandpass",3040,1550,2.7);
-    tone(at+.054,.027,.047,2280,1460);
-  }
-}
-// Render several variations once. Keep the compressor live so simultaneous
-// shots, hits and reloads still share the same dynamics.
-let shotCache=null;
-function prepareShots(){
-  if(weaponAudio()===undefined||shotCache||!window.OfflineAudioContext) return;
-  try{
-    const rate=audio.sampleRate, length=Math.ceil(rate*.2);
-    const offline=new OfflineAudioContext(1,length*6,rate);
-    for(let i=0;i<6;i++) buildShot(i%2,i*length/rate,offline,offline.destination);
-    const cache=[[],[]];
-    shotCache=cache;
-    offline.startRendering().then(result=>{
-      const samples=result.getChannelData(0);
-      for(let i=0;i<6;i++){
-        const buffer=audio.createBuffer(1,length,rate);
-        buffer.getChannelData(0).set(samples.subarray(i*length,(i+1)*length));
-        cache[i%2].push(buffer);
-      }
-    }).catch(()=>{ shotCache=null; });
-  }catch{ shotCache=null; }
-}
-function gunshot(slot){
+function gunshot(slot) {
   const at=weaponAudio(); if(at===undefined) return;
-  const bank=shotCache?.[slot];
-  if(!bank?.length){ buildShot(slot,at,audio,weaponBus); return; }
-  const source=audio.createBufferSource();
-  source.buffer=bank[Math.floor(Math.random()*bank.length)];
-  source.connect(weaponBus);
-  source.start(at);
+  if(slot===0){
+    noiseLayer(at,.043,.45,"highpass",1600,770);
+    noiseLayer(at+.002,.105,.47,"lowpass",570,104,1.17);
+    toneLayer(at,.089,.24,126,46,"triangle");
+    noiseLayer(at+.026,.144,.21,"bandpass",515,215,.63);
+    noiseLayer(at+.047,.026,.14,"bandpass",1820,1120,2.5);
+  }else{
+    noiseLayer(at,.029,.65,"highpass",2660,1360);
+    noiseLayer(at+.001,.058,.36,"bandpass",757,330,1.1);
+    toneLayer(at,.048,.15,212,86,"triangle");
+    noiseLayer(at+.023,.049,.22,"bandpass",3040,1550,2.7);
+    toneLayer(at+.054,.027,.047,2280,1460);
+  }
 }
 function shotImpact(kind) {
   const minGap=kind==="core"?.095:.125;
@@ -1135,7 +1104,6 @@ function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
   if(entryPending) return;
   entryPending=true;
-  prepareShots();
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
   window.setTimeout(async()=>{

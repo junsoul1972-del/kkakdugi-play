@@ -15,7 +15,7 @@ async function cold(fresh) {
       window.requestAnimationFrame=callback=>original(now=>{
         const play=callback.name==="frame" && !entryPending && screen==="play";
         const begin=performance.now();callback(now);if(play){prior=cpu;cpu=Math.round(performance.now()-begin);}
-        if(!play)return;
+        if(!play)return;performance.mark("gameframe"+(last?windows.length+1:0));
         if(last){windows.push(now-last);if(now-last>=95)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length,prior,cpu,run.sparks.length,mobileRatio]);}
         else readyAt=now;
         last=now;
@@ -35,6 +35,10 @@ async function cold(fresh) {
     const type=name.endsWith('.css')?'text/css':name.endsWith('.html')?'text/html':'application/javascript';
     await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fresh?fs.readFileSync('eclipse-front/'+name):code(name)});
   });
+  const cd=await p.context().newCDPSession(p);
+  const events=[];
+  cd.on('Tracing.dataCollected',({value})=>events.push(...value));
+  await cd.send("Tracing.start",{categories:'devtools.timeline,blink.user_timing,gpu,viz,cc,renderer.scheduler,toplevel,disabled-by-default-gpu.service',options:'record-continuously'});
   const opened=Date.now();assert.equal((await p.goto(url)).status(),200);
   await p.locator('#deploy').tap();
   const start=Date.now();
@@ -43,33 +47,22 @@ async function cold(fresh) {
   await p.locator('#loading').waitFor({state:'hidden'});
   const load=Date.now()-start;
   const result=await p.evaluate(()=>measureFirst);
+  const done=new Promise(r=>cd.once('Tracing.tracingComplete',r));await cd.send("Tracing.end");await done;
+  const names=new Map(events.filter(e=>e.name==="thread_name").map(e=>[e.tid,e.args.name]));
+  const frames=events.filter(e=>/^gameframe[0-9]+$/.test(e.name)).sort((a,b)=>a.ts-b.ts).slice(0,91);
+  const gaps=frames.slice(1).map((e,i)=>({start:frames[i].ts,end:e.ts,n:i+1,d:e.ts-frames[i].ts})).sort((a,b)=>b.d-a.d);
+  for(const g of gaps.slice(0,2)){
+    const busy=events.filter(e=>e.dur>7500&&e.ts<=g.end&&e.ts+e.dur>=g.start&&e.dur<1e6).sort((a,b)=>b.dur-a.dur);
+    const detail=busy.slice(0,20).map(e=>[names.get(e.tid),e.name,Math.round((e.ts-g.start)/1000),Math.round(e.dur/1000),Math.round((e.tdur||0)/1000),e.args?.src_func]);
+    console.log('GAP '+JSON.stringify([g.n,Math.round(g.d/1000),detail]));
+  }
   assert.ok(result.kills>0);
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}").xp>=18);
-  if(fresh){
-    const audioStats=await p.evaluate(async()=>{
-      pause();
-      if(audio.state!=="running")throw Error(audio.state);
-      const analyser=audio.createAnalyser();
-      analyser.fftSize=4096;weaponBus.connect(analyser);
-      const peaks=[];
-      for(const slot of [0,1]){
-        await new Promise(r=>setTimeout(r,320));
-        gunshot(slot);
-        await new Promise(r=>setTimeout(r,80));
-        const data=new Float32Array(analyser.fftSize);
-        analyser.getFloatTimeDomainData(data);
-        peaks.push(Math.max(...data.map(Math.abs)));
-      }
-      return {peaks,levels:shotCache.map(bank=>bank.map(buf=>Math.max(...buf.getChannelData(0).map(Math.abs))))};
-    });
-    console.log('SOUND '+JSON.stringify(audioStats));
-    assert.ok(audioStats.peaks.every(n=>n>.002)&&audioStats.levels.every(bank=>bank.length===3&&bank.every(n=>n>.01)));
-  }
   assert.deepEqual(errors,[]);
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
  }finally{await browser.close();}
 }
-(async()=>{for(let i=0;i<4;i++){await cold(i%2===1);await cold(i%2===0);}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(let i=0;i<3;i++)await cold(true);})().catch(e=>{console.error(e);process.exitCode=1;});
 
 
 
