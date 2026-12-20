@@ -239,6 +239,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let damageOverlay;
+let frontPass=false;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -389,6 +390,10 @@ function init3D() {
     if(context) options.context=context;
   }
   renderer=new T.WebGLRenderer(options);
+  if(touch){
+    const gl=renderer.getContext();
+    frontPass=gl.getParameter(gl.DEPTH_BITS)>=24;
+  }
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
@@ -439,6 +444,7 @@ function init3D() {
     damageOverlay.frustumCulled=false;
     damageOverlay.renderOrder=100;
     damageOverlay.visible=false;
+    if(frontPass) damageOverlay.layers.set(1);
     viewScene.add(damageOverlay);
   }
   window.addEventListener("resize",resize);
@@ -1557,7 +1563,9 @@ function stamp(parent,text,x,y,z,lens=false) {
       cache.set(geoId,combined);
     }else cache.set(geoId,plane);
   }
-  parent.add(new T.Mesh(cache.get(geoId),cache.get(id)));
+  const stampMesh=new T.Mesh(cache.get(geoId),cache.get(id));
+  if(frontPass) stampMesh.layers.set(1);
+  parent.add(stampMesh);
 }
 const enemyModels=new Map();
 function enemyTemplate(type){
@@ -3355,6 +3363,30 @@ function poseCamera(dt) {
   }
 }
 function drawLayers(){
+  if(frontPass){
+    // Depth-test the opaque weapon before shading scenery behind it. Keep
+    // the lens and damage vignette in the last pass for correct blending.
+    const gl=renderer.getContext(),sky=scene.background;
+    const mask=viewCamera.layers.mask;
+    renderer.setClearColor(sky);
+    scene.background=null;
+    try{
+      renderer.autoClear=true;
+      gl.depthRange(0,.125);
+      renderer.render(viewScene,viewCamera);
+      renderer.autoClear=false;
+      gl.depthRange(.125,1);
+      renderer.render(scene,camera);
+      gl.depthRange(0,.125);
+      viewCamera.layers.set(1);
+      renderer.render(viewScene,viewCamera);
+    }finally{
+      gl.depthRange(0,1);
+      scene.background=sky;
+      viewCamera.layers.mask=mask;
+    }
+    return;
+  }
   renderer.autoClear=true;
   renderer.render(scene,camera);
   renderer.autoClear=false;
