@@ -223,7 +223,8 @@ const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aq
 const cache = new Map();
 let metalGrain, panelGrain;
 function grain(industrial) {
-  const side=128,data=new Uint8Array(side*side*4);
+  const single=touch&&renderer?.capabilities?.isWebGL2;
+  const side=128,channels=single?1:4,data=new Uint8Array(side*side*channels);
   let seed=128937;
   for(let y=0;y<side;y++) for(let x=0;x<side;x++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
@@ -231,12 +232,28 @@ function grain(industrial) {
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
     const shade=clamp(205+brush+(noise-128)*.18+scrape,145,255);
-    const j=(y*side+x)*4;
-    data[j]=data[j+1]=data[j+2]=shade; data[j+3]=255;
+    const j=(y*side+x)*channels;
+    data[j]=shade;
+    if(!single){ data[j+1]=data[j+2]=shade; data[j+3]=255; }
   }
-  const map=new T.DataTexture(data,side,side,T.RGBAFormat);
+  const map=new T.DataTexture(data,side,side,single?T.RedFormat:T.RGBAFormat);
   map.magFilter=T.LinearFilter; map.minFilter=T.LinearMipmapLinearFilter;
-  map.generateMipmaps=true; map.needsUpdate=true;
+  // Supply the tiny, grayscale mip chain directly. Avoid starting a GPU
+  // downsampling pass while the first combat programs are compiling.
+  if(single){
+    let src=data;
+    for(let w=side;w>=1;w>>=1){
+      map.mipmaps.push({data:src,width:w,height:w});
+      if(w===1) break;
+      const dst=new Uint8Array(w*w/4);
+      for(let y=0,k=0;y<w;y+=2) for(let x=0;x<w;x+=2){
+        const i=y*w+x,j=i+w;
+        dst[k++]=(src[i]+src[i+1]+src[j]+src[j+1]+2)>>2;
+      }
+      src=dst;
+    }
+  }
+  map.generateMipmaps=!single; map.needsUpdate=true;
   return map;
 }
 function material(shade, glow=false) {
@@ -666,7 +683,7 @@ function mobilePanelMaterial(palette){
       varying vec2 grainUV;
       varying vec3 base,delta;
       void main(){
-        vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(position,1.);
+        vec4 mvPosition=modelViewMatrix*(instanceMatrix*vec4(position,1.));
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
@@ -768,13 +785,14 @@ function cullArena(){
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
   for(const {batch,bounds,indices,matrices,colors,types} of batches){
-    let visible=0,changed=false;
+    let visible=0,firstChanged=bounds.length,lastChanged=-1;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
       sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
       if(!arenaFrustum.intersectsSphere(sphere)) continue;
       if(indices[visible]!==i){
-        changed=true;
+        if(lastChanged<0) firstChanged=visible;
+        lastChanged=visible;
         indices[visible]=i;
         if(types) batch.geometry.attributes.panelType.array[visible]=types[i];
         for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
@@ -783,9 +801,11 @@ function cullArena(){
       visible++;
     }
     batch.count=visible;
-    if(changed){
-      uploadInstances(batch);
-      if(types) uploadRange(batch.geometry.attributes.panelType,visible);
+    if(lastChanged>=0){
+      // Camera motion often leaves a prefix and suffix untouched.
+      const span=lastChanged-firstChanged+1;
+      uploadRange(batch.instanceMatrix,span,firstChanged);
+      uploadRange(types?batch.geometry.attributes.panelType:batch.instanceColor,span,firstChanged);
     }
   }
 }
@@ -803,7 +823,6 @@ function mobileRigidMaterial(){
       #include <common>
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
-      attribute float finishId;
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
@@ -814,8 +833,9 @@ function mobileRigidMaterial(){
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
+        float finishId=color.a*2.;
         surface=vec3(uv,finishId);
-        baseLight=color;
+        baseLight=color.rgb;
         highlight=vec3(0.);
         if(finishId<1.5){
           vec3 n=normalize(normalMatrix*normal);
@@ -843,7 +863,7 @@ function mobileRigidMaterial(){
       void main(){
         vec3 rgb=baseLight;
         if(surface.z<1.5){
-          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).rgb+highlight;
+          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).r+highlight;
           rgb=toneMapping(rgb);
         }
         gl_FragColor=vec4(rgb,1.);
@@ -886,8 +906,9 @@ function combineRigidMeshes(parent) {
     const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
     let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
-    const colors=palette?new Uint8Array(count*3):null;
-    const finishes=key==="rigid"?new Uint8Array(count):null;
+    // Pack the finish into the fourth byte to avoid RGB8 repacking on mobile.
+    const stride=key==="rigid"?4:3;
+    const colors=palette?new Uint8Array(count*stride):null;
     const indicators=[];
     let offset=0;
     for(const item of meshes){
@@ -898,18 +919,22 @@ function combineRigidMeshes(parent) {
         for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
       }
       const shade=item.material.color;
-      if(finishes){
+      let code=0;
+      if(stride===4){
         const finish=item.material.userData.mobileBatch;
         if(item.userData.bar) indicators.push({bar:item.userData.bar,offset,count:position.count});
-        const code=finish==="emissive"?2:finish==="gun-grain"?1:0;
-        finishes.fill(code,offset,offset+position.count);
+        code=finish==="emissive"?255:finish==="gun-grain"?128:0;
       }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
         normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
         uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
-        if(colors){ colors[offset*3]=r; colors[offset*3+1]=g; colors[offset*3+2]=b; }
+        if(colors){
+          const k=offset*stride;
+          colors[k]=r; colors[k+1]=g; colors[k+2]=b;
+          if(stride===4) colors[k+3]=code;
+        }
       }
     }
     const geo=new T.BufferGeometry();
@@ -919,8 +944,7 @@ function combineRigidMeshes(parent) {
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
-    if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,3,true));
-    if(finishes) geo.setAttribute("finishId",new T.BufferAttribute(finishes,1));
+    if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,stride,true));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
   }
@@ -1102,8 +1126,8 @@ function gloveModel(parent,side) {
 const weaponRigs=new Map(),handTemplates=new Map();
 // A triangle facing away from every point in this sphere cannot be seen
 // during normal recoil. Keep the rest of the indices for reloads and ADS.
-const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
-const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.065;
+const eyeMargin=.06,localEye=new T.Vector3(),inversePose=new T.Matrix4();
+const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.042;
 function partitionGunFaces(geo,eye,frustum){
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
   const points=geo.attributes.position,ids=geo.index.array;
@@ -1283,7 +1307,7 @@ function setAmmoGauge(p){
     }
     const spans=geo.userData.indicators;
     const start=spans[0].offset,last=spans[spans.length-1];
-    colors.addUpdateRange(start*3,(last.offset+last.count-start)*3);
+    colors.addUpdateRange(start*colors.itemSize,(last.offset+last.count-start)*colors.itemSize);
     colors.needsUpdate=true;
   }else{
     gauge.bars.forEach((lamp,i)=>lamp.material=material(i>=level?0x1c282d:level===1?0xff581f:gauge.trim,true));
@@ -1618,7 +1642,8 @@ function primeMobileArena(){
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   // Link the shared weapon/actor program while the actual rigs are built.
-  const sample=new T.Mesh(shape("box"),mobileRigidMaterial());
+  const sample=new T.Mesh(new T.BufferGeometry(),mobileRigidMaterial());
+  sample.geometry.setAttribute("color",new T.Uint8BufferAttribute([0,0,0,0],4,true));
   scene.add(sample);
   renderer.compile(scene,camera);
   scene.remove(sample);
@@ -1667,17 +1692,26 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame();
+  let fence=markFrame(),presented=false;
   try{
     for(;;){
-      // Yield to the event loop before polling a WebGL fence. A timer
-      // lets the HUD join the next paint as soon as the GPU is ready.
-      if(fence) await new Promise(resolve=>setTimeout(resolve,8));
-      else await new Promise(resolve=>requestAnimationFrame(resolve));
+      // Give the browser a paint opportunity for the new canvas/HUD.
+      // On a busy GPU use the pending interval to prepare the next back
+      // buffer, including the real dynamic uploads, before accepting fire.
+      if(!presented||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
+      else await new Promise(resolve=>setTimeout(resolve,6));
       const now=performance.now();
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(now-begin>1800) break;
-      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+        if(!presented){
+          presented=true;
+          gl.deleteSync(fence); fence=null;
+          renderFrame(openingSparks);
+          fence=markFrame();
+        }
+        continue;
+      }
       if(fence){ gl.deleteSync(fence); fence=null; }
       if(now-begin<=160||mobileRatio<=.50) break;
       mobileRatio=.50;
@@ -1817,11 +1851,12 @@ function warmEncounterAssets(assets){
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const viewport=renderer.getViewport(new T.Vector4());
-    const scale=Math.min(1,128/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
-      renderer.compile(actorLayer,camera,scene);
-      renderer.compile(viewScene,viewCamera);
+      // The menu has already linked the shared actor program.
+      if(assets!==previewAssets) renderer.compile(actorLayer,camera,scene);
+      renderer.compile(held,viewCamera,viewScene);
       primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
@@ -2581,7 +2616,7 @@ function effectSurface(alpha=1){
       varying vec4 tint;
       void main(){
         tint=sRGBTransferOETF(vec4(instanceColor,alpha));
-        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*(modelViewMatrix*(instanceMatrix*vec4(position,1.)));
       }`,
     fragmentShader:`varying vec4 tint;
       void main(){gl_FragColor=tint;}`
@@ -2604,9 +2639,17 @@ function createMobileEffects() {
     borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
   return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
 }
-function uploadRange(attribute,count){
-  attribute.clearUpdateRanges();
-  attribute.addUpdateRange(0,count*attribute.itemSize);
+function uploadRange(attribute,count,start=0){
+  // If several culls precede a draw, retain any edits not yet uploaded.
+  const pending=attribute.updateRanges[0];
+  let end=(start+count)*attribute.itemSize;
+  let offset=start*attribute.itemSize;
+  if(pending){
+    offset=Math.min(offset,pending.start);
+    end=Math.max(end,pending.start+pending.count);
+    attribute.clearUpdateRanges();
+  }
+  attribute.addUpdateRange(offset,end-offset);
   attribute.needsUpdate=true;
 }
 function uploadInstances(pool){
