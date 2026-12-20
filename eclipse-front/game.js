@@ -254,6 +254,8 @@ function shape(kind) {
       box:()=>new T.BoxGeometry(1,1,1), oct:()=>new T.OctahedronGeometry(.65),
       sphere:()=>new T.IcosahedronGeometry(.6,1), post:()=>new T.CylinderGeometry(.5,.5,1,12),
       ring:()=>new T.TorusGeometry(1,.025,touch?4:6,touch?42:72), disk:()=>new T.CircleGeometry(1,touch?32:48),
+      floorEdge:()=>new T.RingGeometry(.975,1.025,48),
+      floorStripe:()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
       bevel:()=>{
         const s=new T.Shape();
         s.moveTo(-.43,-.43); s.lineTo(.43,-.43); s.lineTo(.43,.43); s.lineTo(-.43,.43); s.closePath();
@@ -345,7 +347,7 @@ function adjustMobileResolution(frameTime) {
     mobileRatio=lower;
   }else{
     if(frameMs>19.5){ fastFrames=0; return; }
-    if(++fastFrames<8) return;
+    if(++fastFrames<8||run?.boss) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
@@ -1106,6 +1108,24 @@ function primeMobileArena(){
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   warmEncounterAssets(previewAssets);
+  const gl=renderer.getContext();
+  previewAssets.submitted=performance.now();
+  previewAssets.fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  gl.flush();
+}
+function openingRatio(){
+  const preview=previewAssets;
+  let ratio=Math.min(mobileRatio,mobileCeiling(190000));
+  if(preview?.fence){
+    const gl=renderer.getContext();
+    // A menu frame still in the queue signals a slow start. Set the budget
+    // before drawing the first playable scene to avoid a second full draw.
+    if(performance.now()-preview.submitted>80&&
+       gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
+    gl.deleteSync(preview.fence);
+    preview.fence=null;
+  }
+  return ratio;
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -1129,7 +1149,7 @@ function requestStart(index,elite=false){
         $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
       }
     }
-  },18);
+  },0);
 }
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
@@ -1140,7 +1160,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(), previous=0, samples=0, stable=0;
+  let fence=markFrame(),verified=false;
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1148,18 +1168,14 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      const elapsed=now-previous;
-      if(previous){
-        samples++;
-        stable=elapsed<=51?stable+1:0;
-      }
-      if((previous?elapsed>51:now-begin>160)&&mobileRatio>.50){
+      // On a slow startup, let one frame in the final buffer complete
+      // before input and the first automatic shot can race the GPU.
+      if(verified||now-begin<=160) break;
+      verified=true;
+      if(mobileRatio>.50){
         mobileRatio=.50;
         renderer.setPixelRatio(mobileRatio);
-        stable=0;
       }
-      if(stable>=1||samples>=3) break;
-      previous=now;
       renderFrame();
       fence=markFrame();
     }
@@ -1179,7 +1195,7 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=Math.min(mobileRatio,mobileCeiling(190000));
+    const entryRatio=openingRatio();
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
   }
@@ -1248,6 +1264,7 @@ function warmEncounterAssets(assets){
     const instances=[assets.sparkMesh,...Object.values(assets.mobileFx.pools)];
     const sample=new T.Matrix4();
     for(const pool of instances){
+      pool.visible=true;
       pool.count=pool===assets.sparkMesh?12:2;
       for(let i=0;i<pool.count;i++){
         sample.makeScale(.12,.12,.12).setPosition(3.2+i*.05,1.4,4);
@@ -1454,6 +1471,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
+  if(previewAssets) previewAssets.fence=null;
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
@@ -1937,7 +1955,7 @@ function hazardStep(dt) {
 }
 function createMobileEffects() {
   const bright=material(0xffffff,true);
-  const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+  const warningFill=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.30,depthWrite:false,toneMapped:false});
   const neutral=new T.Color(0xffffff);
   function instance(kind,shade,count){
     const g=new T.InstancedMesh(shape(kind),shade,count);
@@ -1945,12 +1963,10 @@ function createMobileEffects() {
     g.count=0; g.frustumCulled=false; g.instanceMatrix.setUsage(T.DynamicDrawUsage);
     effectLayer.add(g); return g;
   }
-  return {
-    pools:{ bullets:instance("sphere",bright,112), discs:instance("disk",warningFill,48),
-      bands:instance("ring",warningFill,48), lines:instance("box",warningFill,48),
-      borders:instance("ring",bright,96), rails:instance("box",bright,96), tracers:instance("box",bright,36) },
-    warningFill, transform:new T.Object3D(), tint:new T.Color()
-  };
+  const pools={bullets:instance("sphere",bright,112),discs:instance("disk",warningFill,48),
+    bands:instance("floorEdge",warningFill,48),lines:instance("floorStripe",warningFill,48),
+    borders:instance("floorEdge",bright,96),rails:instance("floorStripe",bright,96),tracers:instance("box",bright,36)};
+  return {pools,list:Object.values(pools),warningFill,transform:new T.Object3D(),tint:new T.Color()};
 }
 function uploadInstances(pool){
   for(const attribute of [pool.instanceMatrix,pool.instanceColor]){
@@ -1963,7 +1979,7 @@ function updateMobileEffects() {
   const fx=run.mobileFx;
   if(!fx) return;
   const {pools,transform,tint}=fx;
-  for(const pool of Object.values(pools)) pool.count=0;
+  for(const pool of fx.list) pool.count=0;
   function put(pool,x,y,z,sx,sy,sz,rx,ry,shade){
     const i=pool.count;
     if(i>=pool.instanceMatrix.count) return;
@@ -2006,7 +2022,10 @@ function updateMobileEffects() {
     }
     put(pools.borders,h.x,.073,h.z,h.size,h.size,h.size,-Math.PI/2,0,tint);
   }
-  for(const pool of Object.values(pools)) if(pool.count) uploadInstances(pool);
+  for(const pool of fx.list){
+    pool.visible=pool.count>0;
+    if(pool.visible) uploadInstances(pool);
+  }
 }
 function seek(enemy,p,dt) {
   const config=foes[enemy.type];
@@ -2173,6 +2192,7 @@ const sparkTransform=new T.Matrix4();
 function syncSparks(){
   const {sparks,sparkMesh}=run;
   sparkMesh.count=sparks.length;
+  sparkMesh.visible=sparks.length>0;
   for(let i=0;i<sparks.length;i++){
     const spark=sparks[i];
     sparkTransform.makeScale(spark.size,spark.size,spark.size);
