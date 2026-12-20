@@ -109,7 +109,7 @@ async function benchmark(browser, candidate) {
           const r=world.getBoundingClientRect(),v=gl.getParameter(gl.VIEWPORT);
           if(Math.abs(r.left)>.05||Math.abs(r.bottom-innerHeight)>.05||
              Math.abs(r.width*v[2]/world.width-innerWidth)>.1||Math.abs(r.height*v[3]/world.height-innerHeight)>.1)
-            throw Error("cropped viewport "+JSON.stringify([Array.from(v),r]));
+            throw Error("cropped viewport "+JSON.stringify([Array.from(v),r,innerWidth,innerHeight,world.width,world.height]));
           if(v[2]<Math.floor(ratio*innerWidth)||v[3]<Math.floor(ratio*innerHeight))throw Error("lowered pixel count");
           widths.push(world.width);
         }
