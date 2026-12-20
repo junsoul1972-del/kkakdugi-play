@@ -1259,8 +1259,8 @@ function stamp(parent,text,x,y,z,lens=false) {
     if(touch){
       const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
       map=new T.DataTexture(new Uint8Array(pixels.buffer),canvas.width,canvas.height);
-      map.flipY=true; map.generateMipmaps=true;
-      map.minFilter=T.LinearMipmapLinearFilter; map.magFilter=T.LinearFilter;
+      map.flipY=true;
+      map.minFilter=map.magFilter=T.LinearFilter;
       map.needsUpdate=true;
     }else map=new T.CanvasTexture(canvas);
     map.colorSpace=T.SRGBColorSpace;
@@ -1538,21 +1538,17 @@ function primeMobileArena(){
   cullArena();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
-  // Start compiling the arena on the GPU while the CPU assembles the rigs.
-  const viewport=renderer.getViewport(new T.Vector4());
-  renderer.setViewport(0,0,64,64);
-  try{
-    primeEffects(previewAssets,drawLayers);
-    renderer.getContext().flush();
-  }finally{ renderer.setViewport(viewport); }
+  // Queue shader linking before building the rigs. Draw only once, after all
+  // programs have been submitted, so link queries cannot stall behind draws.
+  renderer.compile(scene,camera);
+  renderer.compile(viewScene,viewCamera);
+  renderer.getContext().flush();
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
   animateReload({slot:0,reload:0,muzzle:0});
   selectGunFaces();
-  arena.visible=arena.sky.visible=false;
-  try{ warmEncounterAssets(previewAssets); }
-  finally{ arena.visible=arena.sky.visible=true; }
+  warmEncounterAssets(previewAssets);
   renderer.getContext().flush();
 }
 function requestStart(index,elite=false){
@@ -1694,7 +1690,6 @@ function primeEffects(assets,draw){
   damageOverlay.visible=true;
   try{
     draw();
-    assets.effectsPrimed=true;
   }finally{
     damageOverlay.visible=false;
     for(const pool of instances){ pool.count=0; pool.visible=false; }
@@ -1741,8 +1736,9 @@ function warmEncounterAssets(assets){
     const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
-      if(assets.effectsPrimed) primeDrawPaths();
-      else primeEffects(assets,primeDrawPaths);
+      renderer.compile(actorLayer,camera,scene);
+      renderer.compile(viewScene,viewCamera);
+      primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -1940,7 +1936,6 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
-  if(previewAssets) previewAssets.effectsPrimed=false;
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
