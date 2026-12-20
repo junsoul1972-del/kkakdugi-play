@@ -398,7 +398,10 @@ const shotCover=layouts.map(layout=>layout.map(([x,z,w,d])=>({
 })));
 function makeArena(n) {
   if (arena) {
-    for(const item of arena.children) if(item.isInstancedMesh) item.dispose();
+    for(const item of arena.children) if(item.isInstancedMesh){
+      if(item.geometry.attributes.panelType) item.geometry.dispose();
+      item.dispose();
+    }
     arena.sky.geometry.dispose(); arena.sky.material.dispose(); scene.remove(arena.sky);
     scene.remove(arena,actorLayer,effectLayer);
   }
@@ -537,8 +540,8 @@ function makeLandmark(parent,index) {
 }
 // A box face has one normal. Evaluate the arena's fixed Lambert lights once
 // per vertex; retain the original texture, fog and tone map per pixel.
-function mobilePanelMaterial(source){
-  const mat=new T.MeshBasicMaterial({map:source.map});
+function mobilePanelMaterial(){
+  const mat=new T.MeshBasicMaterial({map:panelGrain});
   mat.onBeforeCompile=shader=>{
     const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
     shader.uniforms.panelSky={value:lightColor(skyLight)};
@@ -547,13 +550,17 @@ function mobilePanelMaterial(source){
     shader.uniforms.panelRim={value:lightColor(dawnLight)};
     shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
     shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
-    shader.vertexShader="uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+    shader.vertexShader="attribute float panelType; varying float vPanelType; uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
       shader.vertexShader.replace("#include <color_vertex>",`
         #include <color_vertex>
+        vPanelType=panelType;
         vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
-        vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
+        if(panelType<1.5) vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
           +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
       `);
+    shader.fragmentShader="varying float vPanelType;\n"+shader.fragmentShader
+      .replace("#include <map_fragment>","if(vPanelType>.5 && vPanelType<1.5) diffuseColor*=texture2D(map,vMapUv);")
+      .replace("#include <tonemapping_fragment>","if(vPanelType<1.5) gl_FragColor.rgb=toneMapping(gl_FragColor.rgb);");
   };
   return mat;
 }
@@ -561,7 +568,7 @@ function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
-    const key=item.geometry.id+":"+(family||item.material.id);
+    const key=touch&&item.geometry===shape("box")?"panels":item.geometry.id+":"+(family||item.material.id);
     if(!batches.has(key)) batches.set(key,[]);
     item.updateMatrix();
     batches.get(key).push(item);
@@ -569,14 +576,21 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const panel=touch&&first.geometry===shape("box")&&first.material.isMeshLambertMaterial;
-    const id=(panel?"panel-palette:":"instance-palette:")+family;
+    const panel=touch&&first.geometry===shape("box");
+    const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial(first.material):first.material.clone();
+      const neutral=panel?mobilePanelMaterial():first.material.clone();
       neutral.color.setHex(0xffffff);
       cache.set(id,neutral);
     }
-    const batch=new T.InstancedMesh(first.geometry,family?cache.get(id):first.material,items.length);
+    const geometry=panel?first.geometry.clone():first.geometry;
+    if(panel){
+      // One draw for plain, textured and self-lit surfaces. Keep the type
+      // paired with the correct transform as visible instances change.
+      const types=Uint8Array.from(items,item=>item.material.userData.mobileBatch==="emissive"?2:item.material.map?1:0);
+      geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
+    }
+    const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -592,7 +606,7 @@ function batchStatic(parent) {
       });
       batch.frustumCulled=false;
       (parent.userData.mobileBatches??=[]).push({
-        batch,bounds,indices:new Int32Array(items.length).fill(-1),
+        batch,bounds,indices:new Int32Array(items.length).fill(-1),types:geometry.attributes.panelType?.array.slice(),
         matrices:batch.instanceMatrix.array.slice(),colors:batch.instanceColor.array.slice()
       });
       batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -618,7 +632,7 @@ function cullArena(){
   const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
-  for(const {batch,bounds,indices,matrices,colors} of batches){
+  for(const {batch,bounds,indices,matrices,colors,types} of batches){
     let visible=0,changed=false;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
@@ -627,13 +641,17 @@ function cullArena(){
       if(indices[visible]!==i){
         changed=true;
         indices[visible]=i;
+        if(types) batch.geometry.attributes.panelType.array[visible]=types[i];
         for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
         for(let j=0;j<3;j++) batch.instanceColor.array[visible*3+j]=colors[i*3+j];
       }
       visible++;
     }
     batch.count=visible;
-    if(changed) uploadInstances(batch);
+    if(changed){
+      uploadInstances(batch);
+      if(types) uploadRange(batch.geometry.attributes.panelType,visible);
+    }
   }
 }
 function combineRigidMeshes(parent) {

@@ -40,12 +40,12 @@ async function benchmark(browser, candidate) {
         for(let step=0;step<24;step++){
           camera.rotation.y=step*Math.PI/12;camera.updateMatrixWorld();cullArena();
           const actual=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));let total=0,drawn=0;
-          for(const {batch,bounds,indices,matrices,colors} of arena.userData.mobileBatches){
+          for(const {batch,bounds,indices,matrices,colors,types} of arena.userData.mobileBatches){
             total+=bounds.length;drawn+=batch.count;
             let n=0;
             for(let i=0;i<bounds.length;i++){
               if(!arenaFrustum.intersectsSphere(bounds[i].sphere)){ if(actual.intersectsSphere(new T.Sphere(bounds[i].sphere.center,bounds[i].base)))throw Error("visible object missing");continue;}
-              if(indices[n]!==i)throw Error("order");
+              if(indices[n]!==i)throw Error("order");if(types&&batch.geometry.attributes.panelType.array[n]!==types[i])throw Error("panel surface mismatch");
               for(let j=0;j<16;j++)if(batch.instanceMatrix.array[n*16+j]!==matrices[i*16+j])throw Error("matrix");
               for(let j=0;j<3;j++)if(batch.instanceColor.array[n*3+j]!==colors[i*3+j])throw Error("tint");
               n++;
