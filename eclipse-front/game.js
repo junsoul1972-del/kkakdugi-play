@@ -1947,36 +1947,6 @@ function primeMobileArena(){
   selectGunFaces();
   warmEncounterAssets(previewAssets);
   renderer.getContext().flush();
-  if(homePanel==="deploy") primeSelectedShot();
-}
-function primeSelectedShot(){
-  const assets=previewAssets;
-  if(!assets||entryPending||graphicsLost||screen!=="home"||assets.primed) return;
-  modelGun(0);
-  const squad=chapters[assets.index].rounds[0].map((type,i)=>{
-    const model=ordinaryModel(type),[x,z]=spawnPoints[i];
-    model.position.set(x,0,z);
-    return model;
-  });
-  try{
-    camera.updateMatrixWorld();
-    cullArena();
-    animateReload({slot:0,reload:0,muzzle:.047});
-    selectGunFaces();
-    gunRig.flash.visible=true;
-    for(const pool of assets.mobileFx.list) pool.visible=false;
-    streamParticles(assets.sparkMesh,openingSparks,[]);
-    previewTracer(assets,openingSparks[0].tint);
-    drawLayers();
-    renderer.getContext().flush();
-    assets.width=innerWidth;assets.height=innerHeight;
-    assets.weapon=gunRig.g;assets.primed=true;
-  }finally{
-    actorLayer.remove(...squad);
-    gunRig.flash.visible=false;
-    assets.sparkMesh.visible=false;
-    assets.mobileFx.pools.tracers.visible=false;
-  }
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -2001,9 +1971,7 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // A prepared mission has already queued the expensive firing preview.
-  if(previewAssets?.primed&&previewAssets.index===index&&!elite) void enter();
-  else requestAnimationFrame(enter);
+  requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -2020,12 +1988,13 @@ async function settleOpening(session){
   try{
     // A complete first-shot draw is hidden behind the loading panel. Resolve
     // its fence before submitting the clean opening frame for presentation.
-    for(let pass=session.shotPrimed?1:0;pass<2;pass++){
-      await new Promise(resolve=>requestAnimationFrame(resolve));
+    for(let pass=0;pass<2;pass++){
+      if(!pass||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
+      else await new Promise(resolve=>setTimeout(resolve,4));
       while(fence&&performance.now()-begin<1800&&
             gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(screen!=="play"||run!==session||graphicsLost) return;
-        await new Promise(resolve=>setTimeout(resolve,5));
+        await new Promise(resolve=>setTimeout(resolve,4));
       }
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(fence){ gl.deleteSync(fence); fence=null; }
@@ -2074,8 +2043,6 @@ function start(index,elite=false) {
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
     run.reserveBoss=preview.reserveBoss;
-    run.shotPrimed=preview.primed&&!elite&&preview.weapon===gunRig.g&&
-      preview.width===innerWidth&&preview.height===innerHeight;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
@@ -2086,7 +2053,7 @@ function start(index,elite=false) {
     weaponAudio();
     warmEncounterAssets(run);
   }
-  if(touch&&entryPending&&!run.shotPrimed){
+  if(touch&&entryPending){
     gunRig.flash.visible=true;
     try{renderFrame(openingSparks);}
     finally{gunRig.flash.visible=false;}
@@ -2376,7 +2343,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
-  if(previewAssets) previewAssets.primed=false;
+
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
@@ -3727,7 +3694,7 @@ $("auto").onclick=toggleAuto;
 $("deploy").onclick=()=>{
   if(touch&&homePanel!=="deploy") weaponAudio();
   renderHome(homePanel==="deploy"?"":"deploy");
-  if(touch&&homePanel==="deploy") primeSelectedShot();
+
 };
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
