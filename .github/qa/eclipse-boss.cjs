@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','e8658d8:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','0d530ef:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -247,6 +247,7 @@ async function benchmark(browser, candidate) {
       });
       console.log('ARRIVAL '+JSON.stringify(arrival));
     }
+    if(process.env.LANDSCAPE==="1"){await page.setViewportSize({width:932,height:430}); await page.evaluate(()=>resize());}
     const report = await page.evaluate(async (full) => {
       let random = 128928;
       Math.random = () => { random = (Math.imul(1664525,random)+1013904223)>>>0; return random/4294967296; };
@@ -433,7 +434,7 @@ async function benchmark(browser, candidate) {
       const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
       return {uploads,finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
     },true);
-    console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
+    console.log((candidate?(process.env.LANDSCAPE==='1'?'WIDE ':'CANDIDATE '):'BASELINE ')+JSON.stringify(report));
     assert.deepEqual(issues,[]);assert.equal(report.cleared,3);
     assert.equal(report.pressure,6);if(candidate)assert.equal(report.uploads,0);
     assert.ok(report.records.some(r=>r.name==='boss 3 phase 3'),'Did not sample live final phase');
@@ -446,7 +447,7 @@ async function benchmark(browser, candidate) {
 (async()=>{
   const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   try{
-    const baseline=await benchmark(browser,false);
+    const baseline=process.env.LANDSCAPE==="1"?null:await benchmark(browser,false);
     const candidate=await benchmark(browser,true);
     if(!baseline)return;
     const median=report=>{
