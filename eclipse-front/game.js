@@ -337,7 +337,7 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(144000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(120000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -413,7 +413,7 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Reserve the lowest setting for sustained misses. HUD and controls
     // remain at the device's native CSS resolution.
-    const floor=slowWindows>=3&&frameMs>21?.44:.50;
+    const floor=slowWindows>=6&&frameMs>19.5?.40:slowWindows>=3&&frameMs>21?.44:.50;
     const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
@@ -436,6 +436,11 @@ const coverHeight=(width,depth)=>depth>=2.65?2.12:width>=3?1.72:1.32;
 const shotCover=layouts.map(layout=>layout.map(([x,z,w,d])=>({
   min:{x:x-w/2,y:0,z:z-d/2},max:{x:x+w/2,y:coverHeight(w,d),z:z+d/2}
 })));
+function deckPlate(shade,x,y,z,w,h,d){
+  // The camera always stays above the deck, so only the upper face is needed.
+  return touch?mesh(arena,"floorStripe",shade,x,y+h/2,z,w,1,d):
+    box(arena,shade,x,y,z,w,h,d);
+}
 function makeArena(n) {
   if (arena) {
     for(const item of arena.children) if(item.isInstancedMesh){
@@ -448,6 +453,9 @@ function makeArena(n) {
   arena=group(scene); actorLayer=group(scene); effectLayer=group(scene);
   const sky=[0x12353b,0x132831,0x31212b][n];
   scene.background=new T.Color(sky); scene.fog=new T.Fog(sky,31,105);
+  // Reuse the same shader variant. The weapon camera ends at 12, well
+  // before the world fog starts at 31.
+  if(touch) viewScene.fog=scene.fog;
   const atmosphere=new T.SphereGeometry(85,32,16);
   const dome=new T.Mesh(atmosphere,touch?mobileSkyMaterial(atmosphere,sky):new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms:{haze:{value:new T.Color(sky)},upper:{value:new T.Color(0x081721)}},
@@ -465,18 +473,18 @@ function makeArena(n) {
       }`
   }));
   dome.renderOrder=touch?10:-10; scene.add(dome); arena.sky=dome;
-  box(arena,0x17252e,0,-.75,0,34,1.25,24);
-  box(arena,0x151f28,0,-2.1,0,35,1.35,25);
+  if(!touch) box(arena,0x151f28,0,-2.1,0,35,1.35,25);
   for (let ix=0;ix<12;ix++) for(let iz=0;iz<8;iz++) {
     const shade=[0x2c4249,0x324950,0x293d46,0x364b50][(ix*23+iz*17+ix*iz)%4];
     const x=(ix-5.5)*2.79,z=(iz-3.5)*2.96;
-    box(arena,shade,x,-.1,z,2.74,.19,2.9).material=textured(shade,false);
-    box(arena,0x516067,x+.68,.006,z-1.18,1.22,.009,.025);
+    deckPlate(shade,x,-.1,z,2.74,.19,2.9).material=textured(shade,false);
+    deckPlate(0x516067,x+.68,.006,z-1.18,1.22,.009,.025);
     if((ix+iz)%3===0){
-      box(arena,0x283338,x-1.19,.014,z+.79,.17,.025,.52);
-      box(arena,0x6b8490,x-1.19,.035,z+.63,.095,.014,.075);
+      deckPlate(0x283338,x-1.19,.014,z+.79,.17,.025,.52);
+      deckPlate(0x6b8490,x-1.19,.035,z+.63,.095,.014,.075);
     }
   }
+  deckPlate(0x17252e,0,-.75,0,34,1.25,24);
   for (const side of [-1,1]) {
     box(arena,color.dark,side*17.2,.22,0,.85,1.1,24);
     box(arena,color.gold,side*16.9,.8,0,.08,.07,23,true);
@@ -578,11 +586,12 @@ function makeLandmark(parent,index) {
   }
   mesh(parent,"oct",shade,0,index===1?9:8.7,-15.2,index===1?.63:1.42,index===1?3.2:1.57,.56,true);
 }
-// A box face has one normal. Evaluate the arena's fixed Lambert lights once
-// per vertex; retain the original texture, fog and tone map per pixel.
+// Flat faces have constant lighting. Grade them once per vertex. For brushed
+// panels interpolate between the two ends of the grayscale grain texture.
 function mobilePanelMaterial(){
-  const mat=new T.MeshBasicMaterial({map:panelGrain});
+  const mat=new T.MeshBasicMaterial({map:panelGrain,toneMapped:false});
   mat.onBeforeCompile=shader=>{
+    shader.uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
     const lightColor=(light,shade=light.color)=>shade.clone().multiplyScalar(light.intensity/Math.PI);
     shader.uniforms.panelSky={value:lightColor(skyLight)};
     shader.uniforms.panelGround={value:lightColor(skyLight,skyLight.groundColor)};
@@ -590,17 +599,33 @@ function mobilePanelMaterial(){
     shader.uniforms.panelRim={value:lightColor(dawnLight)};
     shader.uniforms.keyDir={value:artLight.position.clone().normalize()};
     shader.uniforms.rimDir={value:dawnLight.position.clone().normalize()};
-    shader.vertexShader="attribute float panelType; varying float vPanelType; uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;\n"+
+    shader.vertexShader=`
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      attribute float panelType;
+      varying float vPanelType;
+      varying vec3 grainDelta;
+      uniform vec3 panelSky,panelGround,panelKey,panelRim,keyDir,rimDir;
+      vec3 grade(vec3 v){return sRGBTransferOETF(vec4(ACESFilmicToneMapping(v),1.)).rgb;}
+    `+
       shader.vertexShader.replace("#include <color_vertex>",`
         #include <color_vertex>
         vPanelType=panelType;
         vec3 faceDir=normalize(mat3(instanceMatrix)*normal);
-        if(panelType<1.5) vColor.xyz*=mix(panelGround,panelSky,.5+.5*faceDir.y)
-          +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.);
+        grainDelta=vec3(0.);
+        if(panelType<1.5){
+          vec3 light=vColor.rgb*(mix(panelGround,panelSky,.5+.5*faceDir.y)
+            +panelKey*max(dot(faceDir,keyDir),0.)+panelRim*max(dot(faceDir,rimDir),0.));
+          vColor.rgb=grade(light);
+          if(panelType>.5){
+            vec3 lo=grade(light*.66);
+            grainDelta=(vColor.rgb-lo)/.34;
+          }
+        }else vColor.rgb=sRGBTransferOETF(vec4(vColor.rgb,1.)).rgb;
       `);
-    shader.fragmentShader="varying float vPanelType;\n"+shader.fragmentShader
-      .replace("#include <map_fragment>","if(vPanelType>.5 && vPanelType<1.5) diffuseColor*=texture2D(map,vMapUv);")
-      .replace("#include <tonemapping_fragment>","if(vPanelType<1.5) gl_FragColor.rgb=toneMapping(gl_FragColor.rgb);");
+    shader.fragmentShader="varying float vPanelType; varying vec3 grainDelta;\n"+shader.fragmentShader
+      .replace("#include <map_fragment>","")
+      .replace("#include <colorspace_fragment>","if(vPanelType>.5 && vPanelType<1.5) gl_FragColor.rgb+=grainDelta*(texture2D(map,vMapUv).r-1.);");
   };
   return mat;
 }
@@ -608,7 +633,8 @@ function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
-    const key=touch&&item.geometry===shape("box")?"panels":item.geometry.id+":"+(family||item.material.id);
+    const key=touch&&(item.geometry===shape("box")||item.geometry===shape("floorStripe"))?
+      "panels:"+item.geometry.id:item.geometry.id+":"+(family||item.material.id);
     if(!batches.has(key)) batches.set(key,[]);
     item.updateMatrix();
     batches.get(key).push(item);
@@ -616,7 +642,8 @@ function batchStatic(parent) {
   for(const items of batches.values()){
     if(items.length<2) continue;
     const first=items[0], family=first.material.userData.mobileBatch;
-    const panel=touch&&first.geometry===shape("box");
+    const floor=touch&&first.geometry===shape("floorStripe");
+    const panel=touch&&(floor||first.geometry===shape("box"));
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
       const neutral=panel?mobilePanelMaterial():first.material.clone();
@@ -631,6 +658,7 @@ function batchStatic(parent) {
       geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
     }
     const batch=new T.InstancedMesh(geometry,family?cache.get(id):first.material,items.length);
+    if(floor) batch.renderOrder=2;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -922,9 +950,11 @@ function rifleModel(g,mag,action) {
   sculpt(g,"scope mount",dark,[[-.795,.107],[-.61,.107],[-.586,.145],[-.614,.172],[-.764,.171],[-.789,.149]],.143,.012);
   turned(g,"rounded scope",dark,[[.053,-.817],[.068,-.817],[.075,-.802],[.075,-.785],[.059,-.773],[.058,-.681],[.067,-.67],[.067,-.644],[.058,-.633],[.050,-.633],[.05,-.669],[.047,-.782],[.053,-.817]],0,.218);
   turned(g,"optic rear ring",steel,[[.050,-.656],[.064,-.656],[.068,-.649],[.067,-.636],[.058,-.629],[.050,-.629],[.050,-.656]],0,.218);
-  const optic=hardware(g,"optic lens",steel,0,.218,-.781,.049,.007);
-  if(!cache.has("optic haze")) cache.set("optic haze",new T.MeshBasicMaterial({color:gunFinish.glass,transparent:true,opacity:.18,depthWrite:false}));
-  optic.material=cache.get("optic haze");
+  if(!touch){
+    const optic=hardware(g,"optic lens",steel,0,.218,-.781,.049,.007);
+    if(!cache.has("optic haze")) cache.set("optic haze",new T.MeshBasicMaterial({color:gunFinish.glass,transparent:true,opacity:.18,depthWrite:false}));
+    optic.material=cache.get("optic haze");
+  }
   const dial=hardware(g,"optic dial",steel,.078,.219,-.718,.024,.031);
   dial.rotation.y=Math.PI/2;
   mesh(g,"sphere",0xff6434,0,.218,-.790,.014,.014,.014,true);
@@ -936,7 +966,7 @@ function rifleModel(g,mag,action) {
     gc.position.set(side*.06,-.066-i*.047,.021-i*i*.006);
     gc.rotation.x=-i*.2;
   }
-  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57);
+  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57,touch);
   return {muzzle:-1.53,sight:.218,magY:-.113,magZ:-.654};
 }
 function pistolModel(g,mag,action) {
@@ -1003,6 +1033,38 @@ function gloveModel(parent,side) {
   return h;
 }
 const weaponRigs=new Map(),handTemplates=new Map();
+// A triangle facing away from every point in this sphere cannot be seen
+// during normal recoil. Keep the rest of the indices for reloads and ADS.
+const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
+function partitionGunFaces(geo,eye){
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
+  const points=geo.attributes.position,ids=geo.index.array;
+  const ordered=new ids.constructor(ids.length);
+  let front=0,back=ids.length;
+  for(let i=0;i<ids.length;i+=3){
+    a.fromBufferAttribute(points,ids[i]);
+    b.fromBufferAttribute(points,ids[i+1]).sub(a);
+    c.fromBufferAttribute(points,ids[i+2]).sub(a);
+    n.crossVectors(b,c);
+    const away=n.dot(eye)-n.dot(a)<-eyeMargin*n.length();
+    const offset=away?(back-=3):front;
+    ordered[offset]=ids[i]; ordered[offset+1]=ids[i+1]; ordered[offset+2]=ids[i+2];
+    if(!away) front+=3;
+  }
+  ids.set(ordered);
+  geo.index.needsUpdate=true;
+  return geo.userData.hip={eye:eye.clone(),count:front};
+}
+function selectGunFaces(){
+  held.updateMatrixWorld(true);
+  for(const obj of gunRig.solids){
+    const geo=obj.geometry;
+    localEye.setFromMatrixPosition(inversePose.copy(obj.matrixWorld).invert());
+    const hip=geo.userData.hip||partitionGunFaces(geo,localEye);
+    const near=hip.eye.distanceToSquared(localEye)<eyeMargin*eyeMargin;
+    geo.setDrawRange(0,near?hip.count:geo.index.count);
+  }
+}
 function attachHands(g){
   return [1,-1].map(side=>{
     if(!handTemplates.has(side)){
@@ -1045,7 +1107,11 @@ function modelGun(slot) {
     if(obj.geometry?.userData.indicators) gauge.geometry=obj.geometry;
   });
   const hands=attachHands(g);
-  gunRig={g,action,magazine,hands,flash,flashLight,gauge,...data};
+  const solids=[];
+  if(touch) g.traverse(obj=>{
+    if(obj.geometry?.userData.rigidBatch&&obj.geometry.index?.count>=300&&obj.material.side===T.FrontSide) solids.push(obj);
+  });
+  gunRig={g,action,magazine,hands,flash,flashLight,gauge,solids,...data};
   weaponRigs.set(id,gunRig);
 }
 function instrumentWeapon(g,action,slot,tier){
@@ -1156,22 +1222,42 @@ function finishWeapon(g,action,slot,tier) {
     safety.rotation.y=Math.PI/2;
   }
 }
-function stamp(parent,text,x,y,z) {
+function stamp(parent,text,x,y,z,lens=false) {
   if(!document.createElement) return;
   const id="stamp:"+text;
   if(!cache.has(id)){
-    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=48;
+    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?64:48;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
     ctx.fillText(text,6,21,243);
     ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
     for(let i=0;i<24;i++) ctx.fillRect(82+i*7,37,i%3===0?4:2,6);
+    if(lens){
+      ctx.fillStyle="rgba(104,173,171,.18)";
+      ctx.fillRect(0,48,256,16);
+    }
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
     cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
   }
-  const decal=new T.Mesh(new T.PlaneGeometry(.167,.031),cache.get(id));
-  decal.rotation.y=Math.sign(x)*Math.PI/2;
-  decal.position.set(x,y,z); parent.add(decal);
+  const geoId=id+":mesh";
+  if(!cache.has(geoId)){
+    const plane=new T.PlaneGeometry(.167,.031);
+    plane.rotateY(Math.sign(x)*Math.PI/2).translate(x,y,z);
+    if(lens){
+      const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
+      const uv=plane.attributes.uv;
+      for(let i=0;i<uv.count;i++) uv.setY(i,.25+.75*uv.getY(i));
+      for(let i=0;i<glass.attributes.uv.count;i++) glass.attributes.uv.setXY(i,.5,.125);
+      const combined=new T.BufferGeometry();
+      for(const name of ["position","normal","uv"]){
+        const a=plane.attributes[name],b=glass.attributes[name];
+        combined.setAttribute(name,new T.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+      }
+      combined.setIndex([...plane.index.array,...Array.from(glass.index.array,i=>i+4)]);
+      cache.set(geoId,combined);
+    }else cache.set(geoId,plane);
+  }
+  parent.add(new T.Mesh(cache.get(geoId),cache.get(id)));
 }
 const enemyModels=new Map();
 function enemyTemplate(type){
@@ -1424,6 +1510,8 @@ function primeMobileArena(){
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
   held.rotation.set(0,.24,.084);
+  animateReload({slot:0,reload:0,muzzle:0});
+  selectGunFaces();
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   warmEncounterAssets(previewAssets);
@@ -1434,7 +1522,7 @@ function primeMobileArena(){
 }
 function openingRatio(){
   const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(144000));
+  let ratio=Math.min(mobileRatio,mobileCeiling(120000));
   if(preview?.fence){
     const gl=renderer.getContext();
     // A menu frame still in the queue signals a slow start. Set the budget
@@ -1563,6 +1651,21 @@ function prepareEffects(assets){
   assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
   effectLayer.add(assets.sparkMesh);
 }
+function primeDrawPaths(){
+  // Three uploads each geometry's full buffers before drawing its range.
+  // A few triangles suffice to initialize each rig's vertex layout.
+  const ranges=new Map();
+  function limit(obj){
+    const geo=obj.geometry;
+    if(!geo?.userData.rigidBatch||ranges.has(geo)) return;
+    ranges.set(geo,geo.drawRange.count);
+    geo.setDrawRange(0,Math.min(36,geo.drawRange.count));
+  }
+  actorLayer.traverse(limit);
+  held.traverse(limit);
+  try{ drawLayers(); }
+  finally{ for(const [geo,count] of ranges) geo.setDrawRange(0,count); }
+}
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
   const key=assets.index+":"+tier+":"+assets.elite;
@@ -1605,11 +1708,7 @@ function warmEncounterAssets(assets){
     damageOverlay.material.uniforms.strength.value=0;
     damageOverlay.visible=true;
     try{
-      renderer.autoClear=true;
-      renderer.render(scene,camera);
-      renderer.autoClear=false;
-      renderer.clearDepth();
-      renderer.render(viewScene,viewCamera);
+      primeDrawPaths();
     }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
     for(const pool of instances) pool.count=0;
     assets.sparkMesh.visible=false;
@@ -1675,7 +1774,7 @@ function advance() {
 }
 function beginBossArrival(boss,chapter){
   if(touch&&run.index===2&&slowWindows>0){
-    const budget=slowWindows>=3?.44:.50;
+    const budget=slowWindows>=6?.40:slowWindows>=3?.44:.50;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
@@ -2828,6 +2927,7 @@ function poseCamera(dt) {
   gunRig.flash.scale.setScalar(.65+p.muzzle*9);
   gunRig.flash.rotation.z=run.clock*9;
   gunRig.flashLight.intensity=p.muzzle*92;
+  if(touch) selectGunFaces();
   for(const casing of p.cases){
     casing.age+=dt;
     casing.g.position.x=casing.x+casing.age*(.7+casing.age);
@@ -2841,6 +2941,13 @@ function poseCamera(dt) {
     spareCases.push(casing);
   }
 }
+function drawLayers(){
+  renderer.autoClear=true;
+  renderer.render(scene,camera);
+  renderer.autoClear=false;
+  renderer.clearDepth();
+  renderer.render(viewScene,viewCamera);
+}
 function renderFrame(previewSparks){
   if(touch){
     cullArena();
@@ -2849,11 +2956,7 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
-  renderer.autoClear=true;
-  renderer.render(scene,camera);
-  renderer.autoClear=false;
-  renderer.clearDepth();
-  renderer.render(viewScene,viewCamera);
+  drawLayers();
 }
 function step(dt,present=true) {
   const p=run.player;
