@@ -1,7 +1,7 @@
-name: Check Eclipse Front bug fixes
+name: Check Eclipse Front recovery and controls
 on:
   push:
-    branches: [qa/eclipse-front-combat-fixes]
+    branches: [qa/eclipse-front-reliability]
 permissions:
   contents: read
 jobs:

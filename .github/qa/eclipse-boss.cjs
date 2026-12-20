@@ -18,11 +18,54 @@ async function benchmark(browser, candidate) {
       const file=new URL(route.request().url()).pathname.split('/').at(-1)||'index.html'; const type=file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/javascript'; await route.fulfill({status:200,contentType:type+'; charset=utf-8',body:fs.readFileSync('eclipse-front/'+file)});
     });
     assert.equal((await page.goto(address)).status(),200);
+    await page.locator('#forge').tap();
+    await page.getByRole('button',{name:'돌아가기',exact:true}).tap();
+    assert.ok(await page.locator('#forge').isVisible());
+    await page.locator('#deploy').tap();
+    await page.getByRole('button',{name:'돌아가기',exact:true}).tap();
     await page.locator('#deploy').tap();
     await page.getByRole('button',{name:'진입',exact:true}).tap();
     assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'true');
 
     if(candidate){
+      const touchState=await page.evaluate(()=>({health:run.player.hp,wave:run.wave,charge:run.player.charges}));
+      const lossExtension=await page.evaluate(()=>{
+        window.testContext=renderer.getContext().getExtension('WEBGL_lose_context');
+        if(!testContext)return false;
+        testContext.loseContext(); return true;
+      });
+      assert.ok(lossExtension,'Chromium context-loss extension unavailable');
+      await page.getByRole('heading',{name:'3D 화면 복구'}).waitFor({state:'visible'});
+      assert.ok(await page.locator('#graphics-resume').isDisabled());
+      await page.evaluate(()=>testContext.restoreContext());
+      await page.waitForFunction(()=>!document.getElementById('graphics-resume').disabled);
+      await page.locator('#graphics-resume').tap();
+      assert.deepEqual(await page.evaluate(()=>({health:run.player.hp,wave:run.wave,charge:run.player.charges})),touchState);
+      assert.equal(await page.locator('#hud').getAttribute('inert'),null);
+      await page.setViewportSize({width:839,height:412});
+      assert.ok(await page.evaluate(()=>{
+        const visible=id=>{const r=document.getElementById(id).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;};
+        return visible('stick')&&visible('touch-fire')&&visible('pause');
+      }));
+      await page.setViewportSize({width:412,height:839});
+      await page.locator('#auto').tap();
+      assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'false');
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('eclipse-front-save-v1')).autoAim),false);
+      await page.locator('#auto').tap();
+      const bearing=await page.evaluate(()=>{
+        advance();
+        const node=run.objective.nodes[0];
+        input.yaw=Math.atan2(node.x-run.player.x,run.player.z-node.z)+Math.PI;
+        poseCamera(0); updateHud();
+        const result=[$('bearing').hidden,$('bearing').textContent];
+        const blocker={x:0,z:0,g:{rotation:{y:0}}};
+        if(!shieldCovers(blocker,{x:0,z:5}) || shieldCovers(blocker,{x:0,z:-5})) throw Error('Shield angle');
+        start(0);
+        return result;
+      });
+      assert.equal(bearing[0],false);
+      assert.match(bearing[1],/점령.*m/);
+      console.log('RECOVERY '+JSON.stringify({webglRestored:true,landscape:true,prefs:true,offscreenGoal:true,shieldAngle:true}));
       const stick=await page.locator('#stick').boundingBox();
       const session=await page.context().newCDPSession(page);
       const point={x:Math.round(stick.x+stick.width*.74),y:Math.round(stick.y+stick.height*.5)};

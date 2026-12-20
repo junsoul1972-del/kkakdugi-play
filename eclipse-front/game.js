@@ -62,6 +62,8 @@ show("touch", touch);
 const input = { shoot:false, tap:0, ads:false, auto:touch, stickX:0, stickY:0, yaw:0, pitch:0, lock:false, manualLook:0 };
 const medals=["완수","신속 대응","무수리"];
 let drag=null, stickId=null, fireId=null;
+let persistenceAvailable=true;
+const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function readProfile(saved) {
   const data=saved&&typeof saved==="object"?saved:{};
   const integer=(value,max)=>Number.isSafeInteger(value)?clamp(value,0,max):0;
@@ -77,13 +79,23 @@ function readProfile(saved) {
     weapon:integer(data.weapon,5),armor:integer(data.armor,5),pulse:integer(data.pulse,5),
     talent:talents.some(perk=>perk.key===data.talent)?data.talent:"",
     relic:Number.isInteger(data.relic)&&data.relic>=0&&data.relic<cleared?data.relic:-1,
-    muted:data.muted===true
+    muted:data.muted===true,autoAim:typeof data.autoAim==="boolean"?data.autoAim:null
   };
 }
 let profile=readProfile();
-try { profile=readProfile(JSON.parse(localStorage.getItem("eclipse-front-save-v1"))); } catch {}
+try {
+  const raw=localStorage.getItem("eclipse-front-save-v1");
+  if(raw) try { profile=readProfile(JSON.parse(raw)); } catch {}
+} catch { persistenceAvailable=false; }
+input.auto=profile.autoAim??touch;
 function save() {
-  try { localStorage.setItem("eclipse-front-save-v1", JSON.stringify(profile)); } catch {}
+  try { localStorage.setItem("eclipse-front-save-v1", JSON.stringify(profile)); persistenceAvailable=true; }
+  catch { persistenceAvailable=false; }
+  updateSaveStatus();
+}
+function updateSaveStatus(){
+  show("save-status",!persistenceAvailable);
+  if(!persistenceAvailable) $("save-status").textContent="이 브라우저에서는 진행 기록을 저장할 수 없어.";
 }
 const level = () => 1 + Math.floor(Math.sqrt(profile.xp / 140));
 let audio;
@@ -170,6 +182,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
+let graphicsLost=false, interruptedScreen=null;
 let run, screen = "home", homePanel = "", last = 0;
 const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aqua:0x6dfad7 };
 const cache = new Map();
@@ -247,6 +260,8 @@ function ring(parent, shade, x,y,z, radius) {
 function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 function init3D() {
   renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
+  $("world").addEventListener("webglcontextlost",onGraphicsLost);
+  $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   mobileRatio=Math.min(devicePixelRatio,touch?1.10:1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
@@ -885,13 +900,14 @@ function guardianModel(k) {
 
 function renderHome(panel=homePanel) {
   homePanel=panel;
-  show("home",true); show("hud",false); show("modal",false);
+  show("home",true); show("hud",false); setModal(false);
+  updateSaveStatus();
   $("profile").textContent=`Lv. ${level()}　·　합금 ${profile.credits}　·　작전 ${profile.cleared}/3`;
   $("sound").textContent=profile.muted?"소리 꺼짐":"소리 켜짐";
   show("panel",!!panel);
   const root=$("panel");
   if(panel==="deploy"){
-    root.innerHTML='<h2>작전 선택</h2><div class="operation-art" role="img" aria-label="일식 수호자"></div>'+
+    root.innerHTML='<div class="panel-head"><h2>작전 선택</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="operation-art" role="img" aria-label="일식 수호자"></div>'+
       chapters.map((chapter,i)=>{
         const records=profile.distinctions[i]||[];
         const score=profile.best[i]||records.length?`<div class="record">기록 ${profile.best[i]||"—"}초 · 훈장 ${records.length}/3${profile.eliteBest[i]?" · 정예 "+profile.eliteBest[i]+"초":""}</div>`:"";
@@ -901,7 +917,7 @@ function renderHome(panel=homePanel) {
     root.querySelectorAll("[data-sector]").forEach(button=>button.onclick=()=>start(+button.dataset.sector,button.hasAttribute("data-elite")));
   }
   if(panel==="forge"){
-    root.innerHTML=`<h2>장비 공방</h2><p>합금 ${profile.credits} · 채집한 합금으로 장비를 영구 강화할 수 있어.</p>`+
+    root.innerHTML=`<div class="panel-head"><h2>장비 공방</h2><button class="quiet" data-panel-back>돌아가기</button></div><p>합금 ${profile.credits} · 채집한 합금으로 장비를 영구 강화할 수 있어.</p>`+
       mods.map(mod=>{
         const rank=profile[mod.key], price=mod.price*(rank+1);
         return `<div class="row"><div><h3>${mod.name}　${rank}/${mod.max}</h3><p>${mod.desc}</p></div><button data-mod="${mod.key}" ${rank>=mod.max||profile.credits<price?"disabled":""}>${rank>=mod.max?"최대":price+" 합금"}</button></div>`;
@@ -926,6 +942,8 @@ function renderHome(panel=homePanel) {
       profile.relic=index; save(); renderHome();
     });
   }
+  const back=root.querySelector?.("[data-panel-back]");
+  if(panel&&back) back.onclick=()=>{ renderHome(""); $(panel==="forge"?"forge":"deploy").focus?.(); };
 }
 function enterHome(panel="deploy") {
   retireRunVisuals();
@@ -939,6 +957,7 @@ function start(index,elite=false) {
   catch {
     $("panel").innerHTML="<h2>3D 전장을 열 수 없어</h2><p>이 기기의 브라우저에서 WebGL을 사용할 수 있는지 확인해 줘.</p>"; return;
   }
+  if(graphicsLost){ onGraphicsLost(); return; }
   retireRunVisuals();
   makeArena(index);
   modelGun(0);
@@ -959,7 +978,7 @@ function start(index,elite=false) {
   effectLayer.add(run.sparkMesh);
   if(touch) run.mobileFx=createMobileEffects();
   clearInput(); input.yaw=-.12; input.pitch=-.045;
-  screen="play"; show("home",false); show("modal",false); show("hud",true);
+  screen="play"; show("home",false); setModal(false); show("hud",true);
   $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
   sound(190,.34,.12,"triangle",2.2);
   advance(); poseCamera(0);
@@ -1088,6 +1107,42 @@ function releaseLook() {
   if(document.pointerLockElement===$("world")) document.exitPointerLock?.();
   input.lock=false;
 }
+function setModal(visible){
+  show("modal",visible);
+  $("hud").inert=visible;
+  if(visible){
+    const heading=$("modalbody").querySelector?.("h2");
+    if(heading){ heading.id="modal-title"; heading.tabIndex=-1; heading.focus({preventScroll:true}); }
+  }
+}
+function onGraphicsLost(event){
+  event?.preventDefault();
+  graphicsLost=true;
+  if(interruptedScreen!==null) return;
+  interruptedScreen=screen;
+  screen="graphics"; releaseLook(); clearInput();
+  $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
+  $("graphics-resume").disabled=true;
+  $("graphics-status").textContent="3D 화면이 끊겨 전투를 멈췄어. 화면이 복구되면 이어서 할 수 있어.";
+  show("graphics-recovery",true);
+  $("graphics-title").focus?.({preventScroll:true});
+}
+function onGraphicsRestored(){
+  graphicsLost=false;
+  if(interruptedScreen!==null){
+    $("graphics-status").textContent="3D 화면이 복구됐어.";
+    $("graphics-resume").disabled=false;
+  }
+}
+function exitGraphics(toHome=false){
+  if(interruptedScreen===null||(!toHome&&graphicsLost)) return;
+  screen=interruptedScreen; interruptedScreen=null;
+  show("graphics-recovery",false);
+  $("home").inert=false; $("modal").inert=false;
+  if(toHome){ enterHome(); return; }
+  setModal(screen==="pause"||screen==="upgrade"||screen==="result");
+  if(screen==="play"&&run.ready){ $("world").focus?.(); captureLook(); }
+}
 function bank(credit,xp) {
   if(run.elite) credit=Math.round(credit*1.45);
   profile.credits+=credit; profile.xp+=xp; run.reward+=credit; save();
@@ -1115,7 +1170,7 @@ function finish(victory) {
   screen="result"; releaseLook(); clearInput();
   $("modalbody").innerHTML=`<div class="eyebrow">${chapters[index].area}${elite?" · 정예":""}</div><h2>${victory?"작전 완료":"작전 실패"}</h2><p>처치 ${kills} · 경과 ${Math.round(clock)}초 · 회수 합금 +${victory?run.reward:reward}</p>${firstClear?`<p class="loot">신규 유물 · ${relics[index].name}</p>`:""}${victory?`<p class="loot">훈장 ${profile.distinctions[index].length}/3${earned.length?" · 신규 "+earned.join(", "):""}</p><p>신속 대응 ${chapters[index].par}초 이내 · 무수리 ${run.repairs}회 사용</p>`:""}<div class="actions">
   ${victory && index<2?'<button class="primary" id="next">다음 작전</button>':""}<button id="retry">${victory?"다시 도전":"재도전"}</button><button id="return">전초기지</button><button id="result-forge">공방</button></div>`;
-  show("modal",true);
+  setModal(true);
   const next=$("next"); if(next) next.onclick=()=>start(index+1);
   $("retry").onclick=()=>start(index,elite); $("return").onclick=()=>enterHome();
   $("result-forge").onclick=()=>enterHome("forge");
@@ -1126,23 +1181,27 @@ function offerAugment() {
   $("modalbody").innerHTML=`<div class="eyebrow">구간 ${run.wave} 확보</div><h2>현장 보급 선택</h2>`+
     fieldMods.map(mod=>`<div class="row"><div><h3>${mod.name}</h3><p>${mod.desc}</p></div><button data-field="${mod.key}">장착</button></div>`).join("");
   $("modalbody").querySelectorAll("[data-field]").forEach(button=>button.onclick=()=>equipAugment(button.dataset.field));
-  show("modal",true);
+  setModal(true);
 }
 function equipAugment(key) {
   if(screen!=="upgrade" || !fieldMods.some(mod=>mod.key===key)) return;
   if(key==="armor"){
     run.player.maxHp+=25; run.player.hp+=25;
   }else run.augments[key]++;
-  screen="play"; show("modal",false);
+  screen="play"; setModal(false);
   sound(290,.27,.085,"triangle",2.1);
   advance(); updateHud(); captureLook();
 }
 function pause() {
-  if(screen==="pause"){ screen="play"; show("modal",false); if(run.ready) captureLook(); return; }
+  if(screen==="pause"){ screen="play"; setModal(false); if(run.ready){ $("world").focus?.(); captureLook(); } return; }
   if(screen!=="play") return;
   screen="pause"; releaseLook(); clearInput();
-  $("modalbody").innerHTML='<h2>일시 정지</h2><div class="actions"><button class="primary" id="resume">계속</button><button id="leave">전초기지</button></div>';
-  show("modal",true); $("resume").onclick=pause; $("leave").onclick=()=>enterHome();
+  $("modalbody").innerHTML=`<h2>일시 정지</h2><div class="actions"><button class="primary" id="resume">계속</button><button id="pause-sound">${profile.muted?"소리 켜기":"소리 끄기"}</button><button id="leave">전초기지</button></div>`;
+  setModal(true); $("resume").onclick=pause; $("leave").onclick=()=>enterHome();
+  $("pause-sound").onclick=()=>{
+    profile.muted=!profile.muted; save();
+    $("pause-sound").textContent=profile.muted?"소리 켜기":"소리 끄기";
+  };
 }
 const eyeHeight=1.71;
 function aimVector(yaw,pitch){
@@ -1366,13 +1425,17 @@ function fire(aim) {
   p.hitConfirm=weak?.19:.12;
   let factor=weak?1.48:1;
   if(enemy===run.boss) factor=enemy.stun>0?(weak?2.0:1.2):(weak?1.26:.5);
-  if(enemy.type==="shield" && !weak) factor*=.55;
+  if(enemy.type==="shield" && !weak&&shieldCovers(enemy,p)) factor*=.55;
   const relicBonus=weak&&profile.relic===1?1.19:1;
   const damageValue=w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14);
   const remaining=enemy.hp;
   damage(enemy,damageValue,weak);
   showImpact(enemy,Math.round(Math.min(remaining,damageValue)),weak);
   return true;
+}
+function shieldCovers(enemy,source){
+  const bearing=Math.atan2(source.x-enemy.x,source.z-enemy.z);
+  return Math.cos(bearing-enemy.g.rotation.y)>=.45;
 }
 
 function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
@@ -1581,7 +1644,11 @@ function normalStep(dt) {
   for(const e of run.combatants){
     if(e.hp<=0) continue;
     e.attack-=dt; e.flash=Math.max(0,e.flash-dt);
-    e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
+    const facing=Math.atan2(p.x-e.x,p.z-e.z);
+    if(e.type==="shield"){
+      const delta=facing-e.g.rotation.y;
+      e.g.rotation.y+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-dt*1.85,dt*1.85);
+    }else e.g.rotation.y=facing;
     const d=dist(e,p), aligned=clearLine(e,p);
     if(e.type==="runner"){
       if(e.attack<=0 && d<2 && aligned){
@@ -1735,11 +1802,11 @@ function updateHud() {
       $("goal-track").firstElementChild.style.transform=`scaleX(${progress/100})`;
     }else $("goal").textContent=`${goalInfo[goal.kind].label} ${completed}/${goal.nodes.length}`;
     updateGoalMarkers(goal);
-  }
+  }else show("bearing",false);
   show("bossbar",!!boss);
   if(boss){
     $("bossname").textContent=chapters[run.index].boss;
-    $("phase").textContent=boss.stun>0?"노출":`P${boss.phase}`;
+    $("phase").textContent=`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`;
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
   $("health").textContent=Math.ceil(p.hp)+" / "+p.maxHp;
@@ -1785,6 +1852,7 @@ function updateCombatFeedback(){
 }
 function updateGoalMarkers(goal) {
   const direction=camera.getWorldDirection(new T.Vector3());
+  let visibleMarkers=0, closest=null, nearest=Infinity;
   for(const node of goal.nodes){
     if(node.done||!node.label) continue;
     const spot=new T.Vector3(node.x,1.55,node.z);
@@ -1792,10 +1860,21 @@ function updateGoalMarkers(goal) {
     const projected=spot.project(camera);
     const visible=forward>.2&&Math.abs(projected.x)<.94&&Math.abs(projected.y)<.85;
     node.label.hidden=!visible;
+    const distance=dist(node,run.player);
+    if(distance<nearest){ nearest=distance; closest=node; }
     if(!visible) continue;
+    visibleMarkers++;
     node.label.style.left=`${(projected.x*.5+.5)*100}%`;
     node.label.style.top=`${(.5-projected.y*.5)*100}%`;
-    node.label.textContent=`${goalInfo[goal.kind].label} · ${Math.ceil(dist(node,run.player))}m`;
+    node.label.textContent=`${goalInfo[goal.kind].label} · ${Math.ceil(distance)}m`;
+  }
+  const bearing=$("bearing");
+  bearing.hidden=visibleMarkers>0||!closest;
+  if(!bearing.hidden){
+    const p=run.player, delta=Math.atan2(closest.x-p.x,p.z-closest.z)-input.yaw;
+    const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
+    const arrow=Math.abs(angle)>2.4?"↶":Math.abs(angle)<.28?"↑":angle>0?"→":"←";
+    bearing.textContent=`${arrow} ${goalInfo[goal.kind].label} · ${Math.ceil(nearest)}m`;
   }
 }
 function updateRadar() {
@@ -1873,8 +1952,8 @@ function poseCamera(dt) {
   const fov=67+(zoom-67)*p.adsBlend+(p.dashTime>0?4:0);
   if(Math.abs(camera.fov-fov)>.025){ camera.fov=fov; camera.updateProjectionMatrix(); }
   p.stride+=dt*(p.dashTime>0?18:p.moving?12:2);
-  const bob=Math.sin(p.stride)*sway*(1-p.adsBlend*.83);
-  const shake=run.shake*.022;
+  const bob=reduceMotion.matches?0:Math.sin(p.stride)*sway*(1-p.adsBlend*.83);
+  const shake=reduceMotion.matches?0:run.shake*.022;
   camera.position.set(p.x+Math.cos(input.yaw)*bob*.026,eyeHeight+Math.abs(bob)*.027+(Math.random()-.5)*shake,p.z+Math.sin(input.yaw)*bob*.026);
   camera.rotation.set(input.pitch+p.recoilPitch,-input.yaw-p.recoilYaw,-bob*.006);
   camera.updateMatrixWorld();
@@ -1998,6 +2077,15 @@ function controlCode(event) {
 }
 window.addEventListener("keydown",event=>{
   const code=controlCode(event);
+  if(code==="Tab"&&(screen==="graphics"||screen==="pause"||screen==="upgrade"||screen==="result")){
+    const dialog=$(screen==="graphics"?"graphics-recovery":"modal");
+    const buttons=Array.from(dialog.querySelectorAll("button:not(:disabled)"));
+    const active=buttons.indexOf(document.activeElement);
+    if(buttons.length&&(active<0||(event.shiftKey?active===0:active===buttons.length-1))){
+      event.preventDefault(); buttons[event.shiftKey?buttons.length-1:0].focus();
+    }
+    return;
+  }
   if(code==="Escape"&&!event.repeat){ pause(); return; }
   if(screen!=="play") return;
   const stop=["Space","KeyW","KeyA","KeyS","KeyD","Digit1","Digit2","KeyQ","KeyF","KeyR","KeyM","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"];
@@ -2062,7 +2150,7 @@ function steer(event) {
   input.stickX=dx/size; input.stickY=dz/size;
   stick.firstElementChild.style.transform=`translate(${input.stickX*range}px,${input.stickY*range}px)`;
 }
-stick.onpointerdown=event=>{ if(stickId!==null) return; stickId=event.pointerId; stick.setPointerCapture(stickId); steer(event); };
+stick.onpointerdown=event=>{ if(screen!=="play"||stickId!==null) return; stickId=event.pointerId; stick.setPointerCapture(stickId); steer(event); };
 stick.onpointermove=event=>{ if(stickId===event.pointerId) steer(event); };
 function releaseStick(event){ if(stickId!==event.pointerId) return; stickId=null; input.stickX=0; input.stickY=0; stick.firstElementChild.style.transform=""; }
 stick.onpointerup=releaseStick; stick.onpointercancel=releaseStick; stick.onlostpointercapture=releaseStick;
@@ -2083,12 +2171,17 @@ fireButton.onpointerup=fireButton.onpointercancel=fireButton.onlostpointercaptur
   if(event.type==="pointercancel") input.tap=0;
 };
 $("pause").onclick=pause;
+$("graphics-resume").onclick=()=>exitGraphics();
+$("graphics-home").onclick=()=>exitGraphics(true);
 $("ready").onclick=beginCombat;
 $("gun").onclick=()=>{
   if(screen!=="play") return;
   swap(); poseCamera(0); updateHud();
 };
-function toggleAuto() { input.auto=!input.auto; if(screen==="play") updateHud(); }
+function toggleAuto() {
+  input.auto=!input.auto; profile.autoAim=input.auto; save();
+  if(screen==="play") updateHud();
+}
 $("auto").onclick=toggleAuto;
 $("deploy").onclick=()=>renderHome(homePanel==="deploy"?"":"deploy");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");

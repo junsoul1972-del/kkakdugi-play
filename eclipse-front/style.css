@@ -37,3 +37,20 @@ body.touch #tips{display:none}body.touch .bottom{bottom:8.4rem}body.touch #world
 body.touch #gun{margin-right:4.75rem}
 @media(max-width:800px){#radar{top:8.5rem;left:.5rem;width:5.9rem}#goal{font-size:.68rem}}
 @media(max-width:520px){#bossbar{width:calc(100% - 1rem);top:4.05rem}.bottom{left:.6rem;right:.6rem}.meter{width:43vw}}
+#bearing{position:absolute;top:calc(50% + 2.1rem);left:50%;transform:translateX(-50%);padding:.3rem .55rem;color:#d8fff4;background:#08202aeb;border:1px solid #6cdac280;font-size:.72rem;white-space:nowrap}
+.boss-track{position:relative}.boss-track::before,.boss-track::after{content:"";position:absolute;z-index:1;top:0;bottom:0;width:2px;background:#251826a6}.boss-track::before{left:34%}.boss-track::after{left:68%}
+#save-status{color:#ffce97}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.7rem}.panel-head .quiet{white-space:nowrap}
+#graphics-recovery{position:absolute;inset:0;display:grid;place-items:center;background:#041216e8;padding:1rem;z-index:5}
+#graphics-recovery .panel{width:min(28rem,98%)}
+body.touch .top-actions{right:max(.5rem,env(safe-area-inset-right))}body.touch .mission{left:max(.5rem,env(safe-area-inset-left))}
+body.touch #stick{left:max(1rem,env(safe-area-inset-left));bottom:max(1rem,env(safe-area-inset-bottom))}
+body.touch .touch-actions{right:max(.8rem,env(safe-area-inset-right));bottom:max(1rem,env(safe-area-inset-bottom))}
+body.touch #touch-fire{right:max(1.3rem,env(safe-area-inset-right))}
+@media(orientation:landscape) and (max-height:520px){
+  body.touch .bottom{bottom:1rem;left:8rem;right:12rem;justify-content:space-between}
+  body.touch #gun{margin-right:0}
+  body.touch #touch-fire{right:max(6.1rem,calc(env(safe-area-inset-right) + 5.3rem));bottom:1.4rem}
+  body.touch #bossbar{top:.5rem;width:min(35%,24rem)}
+  body.touch #radar{top:5rem;width:5.2rem}
+}
