@@ -28,6 +28,13 @@ body.touch #tips{display:none}body.touch .bottom{bottom:8.4rem}body.touch #world
 #danger strong{float:right;font-variant-numeric:tabular-nums}#danger .track{height:3px;margin-top:.35rem;background:#71422f}#danger-fill{background:#ff9b68}
 #impact{position:absolute;top:calc(50% - 2.55rem);left:50%;transform:translateX(-50%);color:#e9fff9;text-shadow:0 2px 4px #010a0b;font-weight:800;font-size:.82rem;white-space:nowrap}
 #impact.weak{color:#ffca8b}
+#impact[data-kind="armor"]{color:#aeddff}
+#impact[data-kind="kill"]{color:#ffdb92}
+#boss-arrival{position:absolute;top:27%;left:50%;transform:translateX(-50%);width:min(29rem,89vw);padding:.8rem 1rem 1rem;text-align:center;background:linear-gradient(90deg,#071525b8,#0a1b2aef,#071525b8);border-block:1px solid color-mix(in srgb,var(--arrival-accent,#ffba76) 68%,transparent);box-shadow:0 10px 35px #050d1b85}
+#arrival-status{display:block;color:var(--arrival-accent,#ffba76);font-size:.75rem;letter-spacing:.14em}
+#arrival-name{display:block;margin-top:.28rem;color:#f3f9ff;font-size:clamp(1rem,4vw,1.6rem);line-height:1.2}
+#boss-arrival .track{height:3px;margin-top:.55rem}
+#arrival-progress{background:var(--arrival-accent,#ffba76)}
 #world:focus{outline:none}
 #goal{color:var(--mint);margin-top:.4rem;font-size:.73rem}#goal-track{height:4px;margin-top:.3rem}
 #objective-markers{position:absolute;inset:0;pointer-events:none}.objective-marker{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;padding:.22rem .46rem;color:#e7fff7;background:#071a22e8;border:1px solid #8ff0df8a;font-size:.68rem;box-shadow:0 3px 12px #03111b99}
