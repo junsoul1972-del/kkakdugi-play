@@ -985,9 +985,16 @@ function requestStart(index,elite=false){
   entryPending=true;
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
-  window.setTimeout(()=>{
-    try { start(index,elite); }
+  window.setTimeout(async()=>{
+    try {
+      start(index,elite);
+      if(screen==="play"){
+        $("hud").inert=true;
+        await settleOpening(run);
+      }
+    }
     finally{
+      last=performance.now();
       entryPending=false; show("loading",false);
       if(screen!=="graphics"){
         $("home").inert=false; $("modal").inert=false;
@@ -995,6 +1002,29 @@ function requestStart(index,elite=false){
       }
     }
   },45);
+}
+// Measure actual presentation before starting the clock or enabling auto-fire.
+async function settleOpening(session){
+  const begin=performance.now();
+  let previous=0, slow=0, stable=0;
+  for(let i=0;i<12;i++){
+    const now=await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(screen!=="play"||run!==session||graphicsLost) return;
+    const elapsed=now-previous;
+    previous=now;
+    if(i>=2){
+      if(elapsed>35) slow++;
+      stable=elapsed<=35?stable+1:0;
+      if(slow>=2&&mobileRatio>.50){
+        mobileRatio=.50;
+        renderer.setPixelRatio(mobileRatio);
+        stable=0;
+      }
+      if(stable>=3||now-begin>1300) break;
+    }
+    renderFrame();
+  }
+  renderFrame();
 }
 function start(index,elite=false) {
   if(!Number.isInteger(index)||index<0||index>2||index>profile.cleared||elite&&index>=profile.cleared) return;
@@ -1059,11 +1089,18 @@ function warmEncounterAssets(){
   const key=run.index+":"+tier+":"+run.elite;
   if(!warmedEncounters.has(key)){
     // Upload the visible meshes under the loading panel before the first playable frame.
+    const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
+    rifle.flash.visible=pistol.flash.visible=true;
+    const instances=[run.sparkMesh,...Object.values(run.mobileFx.pools)];
+    for(const pool of instances) pool.count=1;
     renderer.autoClear=true;
     renderer.render(scene,camera);
     renderer.autoClear=false;
     renderer.clearDepth();
     renderer.render(viewScene,viewCamera);
+    for(const pool of instances) pool.count=0;
+    rifle.flash.visible=pistol.flash.visible=false;
+    viewScene.remove(casing);
     const gl=renderer.getContext();
     if(!gl.isContextLost()){
       gl.finish();
@@ -2225,8 +2262,8 @@ function presentCombat(dt){
   }
 }
 function frame(ms){
-  const elapsed=ms-last; last=ms;
-  if(screen==="play"){
+  const elapsed=Math.max(0,ms-last); last=ms;
+  if(screen==="play"&&!entryPending){
     if(run.ready){
       adjustMobileResolution(elapsed);
       let remaining=Math.min(.066,elapsed/1000||0);
