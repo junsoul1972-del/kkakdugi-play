@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','6455a05:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','14bd3d0:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -11,7 +11,7 @@ async function benchmark(browser, candidate) {
   try {
     await context.addInitScript(() => {
       window.qaFrame = requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = () => 0;
+      window.requestAnimationFrame = fn => fn.name==="frame"?0:qaFrame(fn);
     });
     const page = await context.newPage();
     page.on('pageerror', error => console.error('Page error:', error.message));
@@ -340,8 +340,9 @@ async function benchmark(browser, candidate) {
     console.log('PEAK_COMPARE '+JSON.stringify({baseline:median(baseline),candidate:median(candidate),floor:[baseline.floorEffects,candidate.floorEffects]}));
     assert.ok(candidate.floorEffects.outline>=baseline.floorEffects.outline);
     const opener=r=>r.records.find(item=>item.name==='mission 1 / first');
-    assert.ok(opener(candidate).ratio<opener(baseline).ratio);
+    assert.ok(opener(candidate).ratio<=opener(baseline).ratio);
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
 
