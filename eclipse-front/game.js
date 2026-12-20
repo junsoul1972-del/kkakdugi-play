@@ -544,7 +544,10 @@ function batchStatic(parent) {
     if(touch&&family&&items.length>=32){
       // Keep the original transforms separate from the visible subset.
       if(!first.geometry.boundingSphere) first.geometry.computeBoundingSphere();
-      const bounds=items.map(item=>first.geometry.boundingSphere.clone().applyMatrix4(item.matrix));
+      const bounds=items.map(item=>{
+        const sphere=first.geometry.boundingSphere.clone().applyMatrix4(item.matrix);
+        return {sphere,base:sphere.radius};
+      });
       batch.frustumCulled=false;
       (parent.userData.mobileBatches??=[]).push({
         batch,bounds,indices:new Int32Array(items.length).fill(-1),
@@ -557,15 +560,28 @@ function batchStatic(parent) {
   }
 }
 const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
+const cullOrigin=new T.Vector3(),cullFacing=new T.Quaternion();
+const cullTravel=1.25,cullTurn=.34;
 function cullArena(){
   const batches=arena.userData.mobileBatches;
   if(!batches) return;
+  // Expand each bound by the maximum displacement in camera space
+  // over a short move or turn. Keep the instance buffers static inside it.
+  if(batches.fov===camera.fov&&batches.aspect===camera.aspect&&
+    cullOrigin.distanceToSquared(camera.position)<=cullTravel*cullTravel&&
+    Math.abs(cullFacing.dot(camera.quaternion))>=Math.cos(cullTurn/2)) return;
+  cullOrigin.copy(camera.position);
+  cullFacing.copy(camera.quaternion);
+  batches.fov=camera.fov; batches.aspect=camera.aspect;
+  const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
   for(const {batch,bounds,indices,matrices,colors} of batches){
     let visible=0,changed=false;
     for(let i=0;i<bounds.length;i++){
-      if(!arenaFrustum.intersectsSphere(bounds[i])) continue;
+      const {sphere,base}=bounds[i];
+      sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
+      if(!arenaFrustum.intersectsSphere(sphere)) continue;
       if(indices[visible]!==i){
         changed=true;
         indices[visible]=i;
