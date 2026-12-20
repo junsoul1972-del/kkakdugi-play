@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','039ca2d:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','540b27f:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -177,11 +177,24 @@ async function benchmark(browser, candidate) {
       });
       console.log('ARRIVAL '+JSON.stringify(arrival));
     }
-    const report = await page.evaluate(async () => {
+    const report = await page.evaluate(async (full) => {
       let random = 128928;
       Math.random = () => { random = (Math.imul(1664525,random)+1013904223)>>>0; return random/4294967296; };
       profile.muted = true;
-      const records=[];
+      const records=[],intervals=[],fullTimes=[],counts={};let lastFrame=0,previousPhase=0;
+      async function playFrame(){
+        const ms=await new Promise(r=>qaFrame(r)),dt=ms-lastFrame;
+        const phase=run.boss?.phase||0;
+        if(lastFrame){
+          adjustMobileResolution(dt);
+          if(previousPhase===3&&run.index===2)intervals.push(dt);
+          fullTimes.push(dt);
+        }
+        lastFrame=ms;previousPhase=phase;
+        const key=[run.index,run.wave,phase].join('/');
+        counts[key]=(counts[key]||0)+1;
+        activeFrame();renderFrame();
+      }
       function exposed(target, position=run.player) {
         const from = new T.Vector3(position.x,eyeHeight,position.z);
         const delta=weakPoint(target).sub(from);
@@ -277,19 +290,19 @@ async function benchmark(browser, candidate) {
         let last=0;
         for(let i=0;i<25;i++){
           const time=await new Promise(resolve=>qaFrame(resolve));
-          if(last&&i>5)elapsed.push(time-last);
+          if(last&&i>5)elapsed.push(time-last);if(last&&mode==="run"&&run.index===2&&run.boss?.phase===3)intervals.push(time-last);
           if(last&&mode==='run')adjustMobileResolution(time-last);
           last=time;
           if(mode==='run')activeFrame();
           renderer.info.reset(); renderFrame();
           if(i>5){calls.push(renderer.info.render.calls);pixels.push(renderer.getPixelRatio());}
         }
-        renderer.info.autoReset=true;
+        renderer.info.autoReset=true;if(mode==="run"){lastFrame=last;previousPhase=run.boss?.phase||0;}
         const percentile=(values,p)=>values.slice().sort((a,b)=>a-b)[Math.ceil(values.length*p)-1];
         records.push({name,p50:percentile(elapsed,.5),p95:percentile(elapsed,.95),calls:percentile(calls,.5),ratio:percentile(pixels,.5)});
       }
       async function runChapter(chapter) {
-        const samples=new Set();
+        const samples=new Set();lastFrame=0;previousPhase=0;
         if(!(chapter===0&&run.index===0&&run.wave===1&&run.clock===0&&screen==='play')) start(chapter);
         for(let n=0;n<11000;n++){
           if(screen==='result') return run.boss?.hp===0&&run.player.hp>0;
@@ -307,7 +320,7 @@ async function benchmark(browser, candidate) {
             samples.add('boss '+phase); await sample('boss '+(chapter+1)+' phase '+phase);
             observeBoss=false; input.auto=true;
           }
-          activeFrame();
+          if(full||chapter===2&&phase===3)await playFrame();else{activeFrame();lastFrame=0;}
         }
         return false;
       }
@@ -328,6 +341,9 @@ async function benchmark(browser, candidate) {
         }
         if(!passed)throw Error(JSON.stringify({chapter, screen, wave:run.wave,hp:run.player.hp,boss:run.boss?.hp,clock:run.clock,nodes:run.objective?.nodes.map(n=>n.done),enemies:run.combatants.map(e=>[e.type,e.hp,e.x,e.z]),player:[run.player.x,run.player.z],records}));
       }
+      const sorted=intervals.slice().sort((a,b)=>a-b);
+      const finalPhase={count:sorted.length,p95:sorted[Math.ceil(.95*sorted.length)-1],max:sorted.at(-1),over100:sorted.filter(x=>x>=100).length,frames:fullTimes.length,counts};
+      if(!sorted.length)throw Error("no phase 3");
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
       start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }
       if(run.boss.arrival){ stepBossArrival(run.boss,3); visualStep(.8); }
@@ -341,8 +357,8 @@ async function benchmark(browser, candidate) {
       for(let i=0;i<3;i++) await sample('enraged phase 3 overlap','overlap');
       const pools=run.mobileFx?.pools;
       const floorEffects={fill:pools?(pools.discs.count+pools.bands.count+pools.lines.count):null,outline:pools?(pools.borders.count+pools.rails.count):null};
-      return {cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
-    });
+      return {finalPhase,cleared:profile.cleared,pressure,records,floorEffects,device:[innerWidth,innerHeight,navigator.maxTouchPoints]};
+    },candidate);
     console.log((candidate?'CANDIDATE ':'BASELINE ')+JSON.stringify(report));
     assert.deepEqual(issues,[]);assert.equal(report.cleared,3);
     assert.equal(report.pressure,6);

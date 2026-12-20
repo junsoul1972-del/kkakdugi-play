@@ -1,13 +1,13 @@
 name: Measure mobile frame pacing
 on:
   push:
-    branches: [qa/eclipse-opening-v12]
+    branches: [qa/eclipse-opening-v13]
 permissions:
   contents: read
 jobs:
   full-run:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,6 +20,7 @@ jobs:
         run: node .github/qa/eclipse-cold.cjs
       - name: Play all chapters through enraged phase three
         run: node .github/qa/eclipse-boss.cjs
+
 
 
 
