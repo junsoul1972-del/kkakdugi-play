@@ -585,7 +585,11 @@ function makeArena(n) {
     }
     for(let i=0;i<15;i++){
       const x=side*(23+(i*17%24)), z=i*5.2-47, h=12+(i*19%29);
-      box(arena,0x182d37,x,-10,z,3.2+i%4,h,3.9);
+      mesh(arena,"mast",0x243743,x,-10,z,3.2+i%4,h,3.9);
+      const roof=h*.5-10;
+      mesh(arena,"post",0x14232a,x,roof,z,3+i%4,.67,3.7);
+      mesh(arena,"post",0x506573,x,roof+.83,z,.22,1.66,.22);
+      mesh(arena,"post",0xff9763,x,roof+1.72,z,.2,.15,.2,true);
       box(arena,0x29434a,x+side*1.8,-10,z-1.5,.65,h*.98,.52);
       box(arena,i%3?0x54b7a8:0xffa852,x-side*2,-9,z+.8,.10,h*.63,.079,true);
     }
@@ -611,6 +615,7 @@ function makeArena(n) {
       const cable=mesh(arena,"post",0x35434a,anchor+dx*.5,7.05,-14.5,.064,Math.hypot(dx,dy),.064);
       cable.rotation.z=-Math.atan2(dx,dy);
     }
+    mesh(arena,"post",0x4e6571,anchor-side*5.38,4.68,-14.5,.26,10.4,.26).rotation.z=Math.PI/2;
     for(const y of [1.25,1.58])mesh(arena,"post",0x636e73,side*9,y,-16,.28,18,.28).rotation.z=Math.PI/2;
   }
   for(const side of [-1,1]){
@@ -641,7 +646,9 @@ function makeArena(n) {
     for(const edge of [-1,1]){
       box(arena,0xffbe69,x+w*.4*edge,h*.53,front+.12,.063,h*.19,.024,true);
       mesh(arena,"post",0x687178,x+w*.4*edge,h*.5,front+.035,.16,h*.85,.16);
-      box(arena,0x2f535d,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
+      shell(arena,0x48616a,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
+      for(const y of [.23,.79])mesh(arena,"post",0xa3acac,x+w*.4*edge,h*y,front+.114,.069,.04,.069).rotation.x=Math.PI/2;
+      for(let j=0;j<3;j++)box(arena,0x212e36,x+(w*.5+.05)*edge,h*(.44+.093*j),z,.018,h*.037,d*.43);
     }
     for(let i=0;i<5;i++) box(arena,0x314752,x-w*.31+i*w*.15,h+.027,z,w*.065,.017,d*.76);
   }
@@ -1406,9 +1413,15 @@ function gloveModel(parent,side) {
   sleeve.rotation.set(.33,0,side*-.20);
   const cuff=turned(h,"glove cuff",0x1a2428,[[.059,-.034],[.067,-.032],[.071,-.018],[.073,.019],[.065,.031]],side*.024,-.059,.087);
   cuff.rotation.x=-.28;
+  for(let i=0;i<3;i++){
+    const band=turned(h,"ribbed wrist",i===1?0x687476:0x1d2b2f,[[.071,-.005],[.078,-.004],[.078,.004],[.071,.005]],side*.024,-.057-i*.005,.078+i*.014);
+    band.rotation.x=-.28;
+  }
+  shell(h,0x202829,side*.055,.005,.011,.036,.113,.13).rotation.z=-side*.17;
+  for(let j=0;j<3;j++)shell(h,0x59675e,side*.075,.036-j*.027,.009,.016,.017,.079).rotation.y=side*.2;
   const palm=mesh(h,"sphere",0x303b38,0,0,0,.113,.142,.135);
   palm.rotation.z=side*.14;
-  const knuckle=mesh(h,"sphere",0x58615a,side*.047,.018,.004,.052,.10,.091);
+  const knuckle=mesh(h,"sphere",0x39463f,side*.047,.018,.004,.052,.10,.091);
   knuckle.rotation.y=side*.35;
   for(let i=0;i<4;i++){
     const finger=mesh(h,"sphere",0x293332,-side*.037,.040-i*.027,-.038,.105,.034,.086);
@@ -1783,14 +1796,37 @@ function buildEnemyModel(type) {
     }
     shell(g,0x3e3c54,0,1.09,0,.79,.78,.6);
     mesh(g,"hull",0x6b7184,0,1.72,.03,.56,.42,.52);
-    shell(g,f.color,-.54,1.05,.41,.56,.85,.11,true);
+    mesh(g,"mast",0x131f28,0,1.52,0,.38,.26,.38);
+    shell(g,0x273038,0,1.689,.23,.53,.213,.42);
+    shell(g,0x899495,0,1.852,.111,.59,.128,.55).rotation.x=.14;
+    for(const sign of [-1,1]){
+      shell(g,0x535e6c,sign*.195,1.17,.313,.39,.44,.155).rotation.z=sign*.23;
+      mesh(g,"mast",0x313c4b,sign*.59,.755,.15,.34,.42,.36).rotation.x=-.38;
+      mesh(g,"hull",0x2a333d,sign*.59,.619,.27,.335,.26,.34);
+      shell(g,0x5c6a78,sign*.28,.338,.239,.352,.334,.241).rotation.x=-.21;
+      hardware(g,"knee joint",0x23303d,sign*.28,.55,.416,.143,.084);
+      hardware(g,"knee pin",0x8f9999,sign*.28,.55,.47,.078,.043);
+      shell(g,0x222937,sign*.28,.084,.229,.50,.151,.635);
+      for(let j=0;j<3;j++)inlay(g,0x172331,sign*.217,1.145-.047*j,.402,.195,.023,.022,false).rotation.z=sign*.23;
+    }
+    for(let j=0;j<3;j++)shell(g,0x27323b,0,.99-j*.122,.306,.35,.099,.116);
+  }
+  if(type!=="shield"){
+    for(const side of [-1,1]){
+      const turbine=mesh(g,"post",0x243744,side*.433,1.029,.035,.37,.132,.415);
+      turbine.rotation.z=-side*.17;
+      mesh(g,"post",0x73858a,side*.433,1.104,.035,.303,.038,.327).rotation.z=-side*.17;
+      mesh(g,"post",0x13232c,side*.433,1.135,.035,.231,.03,.259).rotation.z=-side*.17;
+      for(let j=0;j<3;j++)shell(g,0x162834,side*.31,.83+.047*j,.529-j*.021,.182,.022,.044).rotation.y=side*.49;
+    }
+    shell(g,0x1a2733,0,1.02,.46,.52,.215,.199);
+    shell(g,0x73858a,0,1.15,.38,.49,.083,.34).rotation.x=.16;
   }
   const eye=type==="shield"?1.71:1.02;
   const rim=hardware(g,"enemy sensor rim",0x738891,0,eye,.46,.145,.105);
   rim.scale.x=1.35; rim.scale.y=.68;
   mesh(g,"sphere",f.color,0,eye,.53,.25,.132,.115,true);
-  const visor=mesh(g,"ring",0x202c33,0,eye,.54,.174,.094,.34);
-  visor.scale.z=.35;
+  mesh(g,"ring",0x202c33,0,eye,.54,.174,.094,.35);
   mesh(g,"sphere",0xfff6cf,-.028,eye+.012,.599,.061,.044,.022,true);
   for(const sign of [-1,1]){
     const x=sign*(type==="shield"?.59:.47);
@@ -1803,6 +1839,10 @@ function buildEnemyModel(type) {
     }
   }
   refineEnemyArmor(g,type,f.color);
+  g.traverse(part=>{
+    if(part.isMesh&&!part.material.isMeshBasicMaterial&&part.scale.lengthSq()>.26)
+      part.material=textured(part.material.color.getHex(),true);
+  });
   return g;
 }
 function refineEnemyArmor(g,type,shade) {
@@ -1811,7 +1851,15 @@ function refineEnemyArmor(g,type,shade) {
     const shield=group(g); shield.position.set(-.54,1.05,.51); shield.rotation.y=-.16;
     mesh(shield,"hull",ceramic,0,0,0,.62,1.05,.40);
     mesh(shield,"hull",0x535373,0,0,.23,.49,.83,.12);
-    mesh(shield,"hull",shade,0,0,.325,.36,.63,.09,true);
+    mesh(shield,"hull",0x1c2b3c,0,0,.325,.42,.73,.12);
+    mesh(shield,"ring",shade,0,0,.359,.198,.35,.76,true);
+    hardware(shield,"shield rotor",ceramic,0,0,.39,.155,.072);
+    hardware(shield,"shield spindle",charcoal,0,0,.429,.107,.045);
+    mesh(shield,"hull",shade,0,0,.46,.127,.128,.055,true);
+    for(let j=0;j<12;j++){
+      const a=tau*j/12;
+      shell(shield,j%3?charcoal:ceramic,.265*Math.sin(a),.451*Math.cos(a),.18,.104,.177,.144).rotation.z=-a;
+    }
     for(const side of [-1,1]){
       const pauldron=mesh(g,"hull",ceramic,side*.59,1.37,-.045,.52,.34,.67);
       pauldron.rotation.z=side*.27;
