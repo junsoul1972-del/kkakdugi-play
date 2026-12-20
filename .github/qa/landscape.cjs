@@ -77,4 +77,4 @@ async function cold(fresh) {
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
  }finally{await browser.close();}
 }
-(async()=>{for(let i=0;i<3;i++){await cold(true);}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(let i=0;i<4;i++){await cold(i%2===1);await cold(i%2===0);}})().catch(e=>{console.error(e);process.exitCode=1;});
