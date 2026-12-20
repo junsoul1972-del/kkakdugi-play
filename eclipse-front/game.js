@@ -338,7 +338,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?.50:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -422,7 +422,7 @@ function adjustMobileResolution(frameTime) {
   }else{
     // Reserve headroom before the last boss and avoid oscillating between sizes.
     if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
-    if(++fastFrames<12+Math.min(slowWindows,4)*3) return;
+    if(++fastFrames<(mobileRatio<.50&&!slowWindows?5:12+Math.min(slowWindows,4)*3)) return;
     const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
@@ -1102,7 +1102,8 @@ const weaponRigs=new Map(),handTemplates=new Map();
 // A triangle facing away from every point in this sphere cannot be seen
 // during normal recoil. Keep the rest of the indices for reloads and ADS.
 const eyeMargin=.10,localEye=new T.Vector3(),inversePose=new T.Matrix4();
-function partitionGunFaces(geo,eye){
+const gunClip=new T.Matrix4(),gunBounds=new T.Frustum(),clipMargin=.065;
+function partitionGunFaces(geo,eye,frustum){
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),n=new T.Vector3();
   const points=geo.attributes.position,ids=geo.index.array;
   const ordered=new ids.constructor(ids.length);
@@ -1117,18 +1118,46 @@ function partitionGunFaces(geo,eye){
     ordered[offset]=ids[i]; ordered[offset+1]=ids[i+1]; ordered[offset+2]=ids[i+2];
     if(!away) front+=3;
   }
-  ids.set(ordered);
+  // Keep a second prefix for the hip pose. A face can be omitted only if
+  // all three vertices are beyond the same expanded side plane.
+  const planes=frustum.planes.slice(0,4).map(p=>p.clone());
+  let inside=0,off=front;
+  for(let i=0;i<front;i+=3){
+    a.fromBufferAttribute(points,ordered[i]);
+    b.fromBufferAttribute(points,ordered[i+1]);
+    c.fromBufferAttribute(points,ordered[i+2]);
+    let outside=false;
+    for(const p of planes){
+      if(p.distanceToPoint(a)<-clipMargin&&p.distanceToPoint(b)<-clipMargin&&p.distanceToPoint(c)<-clipMargin){
+        outside=true; break;
+      }
+    }
+    const at=outside?(off-=3):inside;
+    ids[at]=ordered[i];ids[at+1]=ordered[i+1];ids[at+2]=ordered[i+2];
+    if(!outside) inside+=3;
+  }
+  ids.set(ordered.subarray(front),front);
+  if(!geo.boundingSphere) geo.computeBoundingSphere();
   geo.index.needsUpdate=true;
-  return geo.userData.hip={eye:eye.clone(),count:front};
+  return geo.userData.hip={eye:eye.clone(),count:front,inside,planes};
 }
 function selectGunFaces(){
   held.updateMatrixWorld(true);
   for(const obj of gunRig.solids){
     const geo=obj.geometry;
     localEye.setFromMatrixPosition(inversePose.copy(obj.matrixWorld).invert());
-    const hip=geo.userData.hip||partitionGunFaces(geo,localEye);
+    gunBounds.setFromProjectionMatrix(gunClip.multiplyMatrices(viewCamera.projectionMatrix,obj.matrixWorld));
+    const hip=geo.userData.hip||partitionGunFaces(geo,localEye,gunBounds);
     const near=hip.eye.distanceToSquared(localEye)<eyeMargin*eyeMargin;
-    geo.setDrawRange(0,near?hip.count:geo.index.count);
+    let useClip=near;
+    const sphere=geo.boundingSphere;
+    for(let i=0;useClip&&i<4;i++){
+      const a=hip.planes[i],b=gunBounds.planes[i];
+      // Upper bound on how far this plane moved anywhere on the mesh.
+      useClip=b.distanceToPoint(sphere.center)-a.distanceToPoint(sphere.center)
+        +sphere.radius*a.normal.distanceTo(b.normal)<clipMargin;
+    }
+    geo.setDrawRange(0,useClip?hip.inside:near?hip.count:geo.index.count);
   }
 }
 function attachHands(g){
@@ -1851,8 +1880,8 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2&&slowWindows>0){
-    const budget=slowWindows>=3?.40:slowWindows>=2?.44:.50;
+  if(touch&&run.index===2){
+    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.60;
     if(mobileRatio>budget){
       mobileRatio=budget;
       renderer.setPixelRatio(mobileRatio);
