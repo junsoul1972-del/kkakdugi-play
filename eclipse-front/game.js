@@ -381,7 +381,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?(innerWidth>innerHeight?mobileCeiling(245000):.46):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -551,6 +551,11 @@ function makeArena(n) {
   for(let i=0;i<4;i++){
     const z=-17-i*5, y=1.1+i*2.1;
     box(arena,0x213945,0,y,z,63,1.2,2.8);
+    for(let bay=-5;bay<=5;bay++){
+      const x=bay*5.4+i%2*1.3;
+      box(arena,0x0b1926,x,y-.08,z+1.41,4.9,.38,.05);
+      box(arena,(bay+i)%3?0x60ced8:0xffb65c,x-.6,y-.08,z+1.45,2.8,.125,.045,true);
+    }
     box(arena,color.gold,0,y+.28,z+1.43,62,.08,.09,true);
     for(const x of [-23,-15,14,23]) box(arena,0x1b303a,x,y-9,z,1.6,18,2.8);
   }
@@ -587,6 +592,14 @@ function makeArena(n) {
     else ring(arena,0x4a8882,0,.045,-6.8,r);
   }
   for(const side of [-1,1]) for(let i=0;i<6;i++) box(arena,0x4f8e88,side*(3+i*1.7),.035,9.4,.8,.021,.093,true);
+  for(const side of [-1,1]){
+    const x=side*5.25;
+    box(arena,0x121e28,x,.043,0,.47,.012,22);
+    box(arena,0xffb862,x,.054,0,.061,.009,22,true);
+    for(let i=0;i<11;i++){
+      box(arena,0x89ada9,x+side*.14,.056,i*2-10,.10,.008,.8);
+    }
+  }
   makeLandmark(arena,n);
   batchStatic(arena);
 }
@@ -594,26 +607,41 @@ function mobileSkyMaterial(geometry,sky) {
   const points=geometry.attributes.position, colors=new Float32Array(points.count*3);
   const horizon=new T.Color(sky).multiplyScalar(2.3), upper=new T.Color(0x081721);
   const warm=new T.Color(0xff9a61), vector=new T.Vector3(), shade=new T.Color();
-  const direction=new T.Vector3(.36,.19,-1).normalize();
+  const direction=new T.Vector3(-.78,.4,-1).normalize();
   for(let i=0;i<points.count;i++){
     vector.fromBufferAttribute(points,i).normalize();
     shade.copy(horizon).lerp(upper,T.MathUtils.smoothstep(vector.y,-.15,.52));
-    shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),27)*.58);
+    shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),18)*.62);
     shade.convertLinearToSRGB().toArray(colors,i*3);
   }
   geometry.setAttribute("color",new T.BufferAttribute(colors,3));
   return new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false,
-    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()}},
+    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()},sunDir:{value:direction}},
     vertexShader:`varying vec3 skyTint;
+      varying vec3 skyDir;
       uniform vec3 haze;
       void main(){
         vec4 mv=modelViewMatrix*vec4(position,1.);
-        skyTint=mix(color,haze,smoothstep(31.,105.,-mv.z));
+        skyDir=position;
+        skyTint=mix(color,haze,.18);
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader:`varying vec3 skyTint;
-      void main(){gl_FragColor=vec4(skyTint,1.);}`
+      varying vec3 skyDir;
+      uniform vec3 sunDir;
+      void main(){
+        vec3 d=normalize(skyDir);
+        float r=length(d-sunDir);
+        float edge=abs(r-.122);
+        float glow=1./(1.+edge*65.);
+        vec3 col=skyTint+vec3(1.,.48,.15)*glow;
+        col=mix(vec3(.036,.049,.086)+glow*vec3(.26,.068,.02),col,smoothstep(.115,.121,r));
+        col+=vec3(1.1,.85,.56)*(1.-smoothstep(.002,.01,edge));
+        float band=abs(d.y-.38-.12*d.x);
+        col+=vec3(.35,.19,.1)*(1.-smoothstep(.001,.006,band))*smoothstep(.14,.21,r);
+        gl_FragColor=vec4(col,1.);
+      }`
   });
 }
 function makeLandmark(parent,index) {
@@ -1283,6 +1311,17 @@ function instrumentWeapon(g,action,slot,tier){
   const trim=[0x69e5d6,0x86efff,0xffc268][tier];
   const mount=slot?action:g;
   if(!slot){
+    // Ribbed charging handle, heat baffles and brass witness marks.
+    box(g,dark,0,.099,-.34,.185,.019,.078);
+    for(let i=0;i<5;i++){
+      box(g,i===0?accent:grip,0,.111,-.369+.013*i,.154,.008,.006);
+    }
+    for(const side of [-1,1]){
+      box(g,bare,.078*side,.076,-.348,.011,.032,.109);
+      inlay(g,trim,side*.061,.082,-.291,.019,.004,.004);
+      for(let i=0;i<4;i++)
+        box(g,grip,side*.087,.04,-.332-.026*i,.009,.055,.012).rotation.x=.25;
+    }
     const spine=box(g,dark,0,.122,-.437,.117,.014,.169);
     spine.rotation.x=.082;
     for(const side of [-1,1]){
@@ -1551,6 +1590,23 @@ function forgeGuardian(g,crown,core,k,palette){
   // The eye and its segmented aperture share a pivot at the weak point.
   core.position.y=2.99;
   const teeth=8+2*k;
+  // Bright radial ticks sit behind the turning aperture, on the fixed hull.
+  for(let i=0;i<24;i++){
+    const a=tau*i/24;
+    const tooth=inlay(g,i%3?palette:0xffedbd,1.16*Math.sin(a),2.99+1.16*Math.cos(a),1.06,
+      i%3?.036:.074,i%3?.135:.26,.035);
+    tooth.rotation.z=-a;
+  }
+  for(const side of [-1,1]){
+    const brow=mesh(g,"oct",trim,side*.49,4.52,.62,.29,1.8,.44);
+    brow.rotation.z=-side*.49;
+    const horn=mesh(g,"oct",palette,side*.78,5.07,.57,.105,.93,.19,true);
+    horn.rotation.z=-side*.52;
+    for(let i=0;i<4;i++){
+      const vent=inlay(g,i===0?trim:palette,side*(1.13+i*.26),3.21+.14*i,1.03,.12,.34,.045);
+      vent.rotation.z=-side*.48;
+    }
+  }
   for(let i=0;i<teeth;i++){
     const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
     const tooth=box(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
@@ -1726,10 +1782,6 @@ function requestStart(index,elite=false){
       if(screen==="play"){
         $("hud").inert=true;
         await settleOpening(run);
-        // Commit the HUD and input together on a paint boundary rather than
-        // starting simulation between a timer tick and canvas presentation.
-        if(screen==="play"&&!graphicsLost&&!document.hidden)
-          await new Promise(resolve=>requestAnimationFrame(resolve));
       }
     }
     finally{
@@ -1741,9 +1793,8 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // A prepared level can submit the first frame on the tap itself.
-  // Still yield for the loading panel when we must build another arena.
-  if(previewAssets?.index===index&&!elite) void enter();
+  // Align the first draw with presentation, after the tap is dispatched.
+  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
   else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
