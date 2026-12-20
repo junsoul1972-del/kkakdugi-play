@@ -292,7 +292,14 @@ function ring(parent, shade, x,y,z, radius) {
 }
 function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 function init3D() {
-  renderer=new T.WebGLRenderer({canvas:$("world"),antialias:!touch,alpha:false,powerPreference:"high-performance"});
+  const canvas=$("world");
+  const options={canvas,antialias:!touch,alpha:false,powerPreference:"high-performance"};
+  if(touch){
+    const context=canvas.getContext("webgl2",{antialias:false,alpha:false,depth:true,stencil:false,
+      powerPreference:options.powerPreference,desynchronized:true});
+    if(context) options.context=context;
+  }
+  renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
@@ -879,7 +886,7 @@ function stamp(parent,text,x,y,z) {
   const id="stamp:"+text;
   if(!cache.has(id)){
     const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=48;
-    const ctx=canvas.getContext("2d");
+    const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 28px monospace"; ctx.fillStyle="#c7d7d2"; ctx.textBaseline="middle";
     ctx.fillText(text,5,25);
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
@@ -2270,7 +2277,9 @@ function updateGoalMarkers(goal) {
 function updateRadar() {
   if(run.clock<run.radarAt) return;
   run.radarAt=run.clock+.085;
-  const canvas=$("radar"),ctx=canvas.getContext?.("2d");
+  // Keep the tiny radar on a CPU-backed canvas where supported, so its
+  // periodic repaint need not switch away from the WebGL context.
+  const canvas=$("radar"),ctx=canvas.getContext?.("2d",{willReadFrequently:touch});
   if(!ctx) return;
   const {width,height}=canvas, scale=4.55;
   const sx=x=>width*.5+x*scale, sz=z=>height*.5+z*scale;
