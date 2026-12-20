@@ -101,3 +101,9 @@ body.touch #gun{border-left:0;border-right:3px solid #ffb86f}
   body.touch .meter{left:7rem}
 }
 body.touch #loading{background:radial-gradient(ellipse at 50% 45%,#15373e,#051321 72%)}
+body.touch #home{background-color:#031214}
+#play-surface{position:absolute;inset:0;overflow:hidden;contain:strict}
+#bossbar[data-state="charging"]{border-color:#ff995e;background:#271921f2}
+#bossbar[data-state="charging"] #phase{color:#ffc49b}
+#bossbar[data-state="charging"] #exposure{visibility:visible;background:linear-gradient(90deg,#ff5739,#ffdc8c)}
+#impact[data-kind="core"],#impact[data-kind="kill"]{padding:.12rem .48rem;border-inline:2px solid currentColor;background:#121b23d9;letter-spacing:.035em}

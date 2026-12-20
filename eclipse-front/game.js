@@ -456,7 +456,24 @@ function resize() {
     .divideScalar(Math.max(1,Math.min(innerWidth,innerHeight)));
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   const size=renderer.getSize(new T.Vector2());
-  if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight);
+  if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight,false);
+  if(touch) fitCombatViewport();
+}
+// Keep the allocated drawing buffer on downshifts. The same number of
+// pixels as setPixelRatio is rendered into its bottom-left corner. Scale
+// the canvas around that corner so the HUD and touch surface stay aligned.
+function fitCombatViewport(){
+  const canvas=renderer.domElement;
+  if(mobileRatio>renderer.getPixelRatio()){
+    renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
+  }
+  const ratio=renderer.getPixelRatio();
+  const w=Math.min(canvas.width,Math.ceil(innerWidth*mobileRatio));
+  const h=Math.min(canvas.height,Math.ceil(innerHeight*mobileRatio));
+  renderer.setViewport(0,0,(w+.001)/ratio,(h+.001)/ratio);
+  canvas.style.transformOrigin="left bottom";
+  canvas.style.transform=w===canvas.width&&h===canvas.height?"none":
+    `scale(${canvas.width/w},${canvas.height/h})`;
 }
 function mobileCeiling(pixels=940000){
   return Math.min(1.55,Math.max(.78,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
@@ -491,7 +508,7 @@ function adjustMobileResolution(frameTime) {
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
-  renderer.setPixelRatio(mobileRatio);
+  fitCombatViewport();
 }
 const layouts = [
   [[-7,-2,3.8,2],[7,-2,3.8,2],[-10,5,3,2],[10,5,3,2],[0,1,2.9,1.8],[-13,-9,2.4,4],[13,-9,2.4,4]],
@@ -509,10 +526,8 @@ function deckPlate(shade,x,y,z,w,h,d){
 }
 function makeArena(n) {
   if (arena) {
-    for(const item of arena.children) if(item.isInstancedMesh){
-      if(item.geometry.attributes.panelType) item.geometry.dispose();
-      item.dispose();
-    }
+    for(const entry of arena.userData.mobileBatches||[]) entry.batch.geometry.dispose();
+    for(const item of arena.children) if(item.isInstancedMesh) item.dispose();
     arena.sky.geometry.dispose(); arena.sky.material.dispose(); scene.remove(arena.sky);
     scene.remove(arena,actorLayer,effectLayer);
   }
@@ -677,7 +692,16 @@ function makeLandmark(parent,index) {
       box(parent,0x253943,x+s*offset,4,z,dim,11,1.4);
       box(parent,0x456371,x+s*offset,5,z+.71,.22,8,.075);
       box(parent,shade,x+s*offset,5,z+.79,.073,6.9,.046,true);
+      const tx=x+s*offset;
+      for(let i=0;i<3;i++){
+        box(parent,0x121f2c,tx,4.1+i*2.18,z,dim+.18,.21,1.66);
+        box(parent,shade,tx,4.1+i*2.18,z+.85,dim*.61,.048,.03,true);
+      }
+      box(parent,0x789299,tx,9.64,z,dim*.77,.28,1.12);
+      box(parent,0xff8f57,tx,9.84,z,dim*.44,.13,.5,true);
     }
+    const brace=box(parent,0x455a65,x-s*3.1,9.5,z,.25,8.25,.32);
+    brace.rotation.z=s*(.74+index*.055);
     for(let level=0;level<3;level++){
       const beam=box(parent,0x3d535b,x-s*(1.35+level*1.42),8.5+level*1.12,z,3.2,.27,.59);
       beam.rotation.z=-s*(.30+index*.08);
@@ -704,8 +728,6 @@ function makeLandmark(parent,index) {
 function panelPalette(){
   const width=12,height=1024;
   const data=new Uint8Array(width*height*4);
-  const map=new T.DataTexture(data,width,height);
-  map.needsUpdate=true;
   const key=artLight.position.clone().normalize(),rim=dawnLight.position.clone().normalize();
   const n=new T.Vector3(),light=new T.Color(),tmp=new T.Color(),rgb=new T.Color();
   const rows=new Map();
@@ -730,8 +752,7 @@ function panelPalette(){
     if(rows.has(id)) return rows.get(id);
     const index=rows.size;
     if(index>=height) throw Error("Panel palette capacity");
-    const v=(index+.5)/height;
-    rows.set(id,v);
+    rows.set(id,index);
     for(let face=0;face<6;face++){
       const offset=(index*width+face*2)*4;
       if(m.userData.mobileBatch==="emissive") rgb.copy(m.color);
@@ -747,9 +768,9 @@ function panelPalette(){
       if(m.map){ grade(.66); write(offset+4); }
       else data.copyWithin(offset+4,offset,offset+4);
     }
-    return v;
+    return index;
   }
-  return {map,row};
+  return {data,row};
 }
 // Bake contact occlusion and directional cover shadows into one arena map.
 // Geometry stays fixed during a mission, so no shadow pass runs in combat.
@@ -778,28 +799,67 @@ function deckShade(index){
   cache.set(key,map);
   return map;
 }
-function mobilePanelMaterial(palette,shade){
-  return new T.ShaderMaterial({
-    toneMapped:false,fog:true,
-    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain},deck:{value:shade}},
+// Each panel is rigid for the whole mission. Bake its position and two
+// palette colours once, then change just the visible triangle indices.
+function buildPanels(parent,items,floor,palette,index){
+  const source=items[0].geometry;
+  const {position,normal,uv}=source.attributes;
+  const vertices=position.count,count=items.length*vertices;
+  const pos=new Float32Array(count*3),tex=new Float32Array(count*2);
+  const bright=new Uint8Array(count*4),dim=new Uint8Array(count*4);
+  const point=new T.Vector3(),bounds=[],planes=new Float32Array(items.length*source.index.count/6*4);
+  const pixels=palette.data;
+  if(!source.boundingSphere) source.computeBoundingSphere();
+  for(let i=0;i<items.length;i++){
+    const item=items[i],m=item.matrix;
+    const row=palette.row(item);
+    const sphere=source.boundingSphere.clone().applyMatrix4(m);
+    bounds.push({sphere,base:sphere.radius});
+    for(let j=0;j<vertices;j++){
+      const k=i*vertices+j;
+      point.fromBufferAttribute(position,j).applyMatrix4(m).toArray(pos,k*3);
+      // Both triangles in a box side (or floor quad) share a plane.
+      if(j%4===0){
+        const dir=new T.Vector3().fromBufferAttribute(normal,j).applyQuaternion(item.quaternion);
+        dir.toArray(planes,k);
+        planes[k+3]=-point.dot(dir);
+      }
+      tex[k*2]=uv.getX(j);tex[k*2+1]=uv.getY(j);
+      const nx=normal.getX(j),ny=normal.getY(j),nz=normal.getZ(j);
+      const face=(Math.abs(nx)>.5?0:Math.abs(ny)>.5?2:4)+(nx+ny+nz<0?1:0);
+      const start=row*48+face*8;
+      for(let q=0;q<3;q++){
+        bright[k*4+q]=pixels[start+q];dim[k*4+q]=pixels[start+4+q];
+      }
+      bright[k*4+3]=Math.abs(m.elements[13])<.065?255:0;
+      dim[k*4+3]=item.material.map?255:0;
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.BufferAttribute(pos,3));
+  geo.setAttribute("uv",new T.BufferAttribute(tex,2));
+  geo.setAttribute("lit",new T.BufferAttribute(bright,4,true));
+  geo.setAttribute("shade",new T.BufferAttribute(dim,4,true));
+  const faces=source.index.array;
+  const elements=count<65536?new Uint16Array(items.length*faces.length):new Uint32Array(items.length*faces.length);
+  geo.setIndex(new T.BufferAttribute(elements,1).setUsage(T.DynamicDrawUsage));
+  geo.setDrawRange(0,0);
+  if(!cache.has("panels"))cache.set("panels",new T.ShaderMaterial({
+    fog:true,toneMapped:false,
+    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),grain:{value:panelGrain},deck:{value:null}},
     vertexShader:`
       #include <fog_pars_vertex>
-      attribute float panelType;
-      uniform sampler2D palette;
+      attribute vec4 lit,shade;
       varying vec2 grainUV;
       varying vec3 floorCoord;
       varying vec3 base,delta;
       void main(){
-        vec4 world=instanceMatrix*vec4(position,1.);
-        floorCoord=vec3(world.xz/vec2(34.,24.)+.5,abs(instanceMatrix[3].y)<.065?1.:0.);
-        vec4 mvPosition=modelViewMatrix*world;
+        floorCoord=vec3(position.xz/vec2(34.,24.)+.5,lit.a);
+        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
-        float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
-        if(normal.x+normal.y+normal.z<0.) face+=1.;
-        vec2 uv0=vec2((2.*face+.5)/12.,abs(panelType));
-        base=texture2D(palette,uv0).rgb;
-        delta=panelType<0.?(base-texture2D(palette,uv0+vec2(1./12.,0.)).rgb)/.34:vec3(0.);
+        base=lit.rgb;
+        delta=(lit.rgb-shade.rgb)*(shade.a/.34);
         grainUV=uv;
       }`,
     fragmentShader:`
@@ -815,16 +875,19 @@ function mobilePanelMaterial(palette,shade){
         gl_FragColor=vec4(rgb,1.);
         #include <fog_fragment>
       }`
+  }));
+  const mat=cache.get("panels");
+  mat.uniforms.deck.value=deckShade(index);
+  const batch=new T.Mesh(geo,mat);
+  batch.frustumCulled=false;
+  batch.renderOrder=floor?2:1;
+  (parent.userData.mobileBatches??=[]).push({
+    batch,bounds,vertices,faces,planes,indices:new Int32Array(elements.length/6).fill(-1)
   });
+  parent.remove(...items);parent.add(batch);
 }
 function batchStatic(parent,index) {
   const palette=touch?panelPalette():null;
-  if(palette&&cache.has("panel-palette")){
-    const uniform=cache.get("panel-palette").uniforms.palette;
-    uniform.value.dispose();
-    uniform.value=palette.map;
-    cache.get("panel-palette").uniforms.deck.value=deckShade(index);
-  }
   const batches=new Map();
   for(const item of parent.children){
     const family=item.material.userData.mobileBatch;
@@ -840,45 +903,22 @@ function batchStatic(parent,index) {
     const floor=touch&&first.geometry===shape("floorStripe");
     const panel=touch&&(floor||first.geometry===shape("box"));
     if(panel&&!floor) items.sort((a,b)=>a.position.lengthSq()-b.position.lengthSq());
-    const id=panel?"panel-palette":"instance-palette:"+family;
+    if(panel){ buildPanels(parent,items,floor,palette,index); continue; }
+    const id="instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial(palette.map,deckShade(index)):first.material.clone();
-      neutral.color?.setHex(0xffffff);
+      const neutral=first.material.clone();
+      neutral.color.setHex(0xffffff);
       cache.set(id,neutral);
     }
-    const geometry=panel?first.geometry.clone():first.geometry;
-    if(panel){
-      // One draw for plain, textured and self-lit surfaces. Keep the type
-      // paired with the correct transform as visible instances change.
-      const types=Float32Array.from(items,item=>palette.row(item)*(item.material.map?-1:1));
-      geometry.setAttribute("panelType",new T.InstancedBufferAttribute(types,1).setUsage(T.DynamicDrawUsage));
-    }
-    const surface=touch&&!panel&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
+    const geometry=first.geometry;
+    const surface=touch&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
     const batch=new T.InstancedMesh(geometry,surface,items.length);
-    // Opaque actors occlude the architecture. Submit nearby cover before
-    // the distant skyline so hidden fragments can fail depth testing early.
-    if(panel) batch.renderOrder=floor?2:1;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
     });
     batch.instanceMatrix.needsUpdate=true;
     if(family) batch.instanceColor.needsUpdate=true;
-    if(touch&&family&&items.length>=32){
-      // Keep the original transforms separate from the visible subset.
-      if(!first.geometry.boundingSphere) first.geometry.computeBoundingSphere();
-      const bounds=items.map(item=>{
-        const sphere=first.geometry.boundingSphere.clone().applyMatrix4(item.matrix);
-        return {sphere,base:sphere.radius};
-      });
-      batch.frustumCulled=false;
-      (parent.userData.mobileBatches??=[]).push({
-        batch,bounds,indices:new Int32Array(items.length).fill(-1),types:geometry.attributes.panelType?.array.slice(),
-        matrices:batch.instanceMatrix.array.slice(),colors:batch.instanceColor.array.slice()
-      });
-      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      batch.instanceColor.setUsage(T.DynamicDrawUsage);
-    }
     parent.remove(...items); parent.add(batch);
   }
 }
@@ -899,29 +939,32 @@ function cullArena(){
   const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
-  for(const {batch,bounds,indices,matrices,colors,types} of batches){
+  for(const {batch,bounds,indices,vertices,faces,planes} of batches){
+    const geo=batch.geometry,ids=geo.index.array;
     let visible=0,firstChanged=bounds.length,lastChanged=-1;
     for(let i=0;i<bounds.length;i++){
       const {sphere,base}=bounds[i];
       sphere.radius=base+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
       if(!arenaFrustum.intersectsSphere(sphere)) continue;
-      if(indices[visible]!==i){
-        if(lastChanged<0) firstChanged=visible;
-        lastChanged=visible;
-        indices[visible]=i;
-        if(types) batch.geometry.attributes.panelType.array[visible]=types[i];
-        for(let j=0;j<16;j++) batch.instanceMatrix.array[visible*16+j]=matrices[i*16+j];
-        for(let j=0;j<3;j++) batch.instanceColor.array[visible*3+j]=colors[i*3+j];
+      const vertex=i*vertices;
+      for(let j=0;j<vertices;j+=4){
+        const k=vertex+j;
+        // Keep the whole face if any point in the movement envelope can
+        // see it. Turning the camera alone cannot change its facing.
+        const d=planes[k]*cullOrigin.x+planes[k+1]*cullOrigin.y+planes[k+2]*cullOrigin.z+planes[k+3];
+        if(d < -cullTravel-.001) continue;
+        if(indices[visible]!==k){
+          if(lastChanged<0) firstChanged=visible;
+          lastChanged=visible;
+          indices[visible]=k;
+          const offset=visible*6,baseIndex=j/4*6;
+          for(let q=0;q<6;q++) ids[offset+q]=vertex+faces[baseIndex+q];
+        }
+        visible++;
       }
-      visible++;
     }
-    batch.count=visible;
-    if(lastChanged>=0){
-      // Camera motion often leaves a prefix and suffix untouched.
-      const span=lastChanged-firstChanged+1;
-      uploadRange(batch.instanceMatrix,span,firstChanged);
-      uploadRange(types?batch.geometry.attributes.panelType:batch.instanceColor,span,firstChanged);
-    }
+    geo.setDrawRange(0,visible*6);
+    if(lastChanged>=0) uploadRange(geo.index,(lastChanged-firstChanged+1)*6,firstChanged*6);
   }
 }
 // Rigid parts share one program. Each vertex carries its finish so the
@@ -1392,8 +1435,11 @@ function instrumentWeapon(g,action,slot,tier){
     box(g,dark,0,.099,-.34,.185,.019,.078);
     const bridge=box(g,grip,0,.079,-.303,.131,.009,.057);
     bridge.rotation.x=.69;
+    // Sloped rear lock follows the receiver chamfer.
+    const lock=box(g,dark,0,.096,-.301,.12,.012,.083);
+    lock.rotation.x=.69;
     for(let i=-1;i<=1;i++){
-      const rib=box(g,i?accent:trim,i*.025,.086,-.301,.014,.004,.052,!i);
+      const rib=box(g,i?accent:trim,i*.025,.103,-.295,.014,.004,.052,!i);
       rib.rotation.x=.69;
     }
     for(let i=0;i<3;i++){
@@ -1685,6 +1731,10 @@ function forgeGuardian(g,crown,core,k,palette){
     const tooth=inlay(g,i%3?palette:0xffedbd,1.16*Math.sin(a),2.99+1.16*Math.cos(a),1.06,
       i%3?.036:.074,i%3?.135:.26,.035);
     tooth.rotation.z=-a;
+    if(i%3===0){
+      const fin=mesh(g,"oct",trim,1.39*Math.sin(a),2.99+1.39*Math.cos(a),1.065,.14,.30,.095);
+      fin.rotation.z=-a;
+    }
   }
   for(const side of [-1,1]){
     const brow=mesh(g,"oct",trim,side*.49,4.52,.62,.29,1.8,.44);
@@ -1921,9 +1971,7 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Hand off a prepared level at the next paint, outside the input task.
-  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
-  else window.setTimeout(enter,0);
+  requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -1941,11 +1989,12 @@ async function settleOpening(session){
     // A complete first-shot draw is hidden behind the loading panel. Resolve
     // its fence before submitting the clean opening frame for presentation.
     for(let pass=0;pass<2;pass++){
-      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if(!pass||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
+      else await new Promise(resolve=>setTimeout(resolve,4));
       while(fence&&performance.now()-begin<1800&&
             gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(screen!=="play"||run!==session||graphicsLost) return;
-        await new Promise(resolve=>setTimeout(resolve,5));
+        await new Promise(resolve=>setTimeout(resolve,4));
       }
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(fence){ gl.deleteSync(fence); fence=null; }
@@ -2067,12 +2116,12 @@ function primeDrawPaths(){
   // Restore the culling result before the first visible frame.
   const samples=arena.userData.mobileBatches||[];
   for(const entry of samples){
-    entry.warmCount=entry.batch.count;
-    entry.batch.count=Math.min(4,entry.warmCount);
+    entry.warmCount=entry.batch.geometry.drawRange.count;
+    entry.batch.geometry.setDrawRange(0,Math.min(4*entry.faces.length,entry.warmCount));
   }
   try{ drawLayers(); }
   finally{
-    for(const entry of samples) entry.batch.count=entry.warmCount;
+    for(const entry of samples) entry.batch.geometry.setDrawRange(0,entry.warmCount);
     for(const [geo,count] of ranges) geo.setDrawRange(0,count);
   }
 }
@@ -2294,6 +2343,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
+
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
@@ -2306,6 +2356,7 @@ function onGraphicsLost(event){
 }
 function onGraphicsRestored(){
   graphicsLost=false;
+  if(touch) fitCombatViewport();
   if(interruptedScreen!==null){
     $("graphics-status").textContent="3D 화면이 복구됐어.";
     $("graphics-resume").disabled=false;
@@ -3181,10 +3232,12 @@ function updateHud(includeRadar=true) {
   show("bossbar",!!boss);
   if(boss){
     setLabel("bossname",chapters[run.index].boss);
-    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
-    const bar=$("bossbar"),state=boss.stun>0?"open":String(boss.phase);
+    const winding=!boss.arrival&&boss.hp>0&&boss.time<=.68&&boss.stun<=0;
+    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":winding?" · 충전":""}`);
+    const bar=$("bossbar"),state=boss.stun>0?"open":winding?"charging":String(boss.phase);
     if(bar.dataset.state!==state) bar.dataset.state=state;
     if(boss.stun>0) $("exposure").style.transform=`scaleX(${boss.stun/(boss.exposureDuration||2.1)})`;
+    else if(winding) $("exposure").style.transform=`scaleX(${clamp(1-boss.time/.68,0,1)})`;
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
@@ -3408,21 +3461,20 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
-  if(previewSparks&&touch){
-    // Exercise the first dynamic tracer upload behind the loader without
-    // advancing gameplay, consuming ammunition or emitting sound.
-    const {pools,transform}=run.mobileFx;
-    const trace=pools.tracers;
-    transform.position.set(3.2,1.4,3);
-    transform.rotation.set(0,0,0);
-    transform.scale.set(.018,.018,1);
-    transform.updateMatrix();
-    trace.setMatrixAt(0,transform.matrix);
-    trace.setColorAt(0,previewSparks[0].tint);
-    trace.count=1;trace.visible=true;
-    uploadInstances(trace);
-  }
+  if(previewSparks&&touch) previewTracer(run,previewSparks[0].tint);
   drawLayers();
+}
+function previewTracer(assets,tint){
+  const {pools,transform}=assets.mobileFx;
+  const trace=pools.tracers;
+  transform.position.set(3.2,1.4,3);
+  transform.rotation.set(0,0,0);
+  transform.scale.set(.018,.018,1);
+  transform.updateMatrix();
+  trace.setMatrixAt(0,transform.matrix);
+  trace.setColorAt(0,tint);
+  trace.count=1;trace.visible=true;
+  uploadInstances(trace);
 }
 function step(dt,present=true) {
   const p=run.player;
@@ -3642,6 +3694,7 @@ $("auto").onclick=toggleAuto;
 $("deploy").onclick=()=>{
   if(touch&&homePanel!=="deploy") weaponAudio();
   renderHome(homePanel==="deploy"?"":"deploy");
+
 };
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
