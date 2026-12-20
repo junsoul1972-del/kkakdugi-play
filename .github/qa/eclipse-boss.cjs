@@ -180,7 +180,7 @@ async function benchmark(browser, candidate) {
     const report = await page.evaluate(async (full) => {
       let random = 128928;
       Math.random = () => { random = (Math.imul(1664525,random)+1013904223)>>>0; return random/4294967296; };
-      profile=readProfile({muted:true});input.auto=true;start(0);
+      profile=readProfile({muted:true});input.auto=true;start(0);random=128928;
       const records=[],intervals=[],fullTimes=[],counts={};let lastFrame=0,previousPhase=0;
       async function playFrame(){
         const ms=await new Promise(r=>qaFrame(r)),dt=ms-lastFrame;

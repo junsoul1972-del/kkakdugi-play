@@ -330,7 +330,7 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(190000):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(144000):1.65);
   renderer.setPixelRatio(mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -374,7 +374,10 @@ function adjustMobileResolution(frameTime) {
   if(stressed){
     fastFrames=0;
     slowWindows++;
-    const lower=Math.max(.50,mobileRatio*(frameMs>24?.76:.88));
+    // Reserve the lowest setting for sustained misses. HUD and controls
+    // remain at the device's native CSS resolution.
+    const floor=slowWindows>=3&&frameMs>21?.44:.50;
+    const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
@@ -1167,12 +1170,12 @@ function primeMobileArena(){
 }
 function openingRatio(){
   const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(190000));
+  let ratio=Math.min(mobileRatio,mobileCeiling(144000));
   if(preview?.fence){
     const gl=renderer.getContext();
     // A menu frame still in the queue signals a slow start. Set the budget
     // before drawing the first playable scene to avoid a second full draw.
-    if(performance.now()-preview.submitted>80&&
+    if(performance.now()-preview.submitted>32&&
        gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
     gl.deleteSync(preview.fence);
     preview.fence=null;
@@ -1212,7 +1215,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(),verified=false;
+  let fence=markFrame();
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1220,14 +1223,9 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      // On a slow startup, let one frame in the final buffer complete
-      // before input and the first automatic shot can race the GPU.
-      if(verified||now-begin<=160) break;
-      verified=true;
-      if(mobileRatio>.50){
-        mobileRatio=.50;
-        renderer.setPixelRatio(mobileRatio);
-      }
+      if(now-begin<=160||mobileRatio<=.50) break;
+      mobileRatio=.50;
+      renderer.setPixelRatio(mobileRatio);
       renderFrame();
       fence=markFrame();
     }
