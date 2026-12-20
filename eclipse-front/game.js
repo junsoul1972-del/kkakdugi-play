@@ -696,7 +696,6 @@ function mobileRigidMaterial(){
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
-  uniforms.ammoBars={value:5};
   const mat=new T.ShaderMaterial({
     lights:true,fog:true,vertexColors:true,uniforms,
     vertexShader:`
@@ -705,7 +704,6 @@ function mobileRigidMaterial(){
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
       attribute float finishId;
-      uniform float ammoBars;
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       void main(){
@@ -714,10 +712,6 @@ function mobileRigidMaterial(){
         #include <fog_vertex>
         surface=vec3(uv,finishId);
         baseLight=color;
-        if(finishId>2.5){
-          baseLight=finishId>ammoBars+2.1?vec3(.012,.02,.025):
-            (ammoBars<2.?vec3(1.,.095,.018):color);
-        }
         highlight=vec3(0.);
         if(finishId<1.5){
           vec3 n=normalize(normalMatrix*normal);
@@ -784,6 +778,7 @@ function combineRigidMeshes(parent) {
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
     const colors=palette?new Uint8Array(count*3):null;
     const finishes=key==="rigid"?new Uint8Array(count):null;
+    const indicators=[];
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
@@ -795,7 +790,8 @@ function combineRigidMeshes(parent) {
       const shade=item.material.color;
       if(finishes){
         const finish=item.material.userData.mobileBatch;
-        const code=item.userData.bar?2+item.userData.bar:finish==="emissive"?2:finish==="gun-grain"?1:0;
+        if(item.userData.bar) indicators.push({bar:item.userData.bar,offset,count:position.count});
+        const code=finish==="emissive"?2:finish==="gun-grain"?1:0;
         finishes.fill(code,offset,offset+position.count);
       }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
@@ -808,6 +804,7 @@ function combineRigidMeshes(parent) {
     }
     const geo=new T.BufferGeometry();
     geo.userData.rigidBatch=true;
+    if(indicators.length) geo.userData.indicators=indicators;
     if(indices) geo.setIndex(new T.BufferAttribute(indices,1));
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
@@ -964,7 +961,7 @@ function pistolModel(g,mag,action) {
     mesh(action,"sphere",0xc0e9d7,side*.040,.143,-.313,.014,.012,.013,true);
   }
   sculpt(action,"front iron sight",dark,[[-.832,.118],[-.79,.119],[-.794,.147],[-.822,.151]],.027,.007);
-  mesh(action,"sphere",0xb6ed8e,0,.145,-.796,.012,.013,.012,true);
+  mesh(action,"sphere",0xffbc5c,0,.151,-.767,.014,.014,.014,true);
   mag.position.set(0,-.269,-.365);
   sculpt(mag,"pistol detachable magazine",steel,[[-.089,.083],[.012,.093],[.048,-.061],[.031,-.079],[-.075,-.075]],.087,.011);
   sculpt(mag,"pistol baseplate",grip,[[-.102,-.057],[.049,-.062],[.063,-.081],[.049,-.104],[-.091,-.099],[-.106,-.087]],.115,.009);
@@ -1029,6 +1026,9 @@ function modelGun(slot) {
   if(!touch) g.add(flashLight);
   flash.visible=false;
   combineRigidMeshes(g);
+  if(touch) g.traverse(obj=>{
+    if(obj.geometry?.userData.indicators) gauge.geometry=obj.geometry;
+  });
   const hands=attachHands(g);
   gunRig={g,action,magazine,hands,flash,flashLight,gauge,...data};
   weaponRigs.set(id,gunRig);
@@ -1038,6 +1038,19 @@ function instrumentWeapon(g,action,slot,tier){
   const trim=[0x69e5d6,0x86efff,0xffc268][tier];
   const mount=slot?action:g;
   if(!slot){
+    const spine=box(g,dark,0,.122,-.437,.117,.014,.169);
+    spine.rotation.x=.082;
+    for(const side of [-1,1]){
+      const rail=box(g,bare,side*.057,.131,-.437,.004,.004,.161);
+      rail.rotation.x=.082;
+      for(const z of [-.38,-.495]){
+        mesh(g,"post",grip,side*.043,.132-(z+.437)*.082,z,.017,.006,.017);
+      }
+      for(let i=0;i<2;i++){
+        const mark=box(g,i?accent:bare,side*.014,.135-i*.002,-.461+i*.029,.035,.004,.007);
+        mark.rotation.y=side*.56;
+      }
+    }
     // Knurled ocular bezel and four luminous index marks around the clear aperture.
     for(let i=0;i<24;i++){
       const a=tau*i/24, cardinal=i%6===0;
@@ -1057,13 +1070,18 @@ function instrumentWeapon(g,action,slot,tier){
     // Stepped rear plate and a brass chamber window travel with the slide.
     box(action,dark,0,.114,-.555,.082,.010,.133);
     box(action,accent,0,.120,-.552,.059,.006,.085);
+    const striker=mesh(action,"post",bare,0,.054,-.241,.054,.01,.054);
+    striker.rotation.x=Math.PI/2;
+    const recess=mesh(action,"post",grip,0,.054,-.234,.039,.006,.039);
+    recess.rotation.x=Math.PI/2;
+    box(action,accent,0,.054,-.229,.026,.005,.002).rotation.z=.64;
     for(const side of [-1,1]){
       box(action,grip,side*.048,.061,-.266,.016,.057,.016).rotation.z=-side*.19;
       box(action,trim,side*.044,.142,-.301,.012,.009,.005,true);
       for(let i=0;i<4;i++) box(action,bare,side*.048,.111,-.456-i*.018,.019,.006,.006);
     }
   }
-  const y=slot?.101:.139,z=slot?-.287:-.606;
+  const y=slot?.101:.145,z=slot?-.287:-.563;
   box(mount,grip,0,y,z,.103,.029,.017);
   box(mount,bare,0,y-.013,z+.009,.099,.003,.003);
   const bars=[];
@@ -1077,8 +1095,20 @@ function instrumentWeapon(g,action,slot,tier){
 function setAmmoGauge(p){
   const gauge=gunRig.gauge;
   const level=Math.ceil(5*p.mag[p.slot]/weapons[p.slot].ammo);
-  if(touch) mobileRigidMaterial().uniforms.ammoBars.value=level;
-  else if(gauge.level!==level){
+  if(gauge.level===level) return;
+  if(touch){
+    const geo=gauge.geometry,colors=geo.attributes.color;
+    colors.clearUpdateRanges();
+    const tint=new T.Color();
+    for(const {bar,offset,count} of geo.userData.indicators){
+      tint.setHex(bar>level?0x1c282d:level===1?0xff581f:gauge.trim);
+      for(let i=offset;i<offset+count;i++) colors.setXYZ(i,tint.r,tint.g,tint.b);
+    }
+    const spans=geo.userData.indicators;
+    const start=spans[0].offset,last=spans[spans.length-1];
+    colors.addUpdateRange(start*3,(last.offset+last.count-start)*3);
+    colors.needsUpdate=true;
+  }else{
     gauge.bars.forEach((lamp,i)=>lamp.material=material(i>=level?0x1c282d:level===1?0xff581f:gauge.trim,true));
   }
   gauge.level=level;
@@ -1304,16 +1334,15 @@ function guardianModel(k) {
     tip.rotation.z=-i*.16;
   }
   forgeGuardian(g,crown,coreGroup,k,palette);
-  const crystal=mesh(coreGroup,"oct",palette,0,0,1.22,.98,1.32,.56,true);
-  crystal.userData.animateSeparately=true;
+  mesh(coreGroup,"oct",palette,0,0,1.22,.98,1.32,.56,true);
   mesh(coreGroup,"oct",0xe8fff9,0,0,1.56,.45,.72,.26,true);
-  const halo=mesh(g,"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
+  const halo=mesh(g,touch?"floorEdge":"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
   halo.rotation.y=.05;
   const light=new T.PointLight(palette,15,9,2); light.position.set(0,3,1.8);
   if(!touch) g.add(light);
   const scale=[.78,1,1.13][k]; g.scale.setScalar(scale);
   combineRigidMeshes(g);
-  return {g,coreGroup,crystal,crown,light,scale};
+  return {g,coreGroup,crown,light,scale};
 }
 
 function renderHome(panel=homePanel) {
@@ -1426,6 +1455,8 @@ function requestStart(index,elite=false){
     }
   },0);
 }
+// Warm the first-hit stream in the first real framebuffer, out of sight.
+const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
   const begin=performance.now();
@@ -1435,7 +1466,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(),checkedBuffer=false;
+  let fence=markFrame();
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1443,16 +1474,10 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      if(checkedBuffer||now-begin<=160) break;
-      checkedBuffer=true;
-      if(mobileRatio>.50){
-        mobileRatio=.50;
-        renderer.setPixelRatio(mobileRatio);
-      }
-      // Prime the same dynamic buffer path as the first hit. Place it below
-      // the floor so no flash, sound or damage leaks into the opening.
-      const sample={x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)};
-      renderFrame(Array(5).fill(sample));
+      if(now-begin<=160||mobileRatio<=.50) break;
+      mobileRatio=.50;
+      renderer.setPixelRatio(mobileRatio);
+      renderFrame(openingSparks);
       fence=markFrame();
     }
   }finally{ if(fence) gl.deleteSync(fence); }
@@ -1508,7 +1533,7 @@ function start(index,elite=false) {
     warmEncounterAssets(run);
     poseCamera(0);
   }
-  renderFrame();
+  renderFrame(touch?openingSparks:undefined);
   updateHud(); show("ready",!run.ready);
 }
 function prepareEffects(assets){
@@ -2509,7 +2534,6 @@ function bossStep(dt) {
   if(!reduceMotion.matches){
     e.crown.rotation.z=Math.sin(run.clock*1.5)*.085;
     e.coreGroup.rotation.z+=dt*(.35+phase*.38+charge*2.4)*(k===1?-1:1);
-    e.crystal.rotation.y=run.clock*1.72;
   }
   e.light.intensity=e.stun>0?27:14+e.flash*60+Math.sin(run.clock*6)*3;
   e.time-=dt;

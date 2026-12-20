@@ -164,6 +164,13 @@ async function benchmark(browser, candidate) {
           for(const rounds of [weapons[slot].ammo,1,0]){
             p.mag[slot]=rounds;poseCamera(0);renderFrame();
             if(gunRig.gauge.level!==Math.ceil(rounds*5/weapons[slot].ammo))throw Error("wrong ammunition indicator");
+            const geo=gunRig.gauge.geometry,leds=geo.userData.indicators;
+            if(leds.length!==5)throw Error("broken display");
+            for(const led of leds){
+              const lit=led.bar<=gunRig.gauge.level,i=led.offset;
+              const a=geo.attributes.color;
+              if((Math.max(a.getX(i),a.getY(i),a.getZ(i))>.3)!==lit)throw Error("incorrect lamp");
+            }
             results.push(gunRig.gauge.level);
           }
           p.mag[slot]=weapons[slot].ammo;
