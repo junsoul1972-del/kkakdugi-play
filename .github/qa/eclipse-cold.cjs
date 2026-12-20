@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,devices}=require('playwright');
 const url='https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
-const code=file=>execFileSync('git',['show','14852f9:eclipse-front/'+file],{maxBuffer:1048576});
+const code=file=>execFileSync('git',['show','9447a5c:eclipse-front/'+file],{maxBuffer:1048576});
 async function cold(fresh) {
  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
  try{

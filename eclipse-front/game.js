@@ -337,8 +337,9 @@ function init3D() {
   renderer=new T.WebGLRenderer(options);
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
-  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(96000):1.65);
-  renderer.setPixelRatio(mobileRatio);
+  // Allocate the opening buffer only once, at the actual viewport size.
+  mobileRatio=Math.min(devicePixelRatio,touch?.50:1.65);
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.37;
@@ -392,7 +393,8 @@ function resize() {
   if(damageOverlay) damageOverlay.material.uniforms.aspect.value.set(innerWidth,innerHeight)
     .divideScalar(Math.max(1,Math.min(innerWidth,innerHeight)));
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight);
+  const size=renderer.getSize(new T.Vector2());
+  if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight);
 }
 function mobileCeiling(pixels=340000){
   return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
@@ -1251,7 +1253,17 @@ function stamp(parent,text,x,y,z,lens=false) {
       ctx.fillStyle="rgba(104,173,171,.18)";
       ctx.fillRect(0,48,256,16);
     }
-    const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
+    // The marking is immutable. Upload the CPU pixels directly on phones
+    // instead of synchronizing two canvas contexts during the first shot.
+    let map;
+    if(touch){
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      map=new T.DataTexture(new Uint8Array(pixels.buffer),canvas.width,canvas.height);
+      map.flipY=true; map.generateMipmaps=true;
+      map.minFilter=T.LinearMipmapLinearFilter; map.magFilter=T.LinearFilter;
+      map.needsUpdate=true;
+    }else map=new T.CanvasTexture(canvas);
+    map.colorSpace=T.SRGBColorSpace;
     cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:!touch,fog:!touch}));
   }
   const geoId=id+":mesh";
@@ -1524,12 +1536,13 @@ function primeMobileArena(){
   camera.rotation.set(-.045,.12,0);
   camera.updateMatrixWorld();
   cullArena();
+  previewAssets={index:zone,elite:false};
+  prepareEffects(previewAssets);
   // Start compiling the arena on the GPU while the CPU assembles the rigs.
   const viewport=renderer.getViewport(new T.Vector4());
   renderer.setViewport(0,0,64,64);
   try{
-    renderer.autoClear=true;
-    renderer.render(scene,camera);
+    primeEffects(previewAssets,drawLayers);
     renderer.getContext().flush();
   }finally{ renderer.setViewport(viewport); }
   modelGun(0);
@@ -1537,27 +1550,10 @@ function primeMobileArena(){
   held.rotation.set(0,.24,.084);
   animateReload({slot:0,reload:0,muzzle:0});
   selectGunFaces();
-  previewAssets={index:zone,elite:false};
-  prepareEffects(previewAssets);
   arena.visible=arena.sky.visible=false;
   try{ warmEncounterAssets(previewAssets); }
   finally{ arena.visible=arena.sky.visible=true; }
-  const gl=renderer.getContext();
-  previewAssets.fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-  gl.flush();
-}
-function openingRatio(){
-  const preview=previewAssets;
-  let ratio=Math.min(mobileRatio,mobileCeiling(96000));
-  if(preview?.fence){
-    const gl=renderer.getContext();
-    // A menu frame still in the queue signals a slow start. Set the budget
-    // before drawing the first playable scene to avoid a second full draw.
-    if(gl.clientWaitSync(preview.fence,0,0)===gl.TIMEOUT_EXPIRED) ratio=Math.min(ratio,.50);
-    gl.deleteSync(preview.fence);
-    preview.fence=null;
-  }
-  return ratio;
+  renderer.getContext().flush();
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -1624,7 +1620,7 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=openingRatio();
+    const entryRatio=previewAssets?mobileRatio:Math.min(mobileRatio,mobileCeiling(96000));
     if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
     missedRefreshes=0; slowWindows=0;
@@ -1676,6 +1672,35 @@ function prepareEffects(assets){
   assets.sparkMesh.count=0; assets.sparkMesh.frustumCulled=false;
   effectLayer.add(assets.sparkMesh);
 }
+function primeEffects(assets,draw){
+  const instances=assets.mobileFx.list;
+  const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
+  streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
+  const sample=new T.Matrix4();
+  for(const pool of instances){
+    pool.visible=true;
+    // The opening rifle shot draws exactly one tracer. Drivers can
+    // specialize a single-instance draw separately from a burst.
+    pool.count=pool===assets.mobileFx.pools.tracers?1:2;
+    for(let i=0;i<pool.count;i++){
+      sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
+      pool.setMatrixAt(i,sample);
+      pool.setColorAt(i,pool.material.color);
+    }
+    pool.instanceMatrix.needsUpdate=true;
+    pool.instanceColor.needsUpdate=true;
+  }
+  damageOverlay.material.uniforms.strength.value=0;
+  damageOverlay.visible=true;
+  try{
+    draw();
+    assets.effectsPrimed=true;
+  }finally{
+    damageOverlay.visible=false;
+    for(const pool of instances){ pool.count=0; pool.visible=false; }
+    assets.sparkMesh.visible=false;
+  }
+}
 function primeDrawPaths(){
   // Three uploads each geometry's full buffers before drawing its range.
   // A few triangles suffice to initialize each rig's vertex layout.
@@ -1711,34 +1736,14 @@ function warmEncounterAssets(assets){
     casing.position.set(.1,0,-.58);
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
-    const instances=assets.mobileFx.list;
-    const preview={x:3.2,y:1.4,z:4,size:.38,tint:new T.Color(0xffcc83)};
-    streamParticles(assets.sparkMesh,[preview],[{...preview,life:1}]);
-    const sample=new T.Matrix4();
-    for(const pool of instances){
-      pool.visible=true;
-      // The opening rifle shot draws exactly one tracer. Drivers can
-      // specialize a single-instance draw separately from a burst.
-      pool.count=pool===assets.mobileFx.pools.tracers?1:2;
-      for(let i=0;i<pool.count;i++){
-        sample.makeScale(.38,.38,.38).setPosition(3.2+i*.05,1.4,4);
-        pool.setMatrixAt(i,sample);
-        pool.setColorAt(i,pool.material.color);
-      }
-      pool.instanceMatrix.needsUpdate=true;
-      pool.instanceColor.needsUpdate=true;
-    }
     // Compile the same draw paths in a small viewport before combat.
     const viewport=renderer.getViewport(new T.Vector4());
     const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
-    damageOverlay.material.uniforms.strength.value=0;
-    damageOverlay.visible=true;
     try{
-      primeDrawPaths();
-    }finally{ damageOverlay.visible=false; renderer.setViewport(viewport); }
-    for(const pool of instances) pool.count=0;
-    assets.sparkMesh.visible=false;
+      if(assets.effectsPrimed) primeDrawPaths();
+      else primeEffects(assets,primeDrawPaths);
+    }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
     const gl=renderer.getContext();
@@ -1935,7 +1940,7 @@ function setModal(visible){
 function onGraphicsLost(event){
   event?.preventDefault();
   graphicsLost=true;
-  if(previewAssets) previewAssets.fence=null;
+  if(previewAssets) previewAssets.effectsPrimed=false;
   warmedEncounters.clear();
   if(interruptedScreen!==null) return;
   interruptedScreen=screen;
