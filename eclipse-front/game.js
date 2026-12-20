@@ -381,9 +381,7 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  // Match the first fallback rung so a slow opening does not trigger a
-  // second allocation for a two-percentage-point size change.
-  mobileRatio=Math.min(devicePixelRatio,touch?.44:1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -1706,10 +1704,6 @@ function primeMobileArena(){
   renderer.compile(scene,camera);
   scene.remove(sample);
   renderer.compile(viewScene,viewCamera);
-  // Queue immutable texture transfers while the CPU builds the two rigs.
-  renderer.initTexture(panelGrain);
-  renderer.initTexture(metalGrain);
-  renderer.initTexture(cache.get("panel-palette").uniforms.palette.value);
   renderer.getContext().flush();
   modelGun(0);
   held.position.set(Math.min(.348,viewCamera.aspect*.334),-.277,-.34);
@@ -2624,8 +2618,16 @@ function hazardStep(dt) {
 // radii are round enemy shots, negative radii are diamond-shaped sparks.
 function mobileParticles(){
   const geometry=new T.InstancedBufferGeometry();
-  geometry.setAttribute("position",new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
-  geometry.setIndex([0,1,2,0,2,3]);
+  // The third component projects the same perimeter onto a diamond for
+  // sparks. Rasterize the silhouette instead of discarding pixel corners.
+  const perimeter=[],faces=[];
+  for(let i=0;i<12;i++){
+    const x=Math.cos(tau*i/12),y=Math.sin(tau*i/12);
+    perimeter.push(x,y,1/(Math.abs(x)+Math.abs(y)));
+    if(i>=2) faces.push(0,i-1,i);
+  }
+  geometry.setAttribute("position",new T.Float32BufferAttribute(perimeter,3));
+  geometry.setIndex(faces);
   const stream=new T.InstancedInterleavedBuffer(new Float32Array((96+112)*7),7);
   stream.setUsage(T.StreamDrawUsage);
   geometry.setAttribute("centerRadius",new T.InterleavedBufferAttribute(stream,4,0));
@@ -2634,27 +2636,24 @@ function mobileParticles(){
   if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
     toneMapped:false,
     vertexShader:`
-      #include <colorspace_pars_fragment>
       attribute vec4 centerRadius;
       attribute vec3 tint;
-      varying vec3 effectColor, local;
+      varying vec3 effectColor;
       void main(){
         vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
-        center.xy+=position.xy*abs(centerRadius.w);
+        center.xy+=position.xy*max(centerRadius.w,-centerRadius.w*position.z);
         gl_Position=projectionMatrix*center;
-        local=vec3(position.xy,centerRadius.w);
-        effectColor=sRGBTransferOETF(vec4(tint,1.)).rgb;
+        effectColor=tint;
       }`,
     fragmentShader:`
-      varying vec3 effectColor, local;
+      varying vec3 effectColor;
       void main(){
-        float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
-        if(d>1.) discard;
         gl_FragColor=vec4(effectColor,1.);
       }`
   }));
   return new T.Mesh(geometry,cache.get("mobile-particles"));
 }
+const particleColors=new WeakMap();
 function streamParticles(mesh,sparks,bullets){
   const geometry=mesh.geometry,stream=geometry.attributes.centerRadius.data;
   const data=stream.array;
@@ -2662,7 +2661,12 @@ function streamParticles(mesh,sparks,bullets){
   function put(x,y,z,r,tint){
     if(cursor>=data.length) return;
     data[cursor++]=x; data[cursor++]=y; data[cursor++]=z; data[cursor++]=r;
-    data[cursor++]=tint.r; data[cursor++]=tint.g; data[cursor++]=tint.b;
+    let rgb=particleColors.get(tint);
+    if(!rgb){
+      rgb=tint.clone().convertLinearToSRGB();
+      particleColors.set(tint,rgb);
+    }
+    data[cursor++]=rgb.r; data[cursor++]=rgb.g; data[cursor++]=rgb.b;
   }
   for(const b of bullets) if(b.life>0) put(b.x,.85,b.z,.198,b.tint);
   for(const s of sparks) put(s.x,s.y,s.z,-.65*s.size,s.tint);
