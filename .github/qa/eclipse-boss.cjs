@@ -57,18 +57,27 @@ async function benchmark(browser, candidate) {
             let n=0;
             for(let i=0;i<bounds.length;i++){
               if(!arenaFrustum.intersectsSphere(bounds[i].sphere)){ if(actual.intersectsSphere(new T.Sphere(bounds[i].sphere.center,bounds[i].base)))throw Error("visible object missing");continue;}
-              if(indices[n]!==i)throw Error("order");
               const geo=batch.geometry;
-              for(let j=0;j<faces.length;j++){
-                const id=geo.index.array[n*faces.length+j];
-                if(id!==i*vertices+faces[j])throw Error("wrong baked face");
-                const point=new T.Vector3().fromBufferAttribute(geo.attributes.position,id);
-                if(point.distanceTo(bounds[i].sphere.center)>bounds[i].base+.0001)throw Error("world position");
-                if(!Number.isFinite(geo.attributes.lit.getX(id)+geo.attributes.shade.getY(id)))throw Error("invalid surface");
+              const pt=j=>new T.Vector3().fromBufferAttribute(geo.attributes.position,i*vertices+faces[j]);
+              for(let j=0;j<faces.length;j+=6){
+                const a=pt(j),b=pt(j+1),c=pt(j+2);
+                const plane=new T.Plane().setFromCoplanarPoints(a,b,c);
+                if(n*6>=geo.drawRange.count||indices[n]!==i*vertices+j/6*4){
+                  if(plane.distanceToPoint(camera.position)>-.0001)throw Error("front face lost");
+                  continue;
+                }
+                if(plane.distanceToPoint(camera.position)<-cullTravel-.002)throw Error("backface retained");
+                for(let q=0;q<6;q++){
+                  const id=geo.index.array[n*6+q];
+                  if(id!==i*vertices+faces[j+q])throw Error("wrong baked face");
+                  const point=pt(j+q);
+                  if(point.distanceTo(bounds[i].sphere.center)>bounds[i].base+.0001)throw Error("world position");
+                  if(!Number.isFinite(geo.attributes.lit.getX(id)+geo.attributes.shade.getY(id)))throw Error("invalid surface");
+                }
+                n++;
               }
-              n++;
             }
-            if(n*faces.length!==batch.geometry.drawRange.count)throw Error("missing geometry");
+            if(n*6!==batch.geometry.drawRange.count)throw Error("missing geometry");
           }
           counts.push([drawn,total]);
         }
