@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#071419">
 <title>일식 전선 · Eclipse Front</title>
 <link rel="preload" href="cover.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 <script defer src="three.min.js"></script>
-<script defer src="game.js?v=21"></script>
+<script defer src="game.js?v=22"></script>
 </head>
 <body>
 <canvas id="world" tabindex="-1" aria-label="3D 전장"></canvas>
@@ -26,7 +26,7 @@
 </section>
 <section id="hud" hidden aria-label="전투 정보">
   <div class="mission"><div class="eyebrow" id="sector"></div><strong id="objective"></strong><div id="goal" hidden></div><div class="track" id="goal-track" hidden><b></b></div></div>
-  <div id="bossbar" hidden><div><strong id="bossname"></strong><small id="phase"></small></div><div class="track boss-track"><b id="bosshp"></b></div></div>
+  <div id="bossbar" hidden><div><strong id="bossname"></strong><small id="phase"></small></div><div class="track boss-track"><b id="bosshp"></b></div><div id="exposure" aria-hidden="true"></div></div>
   <div class="top-actions"><button id="auto" class="quiet">자동 사격</button><button id="pause" class="quiet" aria-label="일시 정지">Ⅱ</button></div>
   <canvas id="radar" width="176" height="126" aria-label="전장 미니맵"></canvas>
   <div id="notice" aria-live="polite"></div>

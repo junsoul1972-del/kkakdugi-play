@@ -114,6 +114,7 @@ function updateSaveStatus(){
 const level = () => 1 + Math.floor(Math.sqrt(profile.xp / 140));
 let audio;
 let weaponNoise, weaponBus;
+let shotBank=null;
 function weaponAudio() {
   if(profile.muted) return;
   try {
@@ -128,40 +129,65 @@ function weaponAudio() {
       const data=weaponNoise.getChannelData(0);
       let seed=1139907;
       for(let i=0;i<data.length;i++){ seed=(Math.imul(seed,1664525)+1013904223)>>>0; data[i]=2*seed/4294967296-1; }
+      if(touch) prepareShots();
     }
     return audio.currentTime;
   }catch{}
 }
-function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8) {
-  const source=audio.createBufferSource(), frequency=audio.createBiquadFilter(), gain=audio.createGain();
+function noiseLayer(at,length,volume,filter,hz,endHz=hz,q=.8,context=audio,bus=weaponBus) {
+  const source=context.createBufferSource(), frequency=context.createBiquadFilter(), gain=context.createGain();
   source.buffer=weaponNoise;
   frequency.type=filter; frequency.frequency.setValueAtTime(hz,at); frequency.frequency.exponentialRampToValueAtTime(endHz,at+length);
   frequency.Q.value=q;
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  source.connect(frequency).connect(gain).connect(weaponBus);
+  source.connect(frequency).connect(gain).connect(bus);
   source.start(at,Math.random()*.22); source.stop(at+length);
 }
-function toneLayer(at,length,volume,hz,endHz,type="sine"){
-  const oscillator=audio.createOscillator(),gain=audio.createGain();
+function toneLayer(at,length,volume,hz,endHz,type="sine",context=audio,bus=weaponBus){
+  const oscillator=context.createOscillator(),gain=context.createGain();
   oscillator.type=type;
   oscillator.frequency.setValueAtTime(hz,at); oscillator.frequency.exponentialRampToValueAtTime(endHz,at+length);
   gain.gain.setValueAtTime(volume,at); gain.gain.exponentialRampToValueAtTime(.0002,at+length);
-  oscillator.connect(gain).connect(weaponBus); oscillator.start(at); oscillator.stop(at+length);
+  oscillator.connect(gain).connect(bus); oscillator.start(at); oscillator.stop(at+length);
+}
+// Render three noise variations per weapon once, keeping the compressor
+// on the live bus. A phone can then fire with a single buffer source.
+const shotSpan=.20;
+async function prepareShots(){
+  if(!window.OfflineAudioContext) return;
+  try{
+    const rate=audio.sampleRate;
+    const offline=new OfflineAudioContext(1,Math.ceil(rate*shotSpan*6),rate);
+    for(let i=0;i<6;i++) buildShot(i%2,i*shotSpan,offline,offline.destination);
+    shotBank=await offline.startRendering();
+  }catch{ /* Use live layers if offline rendering is unavailable. */ }
 }
 function gunshot(slot) {
   const at=weaponAudio(); if(at===undefined) return;
+  if(shotBank){
+    const source=audio.createBufferSource();
+    source.buffer=shotBank;
+    source.connect(weaponBus);
+    source.start(at,(slot+2*Math.floor(Math.random()*3))*shotSpan,shotSpan-.002);
+    return;
+  }
+  buildShot(slot,at,audio,weaponBus);
+}
+function buildShot(slot,at,context,bus){
+  const noise=(time,len,vol,filter,hz,end,q)=>noiseLayer(time,len,vol,filter,hz,end,q,context,bus);
+  const tone=(time,len,vol,hz,end,type)=>toneLayer(time,len,vol,hz,end,type,context,bus);
   if(slot===0){
-    noiseLayer(at,.043,.45,"highpass",1600,770);
-    noiseLayer(at+.002,.105,.47,"lowpass",570,104,1.17);
-    toneLayer(at,.089,.24,126,46,"triangle");
-    noiseLayer(at+.026,.144,.21,"bandpass",515,215,.63);
-    noiseLayer(at+.047,.026,.14,"bandpass",1820,1120,2.5);
+    noise(at,.043,.45,"highpass",1600,770);
+    noise(at+.002,.105,.47,"lowpass",570,104,1.17);
+    tone(at,.089,.24,126,46,"triangle");
+    noise(at+.026,.144,.21,"bandpass",515,215,.63);
+    noise(at+.047,.026,.14,"bandpass",1820,1120,2.5);
   }else{
-    noiseLayer(at,.029,.65,"highpass",2660,1360);
-    noiseLayer(at+.001,.058,.36,"bandpass",757,330,1.1);
-    toneLayer(at,.048,.15,212,86,"triangle");
-    noiseLayer(at+.023,.049,.22,"bandpass",3040,1550,2.7);
-    toneLayer(at+.054,.027,.047,2280,1460);
+    noise(at,.029,.65,"highpass",2660,1360);
+    noise(at+.001,.058,.36,"bandpass",757,330,1.1);
+    tone(at,.048,.15,212,86,"triangle");
+    noise(at+.023,.049,.22,"bandpass",3040,1550,2.7);
+    tone(at+.054,.027,.047,2280,1460);
   }
 }
 function shotImpact(kind) {
@@ -231,7 +257,12 @@ function grain(industrial) {
     const noise=seed>>>24;
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
-    const shade=clamp(205+brush+(noise-128)*.18+scrape,145,255);
+    const edge=Math.min(x,y,127-x,127-y);
+    const bolt=(Math.min(x,127-x)-10)**2+(Math.min(y,127-y)-10)**2;
+    const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
+      y>105&&y<110&&x>42&&x<85&&x%5<3?-52:0):
+      (y%37===1&&x>30&&x<104?21:0);
+    const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
     if(!single){ data[j+1]=data[j+2]=shade; data[j+3]=255; }
@@ -355,7 +386,9 @@ function init3D() {
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
-  mobileRatio=Math.min(devicePixelRatio,touch?.46:1.65);
+  // Start at native CSS resolution on phones. Spend extra pixels on
+  // supersampling once presentation has demonstrated headroom.
+  mobileRatio=Math.min(devicePixelRatio,touch?Math.min(1,mobileCeiling(540000)):1.65);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -413,34 +446,36 @@ function resize() {
   const size=renderer.getSize(new T.Vector2());
   if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight);
 }
-function mobileCeiling(pixels=340000){
-  return Math.min(1.05,Math.max(.50,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
+function mobileCeiling(pixels=940000){
+  return Math.min(1.55,Math.max(.78,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
 }
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
-  // Ignore sub-millisecond timestamp rounding around a 60 Hz refresh.
-  const target=1000/60;
-  if(frameTime>target+1) missedRefreshes++;
+  // Keep detail at 45–50 FPS. Only lower the scale on sustained pressure.
+  const target=1000/45;
+  if(frameTime>target) missedRefreshes++;
   frameMs+=(Math.min(50,frameTime)-frameMs)*.09;
-  resolutionTime+=frameTime;
-  if(++resolutionFrames<10 || resolutionTime<400) return;
-  const stressed=missedRefreshes>=2||frameMs>19.5;
-  const smooth=missedRefreshes===0&&frameMs<=target+.6;
+  resolutionTime+=Math.min(50,frameTime);
+  // Thirty samples cover complete 60 Hz cadence patterns at 45 and 50 FPS.
+  // A single late refresh should not trigger an expensive canvas resize.
+  if(++resolutionFrames<30 && resolutionTime<950) return;
+  const average=resolutionTime/resolutionFrames;
+  const stressed=average>target+.65&&missedRefreshes>=4;
+  const smooth=missedRefreshes<=2&&frameMs<19;
   resolutionFrames=0; resolutionTime=0; missedRefreshes=0;
   if(stressed){
     fastFrames=0;
     slowWindows++;
-    // Reserve the lowest setting for sustained misses. HUD and controls
-    // remain at the device's native CSS resolution.
-    const floor=slowWindows>=6?.40:slowWindows>=3?.44:.50;
-    const lower=Math.max(floor,mobileRatio*(frameMs>24?.76:.88));
+    // Raster work scales with area. Estimate the new linear scale once
+    // instead of cycling through several intermediate framebuffer sizes.
+    const floor=slowWindows>=3||average>=35?.64:.78;
+    const lower=Math.max(floor,mobileRatio*Math.sqrt(20/average));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
   }else{
-    // Reserve headroom before the last boss and avoid oscillating between sizes.
-    if(!smooth||run?.boss||(run?.index===2&&run.wave===3)){ fastFrames=0; return; }
-    if(++fastFrames<(mobileRatio<.50&&!slowWindows?5:12+Math.min(slowWindows,4)*3)) return;
-    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+.06);
+    if(!smooth){ fastFrames=0; return; }
+    if(++fastFrames<4+Math.min(slowWindows,3)) return;
+    const higher=Math.min(devicePixelRatio,mobileCeiling(),mobileRatio+(mobileRatio<1?.1:.075));
     if(higher<=mobileRatio) return;
     mobileRatio=higher; fastFrames=0;
   }
@@ -525,6 +560,11 @@ function makeArena(n) {
   for(let i=0;i<4;i++){
     const z=-17-i*5, y=1.1+i*2.1;
     box(arena,0x213945,0,y,z,63,1.2,2.8);
+    for(let bay=-5;bay<=5;bay++){
+      const x=bay*5.4+i%2*1.3;
+      box(arena,0x0b1926,x,y-.08,z+1.41,4.9,.38,.05);
+      box(arena,(bay+i)%3?0x60ced8:0xffb65c,x-.6,y-.08,z+1.45,2.8,.125,.045,true);
+    }
     box(arena,color.gold,0,y+.28,z+1.43,62,.08,.09,true);
     for(const x of [-23,-15,14,23]) box(arena,0x1b303a,x,y-9,z,1.6,18,2.8);
   }
@@ -550,7 +590,11 @@ function makeArena(n) {
     box(arena,color.gold,x,h*.74,front+.02,w*.77,.052,.04,true);
     box(arena,0x43515a,x,h*.46,front+.008,w*.78,h*.48,.042);
     box(arena,0x15242a,x,h*.46,front+.035,w*.66,h*.33,.023);
+    for(let j=-2;j<=2;j++){
+      box(arena,0x617784,x+j*w*.097,h*.47,front+.055,.032,h*.19,.026).rotation.z=-.48;
+    }
     for(const edge of [-1,1]){
+      box(arena,0xffbe69,x+w*.4*edge,h*.53,front+.12,.063,h*.19,.024,true);
       box(arena,0x49606a,x+w*.4*edge,h*.5,front+.05,.13,h*.85,.12);
       box(arena,0x2f535d,x+w*.5*edge,h*.56,z,.09,h*.7,d*.60);
     }
@@ -561,33 +605,56 @@ function makeArena(n) {
     else ring(arena,0x4a8882,0,.045,-6.8,r);
   }
   for(const side of [-1,1]) for(let i=0;i<6;i++) box(arena,0x4f8e88,side*(3+i*1.7),.035,9.4,.8,.021,.093,true);
+  for(const side of [-1,1]){
+    const x=side*5.25;
+    box(arena,0x121e28,x,.043,0,.47,.012,22);
+    box(arena,0xffb862,x,.054,0,.061,.009,22,true);
+    for(let i=0;i<11;i++){
+      box(arena,0x89ada9,x+side*.14,.056,i*2-10,.10,.008,.8);
+    }
+  }
   makeLandmark(arena,n);
-  batchStatic(arena);
+  batchStatic(arena,n);
 }
 function mobileSkyMaterial(geometry,sky) {
   const points=geometry.attributes.position, colors=new Float32Array(points.count*3);
   const horizon=new T.Color(sky).multiplyScalar(2.3), upper=new T.Color(0x081721);
   const warm=new T.Color(0xff9a61), vector=new T.Vector3(), shade=new T.Color();
-  const direction=new T.Vector3(.36,.19,-1).normalize();
+  const direction=new T.Vector3(-.78,.4,-1).normalize();
   for(let i=0;i<points.count;i++){
     vector.fromBufferAttribute(points,i).normalize();
     shade.copy(horizon).lerp(upper,T.MathUtils.smoothstep(vector.y,-.15,.52));
-    shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),27)*.58);
+    shade.lerp(warm,Math.pow(Math.max(0,vector.dot(direction)),18)*.62);
     shade.convertLinearToSRGB().toArray(colors,i*3);
   }
   geometry.setAttribute("color",new T.BufferAttribute(colors,3));
   return new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,vertexColors:true,toneMapped:false,
-    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()}},
+    uniforms:{haze:{value:new T.Color(sky).convertLinearToSRGB()},sunDir:{value:direction}},
     vertexShader:`varying vec3 skyTint;
+      varying vec3 skyDir;
       uniform vec3 haze;
       void main(){
         vec4 mv=modelViewMatrix*vec4(position,1.);
-        skyTint=mix(color,haze,smoothstep(31.,105.,-mv.z));
+        skyDir=position;
+        skyTint=mix(color,haze,.18);
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader:`varying vec3 skyTint;
-      void main(){gl_FragColor=vec4(skyTint,1.);}`
+      varying vec3 skyDir;
+      uniform vec3 sunDir;
+      void main(){
+        vec3 d=normalize(skyDir);
+        float r=length(d-sunDir);
+        float edge=abs(r-.122);
+        float glow=1./(1.+edge*65.);
+        vec3 col=skyTint+vec3(1.,.48,.15)*glow;
+        col=mix(vec3(.036,.049,.086)+glow*vec3(.26,.068,.02),col,smoothstep(.115,.121,r));
+        col+=vec3(1.1,.85,.56)*(1.-smoothstep(.002,.01,edge));
+        float band=abs(d.y-.38-.12*d.x);
+        col+=vec3(.35,.19,.1)*(1.-smoothstep(.001,.006,band))*smoothstep(.14,.21,r);
+        gl_FragColor=vec4(col,1.);
+      }`
   });
 }
 function makeLandmark(parent,index) {
@@ -672,18 +739,48 @@ function panelPalette(){
   }
   return {map,row};
 }
-function mobilePanelMaterial(palette){
+// Bake contact occlusion and directional cover shadows into one arena map.
+// Geometry stays fixed during a mission, so no shadow pass runs in combat.
+function deckShade(index){
+  const key="deck-shade:"+index;
+  if(cache.has(key)) return cache.get(key);
+  const w=272,h=192,data=new Uint8Array(w*h*4).fill(255);
+  for(const [x,z,width,depth] of layouts[index]){
+    const reach=coverHeight(width,depth);
+    const cx=(17+x)*8,cy=(12+z)*8,rx=width*4+1,ry=depth*4+1;
+    for(let j=Math.max(0,Math.floor(cy-ry-9));j<Math.min(h,cy+ry+reach*9+10);j++){
+      for(let i=Math.max(0,Math.floor(cx-rx-9));i<Math.min(w,cx+rx+reach*7+10);i++){
+        const dx=i+.5-cx,dz=j+.5-cy;
+        const dist=Math.max(Math.abs(dx)-rx,Math.abs(dz)-ry);
+        const travel=clamp(Math.min((dx+rx)/6,(dz+ry)/8),0,reach);
+        const penumbra=Math.max(dx-rx-travel*6,dz-ry-travel*8,-dx-rx,-dz-ry);
+        const occlusion=.48*Math.max(0,1-Math.max(0,dist)/8)**2;
+        const cast=.27*clamp(1-penumbra/3,0,1);
+        const pos=(j*w+i)*4;
+        data[pos]=Math.min(data[pos],Math.round(255*(1-occlusion)*(1-cast)));
+      }
+    }
+  }
+  const map=new T.DataTexture(data,w,h);
+  map.magFilter=map.minFilter=T.LinearFilter;map.needsUpdate=true;
+  cache.set(key,map);
+  return map;
+}
+function mobilePanelMaterial(palette,shade){
   return new T.ShaderMaterial({
     toneMapped:false,fog:true,
-    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain}},
+    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),palette:{value:palette},grain:{value:panelGrain},deck:{value:shade}},
     vertexShader:`
       #include <fog_pars_vertex>
       attribute float panelType;
       uniform sampler2D palette;
       varying vec2 grainUV;
+      varying vec3 floorCoord;
       varying vec3 base,delta;
       void main(){
-        vec4 mvPosition=modelViewMatrix*(instanceMatrix*vec4(position,1.));
+        vec4 world=instanceMatrix*vec4(position,1.);
+        floorCoord=vec3(world.xz/vec2(34.,24.)+.5,abs(instanceMatrix[3].y)<.065?1.:0.);
+        vec4 mvPosition=modelViewMatrix*world;
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
@@ -695,23 +792,26 @@ function mobilePanelMaterial(palette){
       }`,
     fragmentShader:`
       #include <fog_pars_fragment>
-      uniform sampler2D grain;
+      uniform sampler2D grain,deck;
+      varying vec3 floorCoord;
       varying vec2 grainUV;
       varying vec3 base,delta;
       void main(){
         vec3 rgb=base;
         if(any(notEqual(delta,vec3(0.)))) rgb+=delta*(texture2D(grain,grainUV).r-1.);
+        if(floorCoord.z>.5) rgb*=texture2D(deck,floorCoord.xy).r;
         gl_FragColor=vec4(rgb,1.);
         #include <fog_fragment>
       }`
   });
 }
-function batchStatic(parent) {
+function batchStatic(parent,index) {
   const palette=touch?panelPalette():null;
   if(palette&&cache.has("panel-palette")){
     const uniform=cache.get("panel-palette").uniforms.palette;
     uniform.value.dispose();
     uniform.value=palette.map;
+    cache.get("panel-palette").uniforms.deck.value=deckShade(index);
   }
   const batches=new Map();
   for(const item of parent.children){
@@ -729,7 +829,7 @@ function batchStatic(parent) {
     const panel=touch&&(floor||first.geometry===shape("box"));
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
-      const neutral=panel?mobilePanelMaterial(palette.map):first.material.clone();
+      const neutral=panel?mobilePanelMaterial(palette.map,deckShade(index)):first.material.clone();
       neutral.color?.setHex(0xffffff);
       cache.set(id,neutral);
     }
@@ -834,7 +934,7 @@ function mobileRigidMaterial(){
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float finishId=color.a*2.;
-        surface=vec3(uv,finishId);
+        surface=vec3(uv*4.,finishId);
         baseLight=color.rgb;
         highlight=vec3(0.);
         if(finishId<1.5){
@@ -905,7 +1005,12 @@ function combineRigidMeshes(parent) {
     const elements=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
     const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
     let cursor=0;
-    const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
+    // Keep positions exact for culling. Align normals and texture coordinates
+    // to four bytes each, retaining signed UVs on bevels and turned metal.
+    const packed=key==="rigid";
+    const positions=new Float32Array(count*3);
+    const normals=packed?new Int8Array(count*4):new Float32Array(count*3);
+    const uvs=packed?new Int16Array(count*2):new Float32Array(count*2);
     // Pack the finish into the fourth byte to avoid RGB8 repacking on mobile.
     const stride=key==="rigid"?4:3;
     const colors=palette?new Uint8Array(count*stride):null;
@@ -928,8 +1033,20 @@ function combineRigidMeshes(parent) {
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
-        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
-        uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
+        normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix);
+        if(packed){
+          const j=offset*4;
+          normals[j]=Math.round(127*normal.x);
+          normals[j+1]=Math.round(127*normal.y);
+          normals[j+2]=Math.round(127*normal.z);
+          if(code===128){
+            uvs[offset*2]=Math.round(clamp(uv.getX(i),-4,4)*8191.75);
+            uvs[offset*2+1]=Math.round(clamp(uv.getY(i),-4,4)*8191.75);
+          }
+        }else{
+          normal.toArray(normals,offset*3);
+          uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
+        }
         if(colors){
           const k=offset*stride;
           colors[k]=r; colors[k+1]=g; colors[k+2]=b;
@@ -942,8 +1059,8 @@ function combineRigidMeshes(parent) {
     if(indicators.length) geo.userData.indicators=indicators;
     if(indices) geo.setIndex(new T.BufferAttribute(indices,1));
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
-    geo.setAttribute("normal",new T.BufferAttribute(normals,3));
-    geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
+    geo.setAttribute("normal",new T.BufferAttribute(normals,packed?4:3,packed));
+    geo.setAttribute("uv",new T.BufferAttribute(uvs,2,packed));
     if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,stride,true));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
@@ -958,7 +1075,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
     outline.closePath();
     const geometry=new T.ExtrudeGeometry(outline,{
       depth:width-2*bevel,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,
-      bevelSegments:touch?1:3,steps:1
+      bevelSegments:touch?(bevel>=.01?2:1):3,steps:1
     });
     geometry.translate(0,0,bevel-width/2);
     geometry.rotateY(-Math.PI/2);
@@ -972,7 +1089,7 @@ function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
     const radius=Math.max(...profile.map(point=>point[0]));
-    const sides=touch?(radius<=.015?8:radius<=.026?10:radius<=.05?14:18):40;
+    const sides=touch?(radius<=.015?10:radius<=.026?14:radius<=.05?20:28):40;
     const geometry=new T.LatheGeometry(section,sides);
     // A closed end has only one non-degenerate triangle per segment.
     if(touch&&profile.some(point=>point[0]===0)){
@@ -995,7 +1112,7 @@ function hardware(p,name,shade,x,y,z,r,length) {
   const m=turned(p,name,shade,[[0,-length/2],[r*.79,-length/2],[r,-length*.33],[r,length*.34],[r*.8,length/2],[0,length/2]],x,y,z);
   return m;
 }
-const gunFinish={dark:0x222b30, steel:0x778488, bare:0x9da6a1, polymer:0x333d3b, grip:0x242c2c, accent:0xab9161, glass:0x68adab};
+const gunFinish={dark:0x1b2731, steel:0x586b79, bare:0xadc2c1, polymer:0x2b383e, grip:0x202931, accent:0xda9451, glass:0x68adab};
 function rifleModel(g,mag,action) {
   const {dark,steel,bare,polymer,grip,accent}=gunFinish;
   sculpt(g,"rifle receiver",steel,[[-.76,.086],[-.668,.11],[-.344,.106],[-.279,.051],[-.277,-.027],[-.358,-.08],[-.643,-.078],[-.738,-.048]],.168,.019);
@@ -1210,6 +1327,7 @@ function modelGun(slot) {
   finishWeapon(g,action,slot,tier);
   const gauge=instrumentWeapon(g,action,slot,tier);
   const flash=group(g); flash.position.set(0,slot===0?.018:.056,data.muzzle);
+
   mesh(flash,"oct",0xff943c,0,0,-.076,slot===0?.20:.15,.14,.35,true);
   mesh(flash,"oct",0xffffdf,0,0,-.043,.100,.074,.28,true);
   const rays=slot?4:6;
@@ -1239,6 +1357,27 @@ function instrumentWeapon(g,action,slot,tier){
   const trim=[0x69e5d6,0x86efff,0xffc268][tier];
   const mount=slot?action:g;
   if(!slot){
+    // Ribbed charging handle, heat baffles and brass witness marks.
+    box(g,dark,0,.099,-.34,.185,.019,.078);
+    const bridge=box(g,grip,0,.079,-.303,.131,.009,.057);
+    bridge.rotation.x=.69;
+    for(let i=-1;i<=1;i++){
+      const rib=box(g,i?accent:trim,i*.025,.086,-.301,.014,.004,.052,!i);
+      rib.rotation.x=.69;
+    }
+    for(let i=0;i<3;i++){
+      const fin=box(g,i===0?accent:dark,0,.047-i*.003,-.272+i*.026,.112,.012,.013);
+      fin.rotation.x=.14;
+    }
+    for(let i=0;i<5;i++){
+      box(g,i===0?accent:grip,0,.111,-.369+.013*i,.154,.008,.006);
+    }
+    for(const side of [-1,1]){
+      box(g,bare,.078*side,.076,-.348,.011,.032,.109);
+      inlay(g,trim,side*.061,.082,-.291,.019,.004,.004);
+      for(let i=0;i<4;i++)
+        box(g,grip,side*.087,.04,-.332-.026*i,.009,.055,.012).rotation.x=.25;
+    }
     const spine=box(g,dark,0,.122,-.437,.117,.014,.169);
     spine.rotation.x=.082;
     for(const side of [-1,1]){
@@ -1278,7 +1417,8 @@ function instrumentWeapon(g,action,slot,tier){
     box(action,accent,0,.054,-.229,.026,.005,.002).rotation.z=.64;
     for(const side of [-1,1]){
       box(action,grip,side*.048,.061,-.266,.016,.057,.016).rotation.z=-side*.19;
-      box(action,trim,side*.044,.142,-.301,.012,.009,.005,true);
+      inlay(action,trim,side*.044,.142,-.301,.012,.009,.005);
+      inlay(action,accent,side*.047,.132,-.299,.017,.0025,.003);
       for(let i=0;i<4;i++) box(action,bare,side*.048,.111,-.456-i*.018,.019,.006,.006);
     }
   }
@@ -1346,15 +1486,26 @@ function stamp(parent,text,x,y,z,lens=false) {
   if(!document.createElement) return;
   const id="stamp:"+text;
   if(!cache.has(id)){
-    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?64:48;
+    const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=lens?128:48;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
     ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
     ctx.fillText(text,6,21,243);
     ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
     for(let i=0;i<24;i++) ctx.fillRect(82+i*7,37,i%3===0?4:2,6);
     if(lens){
-      ctx.fillStyle="rgba(104,173,171,.18)";
-      ctx.fillRect(0,48,256,16);
+      // Lens coating and range marks share the receiver texture and draw.
+      const glass=ctx.createRadialGradient(128,88,8,128,88,40);
+      glass.addColorStop(0,"rgba(67,205,198,.045)");
+      glass.addColorStop(.78,"rgba(31,122,140,.19)");
+      glass.addColorStop(1,"rgba(125,238,234,.58)");
+      ctx.fillStyle=glass;ctx.fillRect(88,48,80,80);
+      ctx.strokeStyle="rgba(169,255,242,.78)";ctx.lineWidth=2;
+      for(const start of [.12,Math.PI+.12]){
+        ctx.beginPath();ctx.arc(128,88,30,start,start+1.02);ctx.stroke();
+      }
+      ctx.fillStyle="#a6e8e1";
+      for(const x of [98,146]) ctx.fillRect(x,87,12,2);
+      for(let i=0;i<3;i++) ctx.fillRect(123+i,101+6*i,10-2*i,1.5);
     }
     // The marking is immutable. Upload the CPU pixels directly on phones
     // instead of synchronizing two canvas contexts during the first shot.
@@ -1376,8 +1527,9 @@ function stamp(parent,text,x,y,z,lens=false) {
     if(lens){
       const glass=new T.CircleGeometry(.049,24).translate(0,.218,-.778);
       const uv=plane.attributes.uv;
-      for(let i=0;i<uv.count;i++) uv.setY(i,.25+.75*uv.getY(i));
-      for(let i=0;i<glass.attributes.uv.count;i++) glass.attributes.uv.setXY(i,.5,.125);
+      for(let i=0;i<uv.count;i++) uv.setY(i,.625+.375*uv.getY(i));
+      const guv=glass.attributes.uv;
+      for(let i=0;i<guv.count;i++) guv.setXY(i,(89+78*guv.getX(i))/256,(1+78*guv.getY(i))/128);
       const combined=new T.BufferGeometry();
       for(const name of ["position","normal","uv"]){
         const a=plane.attributes[name],b=glass.attributes[name];
@@ -1494,6 +1646,23 @@ function forgeGuardian(g,crown,core,k,palette){
   // The eye and its segmented aperture share a pivot at the weak point.
   core.position.y=2.99;
   const teeth=8+2*k;
+  // Bright radial ticks sit behind the turning aperture, on the fixed hull.
+  for(let i=0;i<24;i++){
+    const a=tau*i/24;
+    const tooth=inlay(g,i%3?palette:0xffedbd,1.16*Math.sin(a),2.99+1.16*Math.cos(a),1.06,
+      i%3?.036:.074,i%3?.135:.26,.035);
+    tooth.rotation.z=-a;
+  }
+  for(const side of [-1,1]){
+    const brow=mesh(g,"oct",trim,side*.49,4.52,.62,.29,1.8,.44);
+    brow.rotation.z=-side*.49;
+    const horn=mesh(g,"oct",palette,side*.78,5.07,.57,.105,.93,.19,true);
+    horn.rotation.z=-side*.52;
+    for(let i=0;i<4;i++){
+      const vent=inlay(g,i===0?trim:palette,side*(1.13+i*.26),3.21+.14*i,1.03,.12,.34,.045);
+      vent.rotation.z=-side*.48;
+    }
+  }
   for(let i=0;i<teeth;i++){
     const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
     const tooth=box(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
@@ -1533,6 +1702,35 @@ function forgeGuardian(g,crown,core,k,palette){
     }
   }
 }
+// A soft corona and a narrow horizontal flare follow the moving weak point.
+function coreCorona(k,palette){
+  const id="core-corona:"+k;
+  if(!cache.has(id))cache.set(id,new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false,
+    uniforms:{tint:{value:new T.Color(palette).convertLinearToSRGB()},power:{value:.65}},
+    vertexShader:`varying vec2 p;
+      void main(){
+        p=position.xy*2.;
+        vec4 center=modelViewMatrix*vec4(0.,0.,0.,1.);
+        center.xy+=position.xy*vec2(5.6,3.7);
+        gl_Position=projectionMatrix*center;
+      }`,
+    fragmentShader:`varying vec2 p;
+      uniform vec3 tint;
+      uniform float power;
+      void main(){
+        vec2 v=p*vec2(1.52,1.);
+        float falloff=max(0.,1.-dot(v,v));
+        float beam=max(0.,1.-abs(p.y)*23.)*(1.-abs(p.x));
+        float a=.46*falloff*falloff*falloff+.68*beam*beam;
+        gl_FragColor=vec4(tint,power*a);
+      }`
+  }));
+  const halo=new T.Mesh(shape("inlay"),cache.get(id));
+  halo.position.set(0,2.99,1.79);
+  halo.frustumCulled=false;
+  return halo;
+}
 function guardianModel(k) {
   const g=group(actorLayer), coreGroup=group(g), crown=group(g);
   const palette=chapters[k].color, smoke=0x202c36, edge=0x5c7780;
@@ -1546,6 +1744,14 @@ function guardianModel(k) {
       seam.rotation.z=rib.rotation.z;
     }
     mesh(g,"oct",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
+    for(let i=0;i<3;i++){
+      const px=sign*(2.12+i*.43),py=3.67+i*.16;
+      mesh(g,"oct",i===1?0x567181:0x253845,px,py,.38,.83,1.39,.77).rotation.z=-sign*.64;
+      mesh(g,"oct",i===2?0xffda82:palette,px,py,.89,.095,1.02,.09,true).rotation.z=-sign*.64;
+    }
+    const claw=mesh(g,"oct",0x9aabb2,sign*3.7,1.31,.91,.38,1.42,.31);
+    claw.rotation.z=sign*.41;
+    inlay(g,palette,sign*3.46,1.77,1.09,.51,.085,.05).rotation.z=-sign*.27;
     box(g,smoke,sign*2.66,3.19,.16,1.49,.38,1.23).rotation.z=sign*.28;
     mesh(g,"oct",smoke,sign*3.05,2.49,.26,1.32,1.22,.82);
     mesh(g,"oct",edge,sign*3.5,1.68,.58,1.32,.77,.92).rotation.z=-sign*.36;
@@ -1573,7 +1779,9 @@ function guardianModel(k) {
   if(!touch) g.add(light);
   const scale=[.78,1,1.13][k]; g.scale.setScalar(scale);
   combineRigidMeshes(g);
-  return {g,coreGroup,crown,light,scale};
+  const corona=coreCorona(k,palette);
+  g.add(corona);
+  return {g,coreGroup,crown,light,scale,corona};
 }
 
 function renderHome(panel=homePanel) {
@@ -1663,7 +1871,7 @@ function requestStart(index,elite=false){
   entryPending=true;
   $("home").inert=true; $("hud").inert=true; $("modal").inert=true;
   show("loading",true);
-  window.setTimeout(async()=>{
+  async function enter(){
     try {
       start(index,elite);
       if(screen==="play"){
@@ -1679,7 +1887,9 @@ function requestStart(index,elite=false){
         $("hud").inert=screen==="pause"||screen==="upgrade"||screen==="result";
       }
     }
-  },0);
+  }
+  // Release the input handler before the first world draw.
+  window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -1713,11 +1923,7 @@ async function settleOpening(session){
         continue;
       }
       if(fence){ gl.deleteSync(fence); fence=null; }
-      if(now-begin<=160||mobileRatio<=.50) break;
-      mobileRatio=.50;
-      renderer.setPixelRatio(mobileRatio);
-      renderFrame(openingSparks);
-      fence=markFrame();
+      break;
     }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
@@ -1735,8 +1941,6 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
-    const entryRatio=previewAssets?mobileRatio:Math.min(mobileRatio,mobileCeiling(96000));
-    if(entryRatio!==mobileRatio){ mobileRatio=entryRatio; renderer.setPixelRatio(mobileRatio); }
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
     missedRefreshes=0; slowWindows=0;
   }
@@ -1770,7 +1974,6 @@ function start(index,elite=false) {
   if(touch){
     weaponAudio();
     warmEncounterAssets(run);
-    poseCamera(0);
   }
   renderFrame(touch?openingSparks:undefined);
   updateHud(); show("ready",!run.ready);
@@ -1827,8 +2030,18 @@ function primeDrawPaths(){
   }
   actorLayer.traverse(limit);
   held.traverse(limit);
+  // Upload complete instance buffers but only sample each static batch.
+  // Restore the culling result before the first visible frame.
+  const samples=arena.userData.mobileBatches||[];
+  for(const entry of samples){
+    entry.warmCount=entry.batch.count;
+    entry.batch.count=Math.min(4,entry.warmCount);
+  }
   try{ drawLayers(); }
-  finally{ for(const [geo,count] of ranges) geo.setDrawRange(0,count); }
+  finally{
+    for(const entry of samples) entry.batch.count=entry.warmCount;
+    for(const [geo,count] of ranges) geo.setDrawRange(0,count);
+  }
 }
 function warmEncounterAssets(assets){
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
@@ -1920,13 +2133,6 @@ function advance() {
   }
 }
 function beginBossArrival(boss,chapter){
-  if(touch&&run.index===2){
-    const budget=slowWindows>=3?.40:slowWindows>=2?.44:slowWindows?.50:.54;
-    if(mobileRatio>budget){
-      mobileRatio=budget;
-      renderer.setPixelRatio(mobileRatio);
-    }
-  }
   const halo=group(effectLayer);
   halo.position.set(boss.x,0,boss.z);
   ring(halo,chapter.color,0,.065,0,2.8);
@@ -2295,7 +2501,7 @@ function pulse() {
   waveEffect(p.x,p.z,6.9,color.aqua,.38);
   sound(120,.42,.16,"sawtooth",.29);
   for(const enemy of targets()) if(enemy.hp>0 && dist(enemy,p)<6.9){
-    if(enemy===run.boss){ enemy.stun=2.1; damage(enemy,power); }
+    if(enemy===run.boss){ enemy.stun=enemy.exposureDuration=2.1; damage(enemy,power); }
     else { enemy.wind=0; enemy.attack=1.45; damage(enemy,power); }
   }
   const nearby=run.bullets.filter(b=>dist(b,p)<7);
@@ -2553,8 +2759,16 @@ function hazardStep(dt) {
 // radii are round enemy shots, negative radii are diamond-shaped sparks.
 function mobileParticles(){
   const geometry=new T.InstancedBufferGeometry();
-  geometry.setAttribute("position",new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
-  geometry.setIndex([0,1,2,0,2,3]);
+  // The third component projects the same perimeter onto a diamond for
+  // sparks. Rasterize the silhouette instead of discarding pixel corners.
+  const perimeter=[],faces=[];
+  for(let i=0;i<12;i++){
+    const x=Math.cos(tau*i/12),y=Math.sin(tau*i/12);
+    perimeter.push(x,y,1/(Math.abs(x)+Math.abs(y)));
+    if(i>=2) faces.push(0,i-1,i);
+  }
+  geometry.setAttribute("position",new T.Float32BufferAttribute(perimeter,3));
+  geometry.setIndex(faces);
   const stream=new T.InstancedInterleavedBuffer(new Float32Array((96+112)*7),7);
   stream.setUsage(T.StreamDrawUsage);
   geometry.setAttribute("centerRadius",new T.InterleavedBufferAttribute(stream,4,0));
@@ -2563,27 +2777,24 @@ function mobileParticles(){
   if(!cache.has("mobile-particles")) cache.set("mobile-particles",new T.ShaderMaterial({
     toneMapped:false,
     vertexShader:`
-      #include <colorspace_pars_fragment>
       attribute vec4 centerRadius;
       attribute vec3 tint;
-      varying vec3 effectColor, local;
+      varying vec3 effectColor;
       void main(){
         vec4 center=modelViewMatrix*vec4(centerRadius.xyz,1.);
-        center.xy+=position.xy*abs(centerRadius.w);
+        center.xy+=position.xy*max(centerRadius.w,-centerRadius.w*position.z);
         gl_Position=projectionMatrix*center;
-        local=vec3(position.xy,centerRadius.w);
-        effectColor=sRGBTransferOETF(vec4(tint,1.)).rgb;
+        effectColor=tint;
       }`,
     fragmentShader:`
-      varying vec3 effectColor, local;
+      varying vec3 effectColor;
       void main(){
-        float d=local.z>0.?dot(local.xy,local.xy):abs(local.x)+abs(local.y);
-        if(d>1.) discard;
         gl_FragColor=vec4(effectColor,1.);
       }`
   }));
   return new T.Mesh(geometry,cache.get("mobile-particles"));
 }
+const particleColors=new WeakMap();
 function streamParticles(mesh,sparks,bullets){
   const geometry=mesh.geometry,stream=geometry.attributes.centerRadius.data;
   const data=stream.array;
@@ -2591,7 +2802,12 @@ function streamParticles(mesh,sparks,bullets){
   function put(x,y,z,r,tint){
     if(cursor>=data.length) return;
     data[cursor++]=x; data[cursor++]=y; data[cursor++]=z; data[cursor++]=r;
-    data[cursor++]=tint.r; data[cursor++]=tint.g; data[cursor++]=tint.b;
+    let rgb=particleColors.get(tint);
+    if(!rgb){
+      rgb=tint.clone().convertLinearToSRGB();
+      particleColors.set(tint,rgb);
+    }
+    data[cursor++]=rgb.r; data[cursor++]=rgb.g; data[cursor++]=rgb.b;
   }
   for(const b of bullets) if(b.life>0) put(b.x,.85,b.z,.198,b.tint);
   for(const s of sparks) put(s.x,s.y,s.z,-.65*s.size,s.tint);
@@ -2806,7 +3022,7 @@ function bossStep(dt) {
   e.stun=Math.max(0,e.stun-dt);
   const phase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
   if(phase>e.phase){
-    e.phase=phase; e.time=1.65; e.stun=.8; run.shake=.55;
+    e.phase=phase; e.time=1.65; e.stun=e.exposureDuration=.8; run.shake=.55;
     clearEnemyFire();
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
     announce(phase===2?"페이즈 2 · 코어 개방":"페이즈 3 · 과부하",1.65);
@@ -2817,6 +3033,7 @@ function bossStep(dt) {
   e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
   const charge=clamp(1-e.time/.68,0,1);
   const exposed=e.stun>0?1:0;
+  e.corona.material.uniforms.power.value=.48+exposed*.42+charge*.45+e.flash*1.6;
   const aperture=1+exposed*.19+charge*.095+e.flash*.46;
   e.coreGroup.scale.set(aperture,aperture,exposed?1.10:1);
   e.crown.scale.x+=(1+(phase-1)*.095+charge*.08-e.crown.scale.x)*Math.min(1,dt*7);
@@ -2932,6 +3149,9 @@ function updateHud(includeRadar=true) {
   if(boss){
     setLabel("bossname",chapters[run.index].boss);
     setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":""}`);
+    const bar=$("bossbar"),state=boss.stun>0?"open":String(boss.phase);
+    if(bar.dataset.state!==state) bar.dataset.state=state;
+    if(boss.stun>0) $("exposure").style.transform=`scaleX(${boss.stun/(boss.exposureDuration||2.1)})`;
     $("bosshp").style.transform=`scaleX(${boss.hp/boss.max})`;
   }
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);

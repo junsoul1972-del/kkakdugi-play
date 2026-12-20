@@ -68,3 +68,35 @@ body.touch #touch-fire{right:max(1.3rem,env(safe-area-inset-right))}
 body.touch #cross,body.touch #impact,body.touch #radar{will-change:transform}
 body.touch #cross{filter:none}
 body.touch #cross :is(i,b){box-shadow:0 1px 2px #000}
+#bossbar[data-state="2"] #bosshp{background:linear-gradient(90deg,#ffac45,#ff7249)}
+#bossbar[data-state="3"] #bosshp{background:linear-gradient(90deg,#ff7844,#ff3d58)}
+#bossbar[data-state="open"]{border-color:#87ffdf;background:#08272df5}
+#bossbar[data-state="open"] #phase{color:#a2ffe9}
+#exposure{position:absolute;bottom:0;left:0;height:3px;width:100%;transform-origin:left;background:linear-gradient(90deg,#4ee3b4,#dcfff6);visibility:hidden}
+#bossbar[data-state="open"] #exposure{visibility:visible}
+body.touch #hud{contain:layout paint style}body.touch #ammo,body.touch #impact{font-variant-numeric:tabular-nums}
+body.touch .touch-actions button{border-radius:8px;border-color:#8ec5cb69;background:#081c26c9}
+body.touch #touch-fire{background:radial-gradient(circle,#5b3d2abb,#291f19e0);color:#ffdfac;border:2px solid #ffb970;box-shadow:inset 0 0 0 4px #1a2224,0 0 0 1px #07171c}
+body.touch #stick{box-shadow:inset 0 0 0 7px #0d28347a,inset 0 0 0 8px #89d7cf39}
+body.touch .meter,body.touch #gun{border-left:3px solid var(--mint);background:linear-gradient(105deg,#05141df5,#0a212dc7)}
+body.touch #gun{border-left:0;border-right:3px solid #ffb86f}
+@media(orientation:landscape) and (max-height:520px){
+  body.touch .bottom{position:static}
+  body.touch .meter{position:absolute;left:max(8.25rem,calc(env(safe-area-inset-left) + 8rem));bottom:max(1rem,env(safe-area-inset-bottom));width:min(27vw,14rem);padding:.5rem .7rem}
+  body.touch #gun{position:absolute;top:4rem;right:max(.55rem,env(safe-area-inset-right));padding:.32rem .65rem;min-width:7.8rem}
+  body.touch #ammo{font-size:1.35rem;display:block}
+  body.touch #gunname{font-size:.63rem}
+  body.touch #touch-fire{right:max(8.7rem,calc(env(safe-area-inset-right) + 8.3rem));bottom:max(1.5rem,calc(env(safe-area-inset-bottom) + .5rem));width:4.1rem;height:4.1rem}
+  body.touch .touch-actions{grid-template-columns:repeat(2,3.45rem)}
+  body.touch .touch-actions button{padding:.48rem 0}
+  body.touch #notice{top:16%;font-size:.86rem}
+  body.touch #bossbar{width:35vw;max-width:24rem}
+}
+@media(orientation:landscape) and (max-width:710px){
+  body.touch .cool{font-size:.62rem;white-space:normal}
+  body.touch #bossbar{font-size:.68rem;top:4.25rem}
+  body.touch #bossbar>div:first-child{font-size:.68rem}
+  body.touch #bossbar:not([hidden])~#notice{top:32%}
+  body.touch #stick{width:82px;height:82px}
+  body.touch .meter{left:7rem}
+}
