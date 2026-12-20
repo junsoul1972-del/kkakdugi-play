@@ -1971,10 +1971,7 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Submit immediately when the geometry is ready, but keep both GPU
-  // fences below. Cold starts still yield so the loader can paint first.
-  if(previewAssets?.index===index&&!elite) void enter();
-  else requestAnimationFrame(enter);
+  requestAnimationFrame(enter);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
@@ -2057,9 +2054,19 @@ function start(index,elite=false) {
     warmEncounterAssets(run);
   }
   if(touch&&entryPending){
+    // Warm the centre of the full-size target at native scale. No need
+    // to shade peripheral scenery behind the opaque loading panel.
+    const viewport=renderer.getViewport(new T.Vector4());
+    const clip=renderer.getScissor(new T.Vector4()),clipped=renderer.getScissorTest();
+    renderer.setScissor(viewport.z*.28,viewport.w*.25,viewport.z*.52,viewport.w*.44);
+    renderer.setScissorTest(true);
     gunRig.flash.visible=true;
     try{renderFrame(openingSparks);}
-    finally{gunRig.flash.visible=false;}
+    finally{
+      gunRig.flash.visible=false;
+      renderer.setScissor(clip);
+      renderer.setScissorTest(clipped);
+    }
   }else renderFrame();
   updateHud(); show("ready",!run.ready);
 }
