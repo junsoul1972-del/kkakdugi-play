@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync}=require('node:child_process');
-const oldGame=execFileSync('git',['show','2f03f7e:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=execFileSync('git',['show','ccf0c79:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const { chromium, devices } = require('playwright');
 const address = 'https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
 
@@ -174,7 +174,7 @@ async function benchmark(browser, candidate) {
         if(!passed)throw Error(JSON.stringify({chapter, screen, wave:run.wave,hp:run.player.hp,boss:run.boss?.hp,clock:run.clock,nodes:run.objective?.nodes.map(n=>n.done),enemies:run.combatants.map(e=>[e.type,e.hp,e.x,e.z]),player:[run.player.x,run.player.z],records}));
       }
       // Recreate the final phase's densest scripted overlap for reproducible peak load.
-      start(2); advance(); advance(); advance();
+      start(2); for(let i=0;i<3;i++){ for(const enemy of run.combatants) actorLayer.remove(enemy.g); for(const node of run.objective?.nodes||[]) actorLayer.remove(node.g); advance(); }
       run.boss.phase=3; run.boss.hp=run.boss.max*.23;
       run.boss.time=6; run.player.x=3; run.player.z=4; poseCamera(0);
       signatureAttack(run.boss,run.player,1.45,20);

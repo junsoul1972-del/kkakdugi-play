@@ -150,7 +150,7 @@ function sound(freq, length, gain=.11, type="triangle", bend=.4) {
 const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
-let mobileRatio=1, frameMs=17, resolutionFrames=0, fastFrames=0;
+let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let run, screen = "home", homePanel = "", last = 0;
 const color = { metal:0x273b45, dark:0x10191f, light:0x617d86, gold:0xffa452, aqua:0x6dfad7 };
 const cache = new Map();
@@ -174,8 +174,12 @@ function grain(industrial) {
 }
 function material(shade, glow=false) {
   const id=shade+":"+glow;
-  if (!cache.has(id)) cache.set(id, glow ? new T.MeshBasicMaterial({color:shade,toneMapped:false}) :
-    touch?new T.MeshLambertMaterial({color:shade}):new T.MeshStandardMaterial({color:shade,metalness:.57,roughness:.58}));
+  if(!cache.has(id)){
+    const style=glow?new T.MeshBasicMaterial({color:shade,toneMapped:false}):
+      touch?new T.MeshLambertMaterial({color:shade}):new T.MeshStandardMaterial({color:shade,metalness:.57,roughness:.58});
+    if(touch) style.userData.mobileBatch=glow?"emissive":"diffuse";
+    cache.set(id,style);
+  }
   return cache.get(id);
 }
 const geometries = {};
@@ -211,6 +215,7 @@ function textured(shade, weapon) {
       color:shade,map,bumpMap:map,bumpScale:weapon?.008:.035,
       metalness:weapon?.48:.30,roughness:weapon?.49:.7,
     });
+    if(touch) appearance.userData.mobileBatch=weapon?"gun-grain":"panel-grain";
     cache.set(key,appearance);
   }
   return cache.get(key);
@@ -253,8 +258,9 @@ function resize() {
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
   frameMs+=(Math.min(60,frameTime)-frameMs)*.045;
-  if(++resolutionFrames<45) return;
-  resolutionFrames=0;
+  resolutionTime+=frameTime;
+  if(++resolutionFrames<12 || resolutionTime<780) return;
+  resolutionFrames=0; resolutionTime=0;
   if(frameMs>28){
     fastFrames=0;
     const lower=Math.max(.62,mobileRatio-.14);
@@ -417,16 +423,28 @@ function makeLandmark(parent,index) {
 function batchStatic(parent) {
   const batches=new Map();
   for(const item of parent.children){
-    const key=item.geometry.id+":"+item.material.id;
+    const family=item.material.userData.mobileBatch;
+    const key=item.geometry.id+":"+(family||item.material.id);
     if(!batches.has(key)) batches.set(key,[]);
     item.updateMatrix();
     batches.get(key).push(item);
   }
   for(const items of batches.values()){
     if(items.length<2) continue;
-    const first=items[0], batch=new T.InstancedMesh(first.geometry,first.material,items.length);
-    items.forEach((item,index)=>batch.setMatrixAt(index,item.matrix));
+    const first=items[0], family=first.material.userData.mobileBatch;
+    const id="instance-palette:"+family;
+    if(family&&!cache.has(id)){
+      const neutral=first.material.clone();
+      neutral.color.setHex(0xffffff);
+      cache.set(id,neutral);
+    }
+    const batch=new T.InstancedMesh(first.geometry,family?cache.get(id):first.material,items.length);
+    items.forEach((item,index)=>{
+      batch.setMatrixAt(index,item.matrix);
+      if(family) batch.setColorAt(index,item.material.color);
+    });
     batch.instanceMatrix.needsUpdate=true;
+    if(family) batch.instanceColor.needsUpdate=true;
     parent.remove(...items); parent.add(batch);
   }
 }
@@ -434,25 +452,42 @@ function combineRigidMeshes(parent) {
   const batches=new Map();
   for(const child of parent.children){
     if(child.isGroup){ combineRigidMeshes(child); continue; }
-    if(!child.isMesh||child.material.transparent||!child.geometry.attributes.uv) continue;
-    const batch=batches.get(child.material)||[];
-    batch.push(child); batches.set(child.material,batch);
+    if(!child.isMesh||child.userData.animateSeparately||child.material.transparent||!child.geometry.attributes.uv) continue;
+    const key=child.material.userData.mobileBatch||child.material;
+    const batch=batches.get(key)||[];
+    batch.push(child); batches.set(key,batch);
   }
   const vertex=new T.Vector3(), normal=new T.Vector3(), normalMatrix=new T.Matrix3();
-  for(const [material,meshes] of batches){
+  for(const [key,meshes] of batches){
     if(meshes.length<2) continue;
+    const palette=typeof key==="string";
+    let material=meshes[0].material;
+    if(palette){
+      const id="vertex-palette:"+key;
+      if(!cache.has(id)){
+        const neutral=material.clone();
+        neutral.color.setHex(0xffffff); neutral.vertexColors=true;
+        delete neutral.userData.mobileBatch;
+        cache.set(id,neutral);
+      }
+      material=cache.get(id);
+    }
     const count=meshes.reduce((sum,item)=>sum+(item.geometry.index?.count||item.geometry.attributes.position.count),0);
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
+    const colors=palette?new Uint8Array(count*3):null;
     let offset=0;
     for(const item of meshes){
       item.updateMatrix(); normalMatrix.getNormalMatrix(item.matrix);
       const {index,attributes:{position,normal:normalAttr,uv}}=item.geometry;
       const vertices=index?.count||position.count;
+      const shade=item.material.color;
+      const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let v=0;v<vertices;v++,offset++){
         const i=index?index.getX(v):v;
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
         normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
         uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
+        if(colors){ colors[offset*3]=r; colors[offset*3+1]=g; colors[offset*3+2]=b; }
       }
     }
     const geo=new T.BufferGeometry();
@@ -460,6 +495,7 @@ function combineRigidMeshes(parent) {
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
+    if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,3,true));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
   }
@@ -485,7 +521,7 @@ function sculpt(p,name,shade,points,width,bevel=.01) {
 function turned(p,name,shade,profile,x=0,y=0,z=0) {
   if(!gunGeometries.has(name)){
     const section=profile.map(([radius,length])=>new T.Vector2(radius,length));
-    const geometry=new T.LatheGeometry(section,40);
+    const geometry=new T.LatheGeometry(section,touch?28:40);
     geometry.rotateX(Math.PI/2);
     gunGeometries.set(name,geometry);
   }
@@ -817,6 +853,7 @@ function guardianModel(k) {
     tip.rotation.z=-i*.16;
   }
   const crystal=mesh(coreGroup,"oct",palette,0,2.99,1.22,.98,1.32,.56,true);
+  crystal.userData.animateSeparately=true;
   mesh(coreGroup,"oct",0xe8fff9,0,2.99,1.56,.45,.72,.26,true);
   const halo=mesh(g,"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
   halo.rotation.y=.05;

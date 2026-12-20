@@ -1,7 +1,7 @@
 name: Measure final-boss mobile performance
 on:
   push:
-    branches: [qa/eclipse-front-mobile-final-boss]
+    branches: [qa/eclipse-front-mobile-render-batches]
 permissions:
   contents: read
 jobs:
