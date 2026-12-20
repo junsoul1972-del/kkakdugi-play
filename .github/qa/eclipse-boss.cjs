@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','7296248:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','6455a05:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -27,7 +27,14 @@ async function benchmark(browser, candidate) {
     await page.getByRole('button',{name:'돌아가기',exact:true}).tap();
     await page.locator('#deploy').tap();
     await page.getByRole('button',{name:'진입',exact:true}).tap();
+    await page.locator('#touch-fire').waitFor({state:'visible'});
+    await page.locator('#loading').waitFor({state:'hidden'});
     assert.equal(await page.locator('#auto').getAttribute('aria-pressed'),'true');
+    if(candidate){
+      const prepared=await page.evaluate(()=>({ratio:mobileRatio,pistol:weaponRigs.size,guardian:!!run.reserveBoss,visible:run.reserveBoss?.g.parent!==null}));
+      assert.ok(prepared.ratio<.92&&prepared.pistol>=2&&prepared.guardian&&!prepared.visible,JSON.stringify(prepared));
+      console.log('PREPARED '+JSON.stringify(prepared));
+    }
 
     if(candidate){
       const touchState=await page.evaluate(()=>({health:run.player.hp,wave:run.wave,charge:run.player.charges}));
@@ -331,7 +338,10 @@ async function benchmark(browser, candidate) {
       return {calls:samples[1].calls,p50:samples.map(s=>s.p50).sort((a,b)=>a-b)[1],p95:samples.map(s=>s.p95).sort((a,b)=>a-b)[1]};
     };
     console.log('PEAK_COMPARE '+JSON.stringify({baseline:median(baseline),candidate:median(candidate),floor:[baseline.floorEffects,candidate.floorEffects]}));
-    assert.ok(candidate.floorEffects.fill<baseline.floorEffects.fill && candidate.floorEffects.outline>=baseline.floorEffects.outline);
+    assert.ok(candidate.floorEffects.outline>=baseline.floorEffects.outline);
+    const opener=r=>r.records.find(item=>item.name==='mission 1 / first');
+    assert.ok(opener(candidate).ratio<opener(baseline).ratio);
+    console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

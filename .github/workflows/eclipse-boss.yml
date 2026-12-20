@@ -1,7 +1,7 @@
-name: Verify boss arrivals and mobile performance
+name: Measure mobile frame pacing
 on:
   push:
-    branches: [qa/eclipse-front-boss-impact]
+    branches: [qa/eclipse-front-frame-pacing]
 permissions:
   contents: read
 jobs:

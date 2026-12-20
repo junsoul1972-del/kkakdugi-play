@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071419">
 <title>일식 전선 · Eclipse Front</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=8">
 <script defer src="three.min.js"></script>
-<script defer src="game.js?v=7"></script>
+<script defer src="game.js?v=8"></script>
 </head>
 <body>
 <canvas id="world" tabindex="-1" aria-label="3D 전장"></canvas>
@@ -47,6 +47,7 @@
   <div id="touch" hidden><div id="stick" aria-label="이동 스틱"><b></b></div><button id="touch-fire" aria-label="발사">발사</button><div class="touch-actions"><button data-act="repair">수리</button><button data-act="pulse">펄스</button><button data-act="swap">교체</button><button data-act="reload">장전</button><button data-act="dash">대시</button></div></div>
 </section>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden><div class="panel" id="modalbody"></div></div>
+<div id="loading" hidden role="status"><div class="panel"><strong>전장 준비 중</strong><p>무기와 적 모델을 불러오는 중이야.</p></div></div>
 <div id="graphics-recovery" role="dialog" aria-modal="true" aria-labelledby="graphics-title" hidden>
   <div class="panel">
     <h2 id="graphics-title" tabindex="-1">3D 화면 복구</h2>
