@@ -1160,7 +1160,7 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame();
+  let fence=markFrame(),verified=false;
   try{
     for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1168,10 +1168,14 @@ async function settleOpening(session){
       if(now-begin>1800) break;
       if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      // The first real frame has finished. Only redraw it if the buffer changed.
-      if(now-begin<=160||mobileRatio<=.50) break;
-      mobileRatio=.50;
-      renderer.setPixelRatio(mobileRatio);
+      // On a slow startup, let one frame in the final buffer complete
+      // before input and the first automatic shot can race the GPU.
+      if(verified||now-begin<=160) break;
+      verified=true;
+      if(mobileRatio>.50){
+        mobileRatio=.50;
+        renderer.setPixelRatio(mobileRatio);
+      }
       renderFrame();
       fence=markFrame();
     }
