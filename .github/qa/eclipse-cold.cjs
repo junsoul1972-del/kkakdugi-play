@@ -45,6 +45,26 @@ async function cold(fresh) {
   const result=await p.evaluate(()=>measureFirst);
   assert.ok(result.kills>0);
   await p.waitForFunction(()=>JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}").xp>=18);
+  if(fresh){
+    const audioStats=await p.evaluate(async()=>{
+      pause();
+      if(audio.state!=="running")throw Error(audio.state);
+      const analyser=audio.createAnalyser();
+      analyser.fftSize=4096;weaponBus.connect(analyser);
+      const peaks=[];
+      for(const slot of [0,1]){
+        await new Promise(r=>setTimeout(r,320));
+        gunshot(slot);
+        await new Promise(r=>setTimeout(r,80));
+        const data=new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(data);
+        peaks.push(Math.max(...data.map(Math.abs)));
+      }
+      return {peaks,levels:shotCache.map(bank=>bank.map(buf=>Math.max(...buf.getChannelData(0).map(Math.abs))))};
+    });
+    console.log('SOUND '+JSON.stringify(audioStats));
+    assert.ok(audioStats.peaks.every(n=>n>.002)&&audioStats.levels.every(bank=>bank.length===3&&bank.every(n=>n>.01)));
+  }
   assert.deepEqual(errors,[]);
   console.log((fresh?'COLD_NEW ':'COLD_PREVIOUS ')+JSON.stringify({load,total:start+load-opened,...result}));
  }finally{await browser.close();}
