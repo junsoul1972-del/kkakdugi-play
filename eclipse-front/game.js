@@ -1072,28 +1072,33 @@ function requestStart(index,elite=false){
 async function settleOpening(session){
   const begin=performance.now();
   const gl=renderer.getContext();
-  const fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-  gl.flush();
-  let previous=0, slow=0, stable=0;
+  function markFrame(){
+    const marker=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    gl.flush();
+    return marker;
+  }
+  let fence=markFrame(), previous=0, samples=0, stable=0;
   try{
-    for(let i=0;i<60;i++){
+    for(let i=0;i<120;i++){
       const now=await new Promise(resolve=>requestAnimationFrame(resolve));
       if(screen!=="play"||run!==session||graphicsLost) return;
       if(now-begin>1800) break;
-      if(!previous&&fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) continue;
+      if(fence){ gl.deleteSync(fence); fence=null; }
       const elapsed=now-previous;
       if(previous){
-        if(elapsed>35) slow++;
-        stable=elapsed<=35?stable+1:0;
+        samples++;
+        stable=elapsed<=51?stable+1:0;
       }
-      if(((!previous&&now-begin>160)||slow>=2)&&mobileRatio>.50){
+      if((previous?elapsed>51:now-begin>160)&&mobileRatio>.50){
         mobileRatio=.50;
         renderer.setPixelRatio(mobileRatio);
         stable=0;
       }
-      if(stable>=3||slow>=3) break;
+      if(stable>=2||samples>=5) break;
       previous=now;
       renderFrame();
+      fence=markFrame();
     }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
