@@ -1913,6 +1913,36 @@ function primeMobileArena(){
   selectGunFaces();
   warmEncounterAssets(previewAssets);
   renderer.getContext().flush();
+  if(homePanel==="deploy") primeSelectedShot();
+}
+function primeSelectedShot(){
+  const assets=previewAssets;
+  if(!assets||entryPending||graphicsLost||screen!=="home"||assets.primed) return;
+  modelGun(0);
+  const squad=chapters[assets.index].rounds[0].map((type,i)=>{
+    const model=ordinaryModel(type),[x,z]=spawnPoints[i];
+    model.position.set(x,0,z);
+    return model;
+  });
+  try{
+    camera.updateMatrixWorld();
+    cullArena();
+    animateReload({slot:0,reload:0,muzzle:.047});
+    selectGunFaces();
+    gunRig.flash.visible=true;
+    for(const pool of assets.mobileFx.list) pool.visible=false;
+    streamParticles(assets.sparkMesh,openingSparks,[]);
+    previewTracer(assets,openingSparks[0].tint);
+    drawLayers();
+    renderer.getContext().flush();
+    assets.width=innerWidth;assets.height=innerHeight;
+    assets.weapon=gunRig.g;assets.primed=true;
+  }finally{
+    actorLayer.remove(...squad);
+    gunRig.flash.visible=false;
+    assets.sparkMesh.visible=false;
+    assets.mobileFx.pools.tracers.visible=false;
+  }
 }
 function requestStart(index,elite=false){
   if(!touch){ start(index,elite); return; }
@@ -2115,20 +2145,13 @@ function warmEncounterAssets(assets){
     viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const viewport=renderer.getViewport(new T.Vector4());
-    const preparingMenu=assets===previewAssets;
-    const scale=preparingMenu?1:Math.min(1,96/Math.max(viewport.z,viewport.w));
+    const scale=Math.min(1,96/Math.max(viewport.z,viewport.w));
     renderer.setViewport(0,0,viewport.z*scale,viewport.w*scale);
     try{
       // The menu has already linked the shared actor program.
       if(assets!==previewAssets) renderer.compile(actorLayer,camera,scene);
       renderer.compile(held,viewCamera,viewScene);
-      if(preparingMenu){
-        // Submit the full-size shot while the player is selecting a mission.
-        // No game clock, ammunition or audio is active during the preview.
-        primeEffects(assets,drawLayers);
-        assets.width=innerWidth;assets.height=innerHeight;
-        assets.weapon=rifle.g;assets.primed=true;
-      }else primeEffects(assets,primeDrawPaths);
+      primeEffects(assets,primeDrawPaths);
     }finally{ renderer.setViewport(viewport); }
     rifle.flash.visible=pistol.flash.visible=false;
     viewScene.remove(casing);
@@ -3434,21 +3457,20 @@ function renderFrame(previewSparks){
   }
   syncSparks(previewSparks);
   updateMobileEffects();
-  if(previewSparks&&touch){
-    // Exercise the first dynamic tracer upload behind the loader without
-    // advancing gameplay, consuming ammunition or emitting sound.
-    const {pools,transform}=run.mobileFx;
-    const trace=pools.tracers;
-    transform.position.set(3.2,1.4,3);
-    transform.rotation.set(0,0,0);
-    transform.scale.set(.018,.018,1);
-    transform.updateMatrix();
-    trace.setMatrixAt(0,transform.matrix);
-    trace.setColorAt(0,previewSparks[0].tint);
-    trace.count=1;trace.visible=true;
-    uploadInstances(trace);
-  }
+  if(previewSparks&&touch) previewTracer(run,previewSparks[0].tint);
   drawLayers();
+}
+function previewTracer(assets,tint){
+  const {pools,transform}=assets.mobileFx;
+  const trace=pools.tracers;
+  transform.position.set(3.2,1.4,3);
+  transform.rotation.set(0,0,0);
+  transform.scale.set(.018,.018,1);
+  transform.updateMatrix();
+  trace.setMatrixAt(0,transform.matrix);
+  trace.setColorAt(0,tint);
+  trace.count=1;trace.visible=true;
+  uploadInstances(trace);
 }
 function step(dt,present=true) {
   const p=run.player;
@@ -3668,6 +3690,7 @@ $("auto").onclick=toggleAuto;
 $("deploy").onclick=()=>{
   if(touch&&homePanel!=="deploy") weaponAudio();
   renderHome(homePanel==="deploy"?"":"deploy");
+  if(touch&&homePanel==="deploy") primeSelectedShot();
 };
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
