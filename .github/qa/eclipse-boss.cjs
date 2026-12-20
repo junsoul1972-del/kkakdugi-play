@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','aa81e49:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','14852f9:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -427,8 +427,3 @@ async function benchmark(browser, candidate) {
     console.log('START_COMPARE '+JSON.stringify({baseline:opener(baseline),candidate:opener(candidate)}));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
-
-
-
-
-
