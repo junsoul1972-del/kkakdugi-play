@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,devices}=require('playwright');
 const url='https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/';
-const code=file=>execFileSync('git',['show','9447a5c:eclipse-front/'+file],{maxBuffer:1048576});
+const code=file=>execFileSync('git',['show','6689be5:eclipse-front/'+file],{maxBuffer:1048576});
 async function cold(fresh) {
  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
  try{
@@ -24,7 +24,7 @@ async function cold(fresh) {
         const play=callback.name==="frame" && !entryPending && screen==="play";
         const begin=performance.now();callback(now);if(play){prior=cpu;cpu=Math.round(performance.now()-begin);}
         if(!play)return;
-        if(last){windows.push(now-last);if(now-last>=95)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length,prior,cpu,run.sparks.length,mobileRatio]);}
+        if(last){windows.push(now-last);if(now-last>=40)spikes.push([windows.length,Math.round(now-last),run.player.mag[0],run.kills,run.bullets.length,prior,cpu,run.sparks.length,mobileRatio]);}
         else readyAt=now;
         last=now;
         if(windows.length===90){
