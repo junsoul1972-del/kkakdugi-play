@@ -696,6 +696,7 @@ function mobileRigidMaterial(){
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
+  uniforms.ammoBars={value:5};
   const mat=new T.ShaderMaterial({
     lights:true,fog:true,vertexColors:true,uniforms,
     vertexShader:`
@@ -704,6 +705,7 @@ function mobileRigidMaterial(){
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
       attribute float finishId;
+      uniform float ammoBars;
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       void main(){
@@ -712,6 +714,10 @@ function mobileRigidMaterial(){
         #include <fog_vertex>
         surface=vec3(uv,finishId);
         baseLight=color;
+        if(finishId>2.5){
+          baseLight=finishId>ammoBars+2.1?vec3(.012,.02,.025):
+            (ammoBars<2.?vec3(1.,.095,.018):color);
+        }
         highlight=vec3(0.);
         if(finishId<1.5){
           vec3 n=normalize(normalMatrix*normal);
@@ -789,7 +795,8 @@ function combineRigidMeshes(parent) {
       const shade=item.material.color;
       if(finishes){
         const finish=item.material.userData.mobileBatch;
-        finishes.fill(finish==="emissive"?2:finish==="gun-grain"?1:0,offset,offset+position.count);
+        const code=item.userData.bar?2+item.userData.bar:finish==="emissive"?2:finish==="gun-grain"?1:0;
+        finishes.fill(code,offset,offset+position.count);
       }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
@@ -913,11 +920,11 @@ function rifleModel(g,mag,action) {
   sculpt(mag,"curved magazine",polymer,[[-.085,.012],[.073,.012],[.074,-.072],[.060,-.144],[.015,-.220],[-.054,-.266],[-.154,-.278],[-.175,-.242],[-.135,-.199],[-.105,-.141],[-.089,-.086]],.121,.017);
   sculpt(mag,"magazine base",steel,[[-.185,-.239],[-.158,-.272],[-.055,-.262],[-.045,-.278],[-.15,-.299],[-.179,-.287],[-.198,-.255]],.129,.01);
   for(const side of [-1,1]) for(let i=0;i<4;i++){
-    const gc=sculpt(mag,"mag stamp "+i,dark,[[-.048,.02],[-.038,.031],[.03,.024],[.035,.013],[.005,-.003],[-.044,.004]],.012,.004);
+    const gc=sculpt(mag,"mag stamp",dark,[[-.048,.02],[-.038,.031],[.03,.024],[.035,.013],[.005,-.003],[-.044,.004]],.012,.004);
     gc.position.set(side*.06,-.066-i*.047,.021-i*i*.006);
     gc.rotation.x=-i*.2;
   }
-  stamp(g,"V–17 / ORBITAL",.098,.050,-.57);
+  stamp(g,"V–17 / ORBITAL",-.106,.050,-.57);
   return {muzzle:-1.53,sight:.218,magY:-.113,magZ:-.654};
 }
 function pistolModel(g,mag,action) {
@@ -961,7 +968,7 @@ function pistolModel(g,mag,action) {
   mag.position.set(0,-.269,-.365);
   sculpt(mag,"pistol detachable magazine",steel,[[-.089,.083],[.012,.093],[.048,-.061],[.031,-.079],[-.075,-.075]],.087,.011);
   sculpt(mag,"pistol baseplate",grip,[[-.102,-.057],[.049,-.062],[.063,-.081],[.049,-.104],[-.091,-.099],[-.106,-.087]],.115,.009);
-  stamp(action,"L–9 HORIZON",.077,.067,-.717);
+  stamp(action,"L–9 HORIZON",-.077,.067,-.717);
   return {muzzle:-.935,sight:sightHeight,magY:-.269,magZ:-.365};
 }
 function gloveModel(parent,side) {
@@ -983,7 +990,20 @@ function gloveModel(parent,side) {
   thumb.rotation.set(.26,-side*.39,side*.21);
   return h;
 }
-const weaponRigs=new Map();
+const weaponRigs=new Map(),handTemplates=new Map();
+function attachHands(g){
+  return [1,-1].map(side=>{
+    if(!handTemplates.has(side)){
+      const hand=gloveModel(g,side);
+      combineRigidMeshes(hand);
+      handTemplates.set(side,hand);
+      return hand;
+    }
+    const hand=handTemplates.get(side).clone();
+    g.add(hand);
+    return hand;
+  });
+}
 function modelGun(slot) {
   held.clear();
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
@@ -994,16 +1014,74 @@ function modelGun(slot) {
   const g=group(held), magazine=group(g), action=group(g);
   const data=slot===0?rifleModel(g,magazine,action):pistolModel(g,magazine,action);
   finishWeapon(g,action,slot,tier);
-  const hands=[gloveModel(g,1),gloveModel(g,-1)];
+  const gauge=instrumentWeapon(g,action,slot,tier);
   const flash=group(g); flash.position.set(0,slot===0?.018:.056,data.muzzle);
   mesh(flash,"oct",0xff943c,0,0,-.076,slot===0?.20:.15,.14,.35,true);
   mesh(flash,"oct",0xffffdf,0,0,-.043,.100,.074,.28,true);
+  const rays=slot?4:6;
+  for(let i=0;i<rays;i++){
+    const a=tau*i/rays,r=slot?.052:.071;
+    const jet=mesh(flash,"oct",i%2?0xff7c26:0xffd374,Math.sin(a)*r,Math.cos(a)*r,-.08,
+      .024,r*2.3,i%2?.09:.155,true);
+    jet.rotation.set(-.32,0,-a,"ZXY");
+  }
   const flashLight=new T.PointLight(0xffb15f,0,3); flashLight.position.copy(flash.position);
   if(!touch) g.add(flashLight);
   flash.visible=false;
   combineRigidMeshes(g);
-  gunRig={g,action,magazine,hands,flash,flashLight,...data};
+  const hands=attachHands(g);
+  gunRig={g,action,magazine,hands,flash,flashLight,gauge,...data};
   weaponRigs.set(id,gunRig);
+}
+function instrumentWeapon(g,action,slot,tier){
+  const {bare,dark,grip,accent}=gunFinish;
+  const trim=[0x69e5d6,0x86efff,0xffc268][tier];
+  const mount=slot?action:g;
+  if(!slot){
+    // Knurled ocular bezel and four luminous index marks around the clear aperture.
+    for(let i=0;i<24;i++){
+      const a=tau*i/24, cardinal=i%6===0;
+      const tick=box(g,cardinal?trim:dark,.059*Math.sin(a),.218+.059*Math.cos(a),-.628,
+        cardinal?.008:.004,cardinal?.016:.008,.006,cardinal);
+      tick.rotation.z=-a;
+    }
+    for(const side of [-1,1]){
+      box(g,grip,.071*side,.123,-.695,.012,.044,.146);
+      box(g,accent,.078*side,.129,-.696,.004,.006,.116);
+      for(const z of [-.739,-.654]){
+        const pin=mesh(g,"post",bare,side*.081,.116,z,.019,.009,.019);
+        pin.rotation.z=Math.PI/2;
+      }
+    }
+  }else{
+    // Stepped rear plate and a brass chamber window travel with the slide.
+    box(action,dark,0,.114,-.555,.082,.010,.133);
+    box(action,accent,0,.120,-.552,.059,.006,.085);
+    for(const side of [-1,1]){
+      box(action,grip,side*.048,.061,-.266,.016,.057,.016).rotation.z=-side*.19;
+      box(action,trim,side*.044,.142,-.301,.012,.009,.005,true);
+      for(let i=0;i<4;i++) box(action,bare,side*.048,.111,-.456-i*.018,.019,.006,.006);
+    }
+  }
+  const y=slot?.101:.139,z=slot?-.287:-.606;
+  box(mount,grip,0,y,z,.103,.029,.017);
+  box(mount,bare,0,y-.013,z+.009,.099,.003,.003);
+  const bars=[];
+  for(let i=0;i<5;i++){
+    const lamp=box(mount,trim,(i-2)*.018,y,z+.010,.013,.014,.004,true);
+    lamp.userData.bar=i+1;
+    if(!touch){ lamp.userData.animateSeparately=true; bars.push(lamp); }
+  }
+  return {bars,trim,level:-1};
+}
+function setAmmoGauge(p){
+  const gauge=gunRig.gauge;
+  const level=Math.ceil(5*p.mag[p.slot]/weapons[p.slot].ammo);
+  if(touch) mobileRigidMaterial().uniforms.ammoBars.value=level;
+  else if(gauge.level!==level){
+    gauge.bars.forEach((lamp,i)=>lamp.material=material(i>=level?0x1c282d:level===1?0xff581f:gauge.trim,true));
+  }
+  gauge.level=level;
 }
 function finishWeapon(g,action,slot,tier) {
   const steel=0x879a9c, dark=0x273338, finish=[0x4a777b,0x6dcaca,0xf2b767][tier];
@@ -1039,13 +1117,15 @@ function stamp(parent,text,x,y,z) {
   if(!cache.has(id)){
     const canvas=document.createElement("canvas"); canvas.width=256; canvas.height=48;
     const ctx=canvas.getContext("2d",{willReadFrequently:touch});
-    ctx.font="bold 28px monospace"; ctx.fillStyle="#c7d7d2"; ctx.textBaseline="middle";
-    ctx.fillText(text,5,25);
+    ctx.font="bold 25px monospace"; ctx.fillStyle="#daeae6"; ctx.textBaseline="middle";
+    ctx.fillText(text,6,21,243);
+    ctx.fillStyle="#7ff4d4";ctx.fillRect(6,39,65,3);
+    for(let i=0;i<24;i++) ctx.fillRect(82+i*7,37,i%3===0?4:2,6);
     const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
     cache.set(id,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}));
   }
   const decal=new T.Mesh(new T.PlaneGeometry(.167,.031),cache.get(id));
-  decal.rotation.y=Math.PI/2;
+  decal.rotation.y=Math.sign(x)*Math.PI/2;
   decal.position.set(x,y,z); parent.add(decal);
 }
 const enemyModels=new Map();
@@ -1147,6 +1227,51 @@ function refineEnemyArmor(g,type,shade) {
     mesh(g,"sphere",shade,0,1,1.19,.18,.17,.09,true);
   }
 }
+function forgeGuardian(g,crown,core,k,palette){
+  const trim=[0x94cbd3,0xffce82,0xffb756][k];
+  const armor=[0x395a69,0x423c58,0x532631][k];
+  // The eye and its segmented aperture share a pivot at the weak point.
+  core.position.y=2.99;
+  const teeth=8+2*k;
+  for(let i=0;i<teeth;i++){
+    const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
+    const tooth=box(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
+    tooth.rotation.z=-a;
+    box(core,i%3?palette:trim,dx*.76,dy*.76,1.34,3.28/teeth,.078,.05,true).rotation.z=-a;
+  }
+  for(const side of [-1,1]){
+    // Layered cheek guards frame the visor without obscuring the chest.
+    mesh(g,"oct",armor,side*.48,4.16,.35,.73,1,.69).rotation.z=-side*.36;
+    box(g,trim,side*.40,4.32,.697,.55,.075,.08).rotation.z=-side*.32;
+    box(g,palette,side*.29,4.11,.723,.36,.082,.04,true).rotation.z=-side*.23;
+    for(let i=0;i<3;i++){
+      const shield=mesh(g,"oct",i===1?armor:0x344251,side*(.62+i*.29),1.55-i*.12,.48,.76,1.75-i*.16,.78);
+      shield.rotation.z=side*(.24+i*.17);
+      box(g,trim,side*(.64+i*.29),1.62-i*.12,1,.094,.53,.07,i===1).rotation.z=shield.rotation.z;
+    }
+    if(k===0){
+      // Twin bridge pylons with signal strips.
+      for(let i=0;i<2;i++){
+        const x=side*(2.56+i*.61);
+        box(crown,armor,x,4.18,-.25,.46,2.22-i*.64,.78);
+        box(crown,palette,x,4.25,.156,.11,1.65-i*.64,.04,true);
+        box(crown,trim,x,5.25-i*.32,-.25,.58,.12,.82);
+      }
+    }else{
+      // The sanctuary's feathered arc fractures into swept blades in overdrive.
+      const count=k===1?4:6;
+      for(let i=0;i<count;i++){
+        const a=.38+i*(k===1?.33:.27),x=side*Math.sin(a),y=Math.cos(a);
+        const radius=k===1?3.93:4.12+(i%2)*.34;
+        const length=k===1?2.12-i*.12:2.94-i*.17;
+        const blade=mesh(crown,"oct",i%2?armor:trim,x*radius,3.26+y*radius,-.77,.67,length,.48);
+        blade.rotation.z=-side*(a+(k===2?.39:.12));
+        const slit=mesh(crown,"oct",palette,x*radius,3.26+y*radius,-.443,.13,length*.86,.16,true);
+        slit.rotation.z=blade.rotation.z;
+      }
+    }
+  }
+}
 function guardianModel(k) {
   const g=group(actorLayer), coreGroup=group(g), crown=group(g);
   const palette=chapters[k].color, smoke=0x202c36, edge=0x5c7780;
@@ -1171,7 +1296,6 @@ function guardianModel(k) {
       const c=box(crown,0xff9e43,p.position.x,p.position.y,-.358,.08,.69,.05,true);
       c.rotation.z=p.rotation.z;
     }
-    const eye=box(g,palette,sign*.27,4.11,.518,.32,.057,.05,true); eye.rotation.z=-sign*.27;
     mesh(g,"oct",smoke,sign*4.18,2.4,-.35,.39,.78,.51).rotation.z=sign*.63;
   }
   mesh(g,"oct",edge,0,4.13,0,1.01,1.26,.83);
@@ -1179,9 +1303,10 @@ function guardianModel(k) {
     const tip=mesh(crown,"oct",i%2?0xffa84a:0xffcd7b,i*.27,4.7+(2-Math.abs(i))*.23,.18,.33,1.28+(2-Math.abs(i))*.23,.4,true);
     tip.rotation.z=-i*.16;
   }
-  const crystal=mesh(coreGroup,"oct",palette,0,2.99,1.22,.98,1.32,.56,true);
+  forgeGuardian(g,crown,coreGroup,k,palette);
+  const crystal=mesh(coreGroup,"oct",palette,0,0,1.22,.98,1.32,.56,true);
   crystal.userData.animateSeparately=true;
-  mesh(coreGroup,"oct",0xe8fff9,0,2.99,1.56,.45,.72,.26,true);
+  mesh(coreGroup,"oct",0xe8fff9,0,0,1.56,.45,.72,.26,true);
   const halo=mesh(g,"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
   halo.rotation.y=.05;
   const light=new T.PointLight(palette,15,9,2); light.position.set(0,3,1.8);
@@ -1406,7 +1531,7 @@ function warmEncounterAssets(assets){
   const types=new Set(offer.rounds.flat());
   if(assets.elite){ types.add("medic"); types.add("sniper"); }
   const precache=group(actorLayer);
-  for(const type of types) precache.add(enemyTemplate(type).clone());
+  for(const type of types) precache.add(enemyTemplate(type));
   assets.reserveBoss??=guardianModel(assets.index);
   const rifle=gunRig;
   modelGun(1);
@@ -1414,7 +1539,9 @@ function warmEncounterAssets(assets){
   held.add(rifle.g);
   if(!warmedEncounters.has(key)){
     // Upload the visible meshes under the loading panel before the first playable frame.
-    const casing=mesh(viewScene,"post",0xd49749,.1,0,-.58,.029,.073,.029);
+    const casing=caseModel();
+    casing.position.set(.1,0,-.58);
+    viewScene.add(casing);
     rifle.flash.visible=pistol.flash.visible=true;
     const instances=assets.mobileFx.list;
     const preview={x:3.2,y:1.4,z:4,size:.12,tint:new T.Color(0xffcc83)};
@@ -1453,6 +1580,7 @@ function warmEncounterAssets(assets){
       warmedEncounters.add(key);
     }
   }
+  precache.clear();
   actorLayer.remove(precache,assets.reserveBoss.g);
   held.remove(pistol.g);
   gunRig=rifle;
@@ -1523,6 +1651,7 @@ function beginBossArrival(boss,chapter){
   boss.g.rotation.y=Math.atan2(run.player.x-boss.x,run.player.z-boss.z);
   boss.g.scale.setScalar(boss.scale*(reduceMotion.matches?1:.68));
   boss.coreGroup.scale.z=.52;
+  if(!reduceMotion.matches) boss.crown.scale.x=.42;
   $("notice").textContent="";
   const banner=$("boss-arrival");
   banner.style.setProperty("--arrival-accent",`#${chapter.color.toString(16).padStart(6,"0")}`);
@@ -1542,6 +1671,7 @@ function stepBossArrival(boss,dt){
   boss.g.rotation.z=reduceMotion.matches?0:(1-landing)*.20;
   boss.g.scale.setScalar(boss.scale*(reduceMotion.matches?1:.68+landing*.32));
   boss.coreGroup.scale.z=.52+landing*.48;
+  if(!reduceMotion.matches) boss.crown.scale.x=.42+.58*landing;
   if(progress<1) return;
   effectLayer.remove(arrival.halo);
   boss.arrival=null;
@@ -1965,15 +2095,26 @@ function fire(aim) {
   return true;
 }
 const spareCases=[];
+let brassTemplate;
+function caseModel(){
+  if(!brassTemplate){
+    const shell=new T.Group();
+    mesh(shell,"post",0xd49749,0,0,0,.029,.073,.029);
+    mesh(shell,"post",0xffcc76,0,-.034,0,.033,.006,.033);
+    mesh(shell,"post",0x39251b,0,.0366,0,.024,.001,.024);
+    combineRigidMeshes(shell);
+    brassTemplate=shell;
+  }
+  return brassTemplate.clone();
+}
 function ejectCase(p){
   const x=held.position.x+.13, y=held.position.y+.035;
   // The shell moves right and towards the camera. If it starts outside
   // the right plane, the entire arc stays outside a portrait viewport.
   if(touch&&x-.05>.63/viewCamera.projectionMatrix.elements[0]) return;
-  const casing=spareCases.pop()||{g:new T.Mesh(shape("post"),material(0xd49749))};
+  const casing=spareCases.pop()||{g:caseModel()};
   casing.x=x; casing.y=y; casing.age=0;
   casing.g.position.set(x,y,-.58);
-  casing.g.scale.set(.029,.073,.029);
   casing.g.rotation.set(0,0,0);
   viewScene.add(casing.g);
   p.cases.push(casing);
@@ -2360,9 +2501,16 @@ function bossStep(dt) {
   e.x=Math.sin(run.clock*(.39+phase*.12))*(k===0?2.5:4.2);
   e.g.position.set(e.x,.28+Math.sin(run.clock*2.45)*.20,e.z);
   e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
-  e.crown.rotation.z=Math.sin(run.clock*1.5)*.11;
-  e.crystal.rotation.y=run.clock*1.72;
-  e.coreGroup.scale.z=e.stun>0?1.32:1;
+  const charge=clamp(1-e.time/.68,0,1);
+  const exposed=e.stun>0?1:0;
+  const aperture=1+exposed*.19+charge*.095+e.flash*.46;
+  e.coreGroup.scale.set(aperture,aperture,exposed?1.10:1);
+  e.crown.scale.x+=(1+(phase-1)*.095+charge*.08-e.crown.scale.x)*Math.min(1,dt*7);
+  if(!reduceMotion.matches){
+    e.crown.rotation.z=Math.sin(run.clock*1.5)*.085;
+    e.coreGroup.rotation.z+=dt*(.35+phase*.38+charge*2.4)*(k===1?-1:1);
+    e.crystal.rotation.y=run.clock*1.72;
+  }
   e.light.intensity=e.stun>0?27:14+e.flash*60+Math.sin(run.clock*6)*3;
   e.time-=dt;
   if(e.time>0 || e.stun>0) return;
@@ -2616,6 +2764,7 @@ function animateReload(p) {
 }
 function poseCamera(dt) {
   const p=run.player, sway=p.moving?1:0;
+  setAmmoGauge(p);
   const zoom=p.slot===0?49:55;
   p.adsBlend+=(+(input.ads&&!p.reload&&!p.dashTime)-p.adsBlend)*Math.min(1,dt*14);
   const fov=67+(zoom-67)*p.adsBlend+(p.dashTime>0?4:0);

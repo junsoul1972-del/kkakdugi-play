@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','6039a0a:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','7a0e54d:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');
@@ -156,6 +156,21 @@ async function benchmark(browser, candidate) {
         return {saved:true,projectile:true,remainingFire:true,feedback:true,fireBuffer:true,spawn:true};
       });
       console.log('REGRESSIONS '+JSON.stringify(regression));
+      const details=await page.evaluate(()=>{
+        const results=[];
+        for(const slot of [1,0]){
+          swap(slot);
+          const p=run.player;
+          for(const rounds of [weapons[slot].ammo,1,0]){
+            p.mag[slot]=rounds;poseCamera(0);renderFrame();
+            if(gunRig.gauge.level!==Math.ceil(rounds*5/weapons[slot].ammo))throw Error("wrong ammunition indicator");
+            results.push(gunRig.gauge.level);
+          }
+          p.mag[slot]=weapons[slot].ammo;
+        }
+        return results;
+      });
+      assert.deepEqual(details,[5,1,0,5,1,0]);console.log("INSTRUMENTS "+details);
       const arrival=await page.evaluate(()=>{
         profile.cleared=3; profile.muted=true;
         const report=[];
@@ -170,7 +185,10 @@ async function benchmark(browser, candidate) {
           stepBossArrival(boss,3);
           updateHud();damage(boss,10);
           if(boss.arrival||targets()[0]!==boss||boss.hp!==hp-10||!$('boss-arrival').hidden||run.player.mag[0]!==ammo) throw Error('Boss did not become targetable on landing');
-          report.push({index:index+1,weaponProtected:true,descent:true,landed:true});
+          const initial=boss.crown.scale.x;
+          boss.hp=boss.max*.30; boss.time=1;for(let t=0;t<20;t++)bossStep(1/60);renderFrame();
+          if(boss.phase!==3||boss.crown.scale.x<=initial||boss.coreGroup.scale.x<=1||Math.abs(boss.coreGroup.position.y-2.99)>.01)throw Error("phase armor");
+          report.push({index:index+1,weaponProtected:true,descent:true,landed:true,iris:boss.coreGroup.scale.x,crown:boss.crown.scale.x});
         }
         profile=readProfile({muted:true}); start(0);
         return report;
@@ -378,6 +396,7 @@ async function benchmark(browser, candidate) {
   try{
     const baseline=await benchmark(browser,false);
     const candidate=await benchmark(browser,true);
+    if(!baseline)return;
     const median=report=>{
       const samples=report.records.filter(r=>r.name==='enraged phase 3 overlap');
       return {calls:samples[1].calls,p50:samples.map(s=>s.p50).sort((a,b)=>a-b)[1],p95:samples.map(s=>s.p95).sort((a,b)=>a-b)[1]};
