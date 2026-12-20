@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const oldGame=require('node:child_process').execFileSync('git',['show','6689be5:eclipse-front/game.js'],{maxBuffer:1024*1024});
+const oldGame=require('node:child_process').execFileSync('git',['show','1e9a441:eclipse-front/game.js'],{maxBuffer:1024*1024});
 const {execFileSync}=require('node:child_process');
 
 const { chromium, devices } = require('playwright');

@@ -236,7 +236,23 @@ function grain(industrial) {
   }
   const map=new T.DataTexture(data,side,side,T.RGBAFormat);
   map.magFilter=T.LinearFilter; map.minFilter=T.LinearMipmapLinearFilter;
-  map.generateMipmaps=true; map.needsUpdate=true;
+  // Supply the tiny, grayscale mip chain directly. Avoid starting a GPU
+  // downsampling pass while the first combat programs are compiling.
+  if(touch){
+    let src=data;
+    for(let w=side;w>=1;w>>=1){
+      map.mipmaps.push({data:src,width:w,height:w});
+      if(w===1) break;
+      const dst=new Uint8Array(w*w);
+      for(let y=0,k=0;y<w;y+=2) for(let x=0;x<w;x+=2){
+        const i=(y*w+x)*4,j=i+4*w;
+        const value=(src[i]+src[i+4]+src[j]+src[j+4]+2)>>2;
+        dst[k++]=value; dst[k++]=value; dst[k++]=value; dst[k++]=255;
+      }
+      src=dst;
+    }
+  }
+  map.generateMipmaps=!touch; map.needsUpdate=true;
   return map;
 }
 function material(shade, glow=false) {
@@ -666,7 +682,7 @@ function mobilePanelMaterial(palette){
       varying vec2 grainUV;
       varying vec3 base,delta;
       void main(){
-        vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(position,1.);
+        vec4 mvPosition=modelViewMatrix*(instanceMatrix*vec4(position,1.));
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float face=abs(normal.x)>.5?0.:(abs(normal.y)>.5?2.:4.);
@@ -784,8 +800,11 @@ function cullArena(){
     }
     batch.count=visible;
     if(changed){
-      uploadInstances(batch);
-      if(types) uploadRange(batch.geometry.attributes.panelType,visible);
+      if(types){
+        // Panel colours already live in the palette, only the row moves.
+        uploadRange(batch.instanceMatrix,visible);
+        uploadRange(batch.geometry.attributes.panelType,visible);
+      }else uploadInstances(batch);
     }
   }
 }
@@ -803,7 +822,6 @@ function mobileRigidMaterial(){
       #include <common>
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
-      attribute float finishId;
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
@@ -814,8 +832,9 @@ function mobileRigidMaterial(){
         vec4 mvPosition=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
+        float finishId=color.a*2.;
         surface=vec3(uv,finishId);
-        baseLight=color;
+        baseLight=color.rgb;
         highlight=vec3(0.);
         if(finishId<1.5){
           vec3 n=normalize(normalMatrix*normal);
@@ -886,8 +905,9 @@ function combineRigidMeshes(parent) {
     const indices=meshes.some(item=>item.geometry.index)?new (count<65535?Uint16Array:Uint32Array)(elements):null;
     let cursor=0;
     const positions=new Float32Array(count*3), normals=new Float32Array(count*3), uvs=new Float32Array(count*2);
-    const colors=palette?new Uint8Array(count*3):null;
-    const finishes=key==="rigid"?new Uint8Array(count):null;
+    // Pack the finish into the fourth byte to avoid RGB8 repacking on mobile.
+    const stride=key==="rigid"?4:3;
+    const colors=palette?new Uint8Array(count*stride):null;
     const indicators=[];
     let offset=0;
     for(const item of meshes){
@@ -898,18 +918,22 @@ function combineRigidMeshes(parent) {
         for(let j=0;j<end;j++) indices[cursor++]=offset+(index?index.getX(j):j);
       }
       const shade=item.material.color;
-      if(finishes){
+      let code=0;
+      if(stride===4){
         const finish=item.material.userData.mobileBatch;
         if(item.userData.bar) indicators.push({bar:item.userData.bar,offset,count:position.count});
-        const code=finish==="emissive"?2:finish==="gun-grain"?1:0;
-        finishes.fill(code,offset,offset+position.count);
+        code=finish==="emissive"?255:finish==="gun-grain"?128:0;
       }
       const r=palette?Math.round(shade.r*255):0, g=palette?Math.round(shade.g*255):0, b=palette?Math.round(shade.b*255):0;
       for(let i=0;i<position.count;i++,offset++){
         vertex.fromBufferAttribute(position,i).applyMatrix4(item.matrix).toArray(positions,offset*3);
         normal.fromBufferAttribute(normalAttr,i).applyNormalMatrix(normalMatrix).toArray(normals,offset*3);
         uvs[offset*2]=uv.getX(i); uvs[offset*2+1]=uv.getY(i);
-        if(colors){ colors[offset*3]=r; colors[offset*3+1]=g; colors[offset*3+2]=b; }
+        if(colors){
+          const k=offset*stride;
+          colors[k]=r; colors[k+1]=g; colors[k+2]=b;
+          if(stride===4) colors[k+3]=code;
+        }
       }
     }
     const geo=new T.BufferGeometry();
@@ -919,8 +943,7 @@ function combineRigidMeshes(parent) {
     geo.setAttribute("position",new T.BufferAttribute(positions,3));
     geo.setAttribute("normal",new T.BufferAttribute(normals,3));
     geo.setAttribute("uv",new T.BufferAttribute(uvs,2));
-    if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,3,true));
-    if(finishes) geo.setAttribute("finishId",new T.BufferAttribute(finishes,1));
+    if(colors) geo.setAttribute("color",new T.BufferAttribute(colors,stride,true));
     parent.remove(...meshes);
     parent.add(new T.Mesh(geo,material));
   }
@@ -1283,7 +1306,7 @@ function setAmmoGauge(p){
     }
     const spans=geo.userData.indicators;
     const start=spans[0].offset,last=spans[spans.length-1];
-    colors.addUpdateRange(start*3,(last.offset+last.count-start)*3);
+    colors.addUpdateRange(start*colors.itemSize,(last.offset+last.count-start)*colors.itemSize);
     colors.needsUpdate=true;
   }else{
     gauge.bars.forEach((lamp,i)=>lamp.material=material(i>=level?0x1c282d:level===1?0xff581f:gauge.trim,true));
@@ -1618,7 +1641,8 @@ function primeMobileArena(){
   previewAssets={index:zone,elite:false};
   prepareEffects(previewAssets);
   // Link the shared weapon/actor program while the actual rigs are built.
-  const sample=new T.Mesh(shape("box"),mobileRigidMaterial());
+  const sample=new T.Mesh(new T.BufferGeometry(),mobileRigidMaterial());
+  sample.geometry.setAttribute("color",new T.Uint8BufferAttribute([0,0,0,0],4,true));
   scene.add(sample);
   renderer.compile(scene,camera);
   scene.remove(sample);
@@ -2581,7 +2605,7 @@ function effectSurface(alpha=1){
       varying vec4 tint;
       void main(){
         tint=sRGBTransferOETF(vec4(instanceColor,alpha));
-        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*(modelViewMatrix*(instanceMatrix*vec4(position,1.)));
       }`,
     fragmentShader:`varying vec4 tint;
       void main(){gl_FragColor=tint;}`
