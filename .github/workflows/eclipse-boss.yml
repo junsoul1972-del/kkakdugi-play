@@ -16,8 +16,5 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install chromium --with-deps
-      - name: Run all three missions and stress the final phase
-        env:
-          QA_CANDIDATE: '1'
-        run: node .github/qa/eclipse-boss.cjs
-
+      - name: Measure cold combat in separate browser processes
+        run: node .github/qa/eclipse-cold.cjs
