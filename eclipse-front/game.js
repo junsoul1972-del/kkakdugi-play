@@ -239,6 +239,7 @@ const T = window.THREE;
 let renderer, scene, camera, arena, actorLayer, effectLayer, skyLight, artLight, dawnLight;
 let viewScene, viewCamera, held, gunRig;
 let damageOverlay;
+let frontPass=false;
 let mobileRatio=1, frameMs=17, resolutionFrames=0, resolutionTime=0, fastFrames=0;
 let missedRefreshes=0,slowWindows=0;
 let graphicsLost=false, interruptedScreen=null;
@@ -250,18 +251,20 @@ const cache = new Map();
 let metalGrain, panelGrain;
 function grain(industrial) {
   const single=touch&&renderer?.capabilities?.isWebGL2;
-  const side=128,channels=single?1:4,data=new Uint8Array(side*side*channels);
+  const side=renderer?.capabilities?.isWebGL2?192:128;
+  const scale=128/side,channels=single?1:4,data=new Uint8Array(side*side*channels);
   let seed=128937;
   for(let y=0;y<side;y++) for(let x=0;x<side;x++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     const noise=seed>>>24;
     const brush=industrial?Math.sin(x*2.82+y*.13)*7:Math.sin(y*1.7+x*.023)*9;
     const scrape=(x*13+y*17)%223<3?27:0;
-    const edge=Math.min(x,y,127-x,127-y);
-    const bolt=(Math.min(x,127-x)-10)**2+(Math.min(y,127-y)-10)**2;
+    const u=x*scale,v=y*scale;
+    const edge=Math.floor(Math.min(x,y,side-1-x,side-1-y)*scale);
+    const bolt=(Math.min(u,128-u)-10)**2+(Math.min(v,128-v)-10)**2;
     const milling=industrial?(edge===3||bolt<8?-58:edge===4||bolt<14?42:
-      y>105&&y<110&&x>42&&x<85&&x%5<3?-52:0):
-      (y%37===1&&x>30&&x<104?21:0);
+      v>105&&v<110&&u>42&&u<85&&u%5<3?-52:0):
+      (y%37===1&&u>30&&u<104?21:0);
     const shade=clamp(205+brush+(noise-128)*.21+scrape+milling,145,255);
     const j=(y*side+x)*channels;
     data[j]=shade;
@@ -276,6 +279,10 @@ function grain(industrial) {
     for(let w=side;w>=1;w>>=1){
       map.mipmaps.push({data:src,width:w,height:w});
       if(w===1) break;
+      if(w===3){
+        src=Uint8Array.of(Math.round(src.reduce((sum,x)=>sum+x,0)/9));
+        continue;
+      }
       const dst=new Uint8Array(w*w/4);
       for(let y=0,k=0;y<w;y+=2) for(let x=0;x<w;x+=2){
         const i=y*w+x,j=i+w;
@@ -383,6 +390,10 @@ function init3D() {
     if(context) options.context=context;
   }
   renderer=new T.WebGLRenderer(options);
+  if(touch){
+    const gl=renderer.getContext();
+    frontPass=gl.getParameter(gl.DEPTH_BITS)>=24;
+  }
   $("world").addEventListener("webglcontextlost",onGraphicsLost);
   $("world").addEventListener("webglcontextrestored",onGraphicsRestored);
   // Allocate the opening buffer only once, at the actual viewport size.
@@ -433,6 +444,7 @@ function init3D() {
     damageOverlay.frustumCulled=false;
     damageOverlay.renderOrder=100;
     damageOverlay.visible=false;
+    if(frontPass) damageOverlay.layers.set(1);
     viewScene.add(damageOverlay);
   }
   window.addEventListener("resize",resize);
@@ -827,6 +839,7 @@ function batchStatic(parent,index) {
     const first=items[0], family=first.material.userData.mobileBatch;
     const floor=touch&&first.geometry===shape("floorStripe");
     const panel=touch&&(floor||first.geometry===shape("box"));
+    if(panel&&!floor) items.sort((a,b)=>a.position.lengthSq()-b.position.lengthSq());
     const id=panel?"panel-palette":"instance-palette:"+family;
     if(family&&!cache.has(id)){
       const neutral=panel?mobilePanelMaterial(palette.map,deckShade(index)):first.material.clone();
@@ -842,7 +855,9 @@ function batchStatic(parent,index) {
     }
     const surface=touch&&!panel&&family==="emissive"?effectSurface():family?cache.get(id):first.material;
     const batch=new T.InstancedMesh(geometry,surface,items.length);
-    if(floor) batch.renderOrder=2;
+    // Opaque actors occlude the architecture. Submit nearby cover before
+    // the distant skyline so hidden fragments can fail depth testing early.
+    if(panel) batch.renderOrder=floor?2:1;
     items.forEach((item,index)=>{
       batch.setMatrixAt(index,item.matrix);
       if(family) batch.setColorAt(index,item.material.color);
@@ -917,12 +932,25 @@ function mobileRigidMaterial(){
   const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
   uniforms.metalMap={value:metalGrain ||=grain(false)};
   uniforms.metalSpecular={value:new T.Color(0x515b60)};
+  uniforms.toneMappingExposure={value:renderer.toneMappingExposure};
   const mat=new T.ShaderMaterial({
-    lights:true,fog:true,vertexColors:true,uniforms,
+    lights:true,fog:true,toneMapped:false,vertexColors:true,uniforms,
     vertexShader:`
       #include <common>
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      // Approximate the display curve to within a single 8-bit level.
+      // Retain the linear segment at black and avoid repeated vector powers.
+      vec3 encodeRig(vec3 v){
+        vec3 a=sqrt(v), b=sqrt(a), c=sqrt(b);
+        vec3 curve=.662002687*a+.684122060*b-.323583601*c-.022541147*v;
+        return mix(v*12.92,curve,step(vec3(.0031308),v));
+      }
+      vec3 displayMetal(vec3 v){
+        return encodeRig(ACESFilmicToneMapping(v));
+      }
       uniform vec3 metalSpecular;
       varying vec3 baseLight, highlight, surface;
       float fifth(float x){
@@ -952,8 +980,14 @@ function mobileRigidMaterial(){
               highlight+=energy*fresnel*(3.375*RECIPROCAL_PI*gloss);
             }
           }
-          baseLight*=light*RECIPROCAL_PI;
-        }
+          vec3 albedo=baseLight*light*RECIPROCAL_PI;
+          baseLight=displayMetal(albedo+highlight);
+          if(finishId>.5){
+            // Interpolate the brushed finish in display space. Keep the
+            // specular lobe independent of the grain, as on the receiver.
+            highlight=(baseLight-displayMetal(albedo*.64+highlight))/.36;
+          }
+        }else baseLight=encodeRig(color.rgb);
       }`,
     fragmentShader:`
       #include <common>
@@ -962,12 +996,9 @@ function mobileRigidMaterial(){
       varying vec3 baseLight, highlight, surface;
       void main(){
         vec3 rgb=baseLight;
-        if(surface.z<1.5){
-          if(surface.z>.5) rgb=rgb*texture2D(metalMap,surface.xy).r+highlight;
-          rgb=toneMapping(rgb);
-        }
+        if(surface.z>.5&&surface.z<1.5)
+          rgb+=highlight*(texture2D(metalMap,surface.xy).r-1.);
         gl_FragColor=vec4(rgb,1.);
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }`
   });
@@ -1392,8 +1423,8 @@ function instrumentWeapon(g,action,slot,tier){
       }
     }
     // Knurled ocular bezel and four luminous index marks around the clear aperture.
-    for(let i=0;i<24;i++){
-      const a=tau*i/24, cardinal=i%6===0;
+    for(let i=0;i<36;i++){
+      const a=tau*i/36, cardinal=i%9===0;
       const tick=inlay(g,cardinal?trim:dark,.059*Math.sin(a),.218+.059*Math.cos(a),-.628,
         cardinal?.008:.004,cardinal?.016:.008,.006,cardinal);
       tick.rotation.z=-a;
@@ -1539,7 +1570,9 @@ function stamp(parent,text,x,y,z,lens=false) {
       cache.set(geoId,combined);
     }else cache.set(geoId,plane);
   }
-  parent.add(new T.Mesh(cache.get(geoId),cache.get(id)));
+  const stampMesh=new T.Mesh(cache.get(geoId),cache.get(id));
+  if(frontPass) stampMesh.layers.set(1);
+  parent.add(stampMesh);
 }
 const enemyModels=new Map();
 function enemyTemplate(type){
@@ -1645,7 +1678,7 @@ function forgeGuardian(g,crown,core,k,palette){
   const armor=[0x395a69,0x423c58,0x532631][k];
   // The eye and its segmented aperture share a pivot at the weak point.
   core.position.y=2.99;
-  const teeth=8+2*k;
+  const teeth=12+3*k;
   // Bright radial ticks sit behind the turning aperture, on the fixed hull.
   for(let i=0;i<24;i++){
     const a=tau*i/24;
@@ -1888,11 +1921,12 @@ function requestStart(index,elite=false){
       }
     }
   }
-  // Release the input handler before the first world draw.
-  window.setTimeout(enter,0);
+  // Hand off a prepared level at the next paint, outside the input task.
+  if(previewAssets?.index===index&&!elite) requestAnimationFrame(enter);
+  else window.setTimeout(enter,0);
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
-const openingSparks=Array(5).fill({x:3,y:-.4,z:3,size:.08,tint:new T.Color(0xffcc83)});
+const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
 // Measure actual presentation before starting the clock or enabling auto-fire.
 async function settleOpening(session){
   const begin=performance.now();
@@ -1902,28 +1936,23 @@ async function settleOpening(session){
     gl.flush();
     return marker;
   }
-  let fence=markFrame(),presented=false;
+  let fence=markFrame();
   try{
-    for(;;){
-      // Give the browser a paint opportunity for the new canvas/HUD.
-      // On a busy GPU use the pending interval to prepare the next back
-      // buffer, including the real dynamic uploads, before accepting fire.
-      if(!presented||!fence) await new Promise(resolve=>requestAnimationFrame(resolve));
-      else await new Promise(resolve=>setTimeout(resolve,6));
-      const now=performance.now();
-      if(screen!=="play"||run!==session||graphicsLost) return;
-      if(now-begin>1800) break;
-      if(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
-        if(!presented){
-          presented=true;
-          gl.deleteSync(fence); fence=null;
-          renderFrame(openingSparks);
-          fence=markFrame();
-        }
-        continue;
+    // A complete first-shot draw is hidden behind the loading panel. Resolve
+    // its fence before submitting the clean opening frame for presentation.
+    for(let pass=0;pass<2;pass++){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      while(fence&&performance.now()-begin<1800&&
+            gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+        if(screen!=="play"||run!==session||graphicsLost) return;
+        await new Promise(resolve=>setTimeout(resolve,5));
       }
+      if(screen!=="play"||run!==session||graphicsLost) return;
       if(fence){ gl.deleteSync(fence); fence=null; }
-      break;
+      if(!pass){
+        renderFrame();
+        fence=markFrame();
+      }
     }
   }finally{ if(fence) gl.deleteSync(fence); }
 }
@@ -1975,7 +2004,11 @@ function start(index,elite=false) {
     weaponAudio();
     warmEncounterAssets(run);
   }
-  renderFrame(touch?openingSparks:undefined);
+  if(touch&&entryPending){
+    gunRig.flash.visible=true;
+    try{renderFrame(openingSparks);}
+    finally{gunRig.flash.visible=false;}
+  }else renderFrame();
   updateHud(); show("ready",!run.ready);
 }
 function prepareEffects(assets){
@@ -3337,6 +3370,30 @@ function poseCamera(dt) {
   }
 }
 function drawLayers(){
+  if(frontPass){
+    // Depth-test the opaque weapon before shading scenery behind it. Keep
+    // the lens and damage vignette in the last pass for correct blending.
+    const gl=renderer.getContext(),sky=scene.background;
+    const mask=viewCamera.layers.mask;
+    renderer.setClearColor(sky);
+    scene.background=null;
+    try{
+      renderer.autoClear=true;
+      gl.depthRange(0,.125);
+      renderer.render(viewScene,viewCamera);
+      renderer.autoClear=false;
+      gl.depthRange(.125,1);
+      renderer.render(scene,camera);
+      gl.depthRange(0,.125);
+      viewCamera.layers.set(1);
+      renderer.render(viewScene,viewCamera);
+    }finally{
+      gl.depthRange(0,1);
+      scene.background=sky;
+      viewCamera.layers.mask=mask;
+    }
+    return;
+  }
   renderer.autoClear=true;
   renderer.render(scene,camera);
   renderer.autoClear=false;
@@ -3352,11 +3409,11 @@ function renderFrame(previewSparks){
   syncSparks(previewSparks);
   updateMobileEffects();
   if(previewSparks&&touch){
-    // Exercise the first dynamic tracer upload below the deck without
+    // Exercise the first dynamic tracer upload behind the loader without
     // advancing gameplay, consuming ammunition or emitting sound.
     const {pools,transform}=run.mobileFx;
     const trace=pools.tracers;
-    transform.position.set(3,-.45,3);
+    transform.position.set(3.2,1.4,3);
     transform.rotation.set(0,0,0);
     transform.scale.set(.018,.018,1);
     transform.updateMatrix();
