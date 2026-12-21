@@ -1984,17 +1984,18 @@ function leaveRoom(){
   $("auto").disabled=false;
 }
 function showDuel(root){
-  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>V34 · 중계 서버 연결 · 방장이 만든 코드로 참가하세요.</p></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
+  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>친구와 대결할 때는 방을 만들고 초대 링크를 보내세요.</p><div class="training"><div><h3>AI 모의전</h3><small>나머지 자리는 봇이 채워요. 전적과 코인은 변하지 않아요.</small></div><button id="practice">연습 시작</button></div></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
   let size=1;
   const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/i);
   if(invite)$("room").value=invite[1].toUpperCase();
   $("room").oninput=()=>{$("room").value=$("room").value.toUpperCase().replace(/[^A-Z2-9]/g,"")};
   function choose(n){
-    size=n;
+    size=n;setLabel("practice",n+"v"+n+" 연습 시작");
     root.querySelectorAll("[data-size]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.size===n)));
     setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · 수동 조준");
   }
   root.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>choose(+b.dataset.size));choose(1);
+  $("practice").onclick=()=>practiceTeam(size);
   $("host").onclick=()=>connectRoom(true,size);$("join").onclick=()=>connectRoom(false,size);
   $("room").onkeydown=e=>{if(e.key==="Enter")$("join").click()};
 }
@@ -2016,6 +2017,7 @@ function closeRelay(s){
 window.addEventListener("pagehide",()=>closeRelay(lobby));
 function sendTeam(c,msg){if(c?.open)c.send(msg)}
 function broadcast(msg){
+  if(!lobby||lobby.practice)return;
   if(!lobby.ticket){for(const c of lobby.links.values())sendTeam(c,msg);return}
   if(msg.kind==="end")lobby.final=msg;
   else lobby.packet=msg;
@@ -2104,7 +2106,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=34#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=35#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -2123,14 +2125,95 @@ function validRoster(m){
     new Set(m.teams.map(p=>p.id)).size===m.teams.length&&m.teams.some(x=>x.id===m.id)&&
     [0,1].every(t=>m.teams.filter(x=>x.team===t).length<=m.size);
 }
+function practiceTeam(size){
+  if(lobby||screen!=="home"||!Number.isInteger(size)||size<1||size>5)return;
+  const teams=Array.from({length:size*2},(_,id)=>({id,team:id%2}));
+  lobby={id:0,host:true,size,teams,practice:true};
+  startTeam();
+  if(duel?.practice){
+    duel.routes=practiceRoutes();
+    for(const u of duel.users)duel.ready.add(u.id);
+    captureLook();
+  }
+}
+// Shortest paths around cover are shared by every bot for the whole match.
+function practiceRoutes(){
+  const nodes=[];
+  for(const [x,z,w,h] of layouts[run.index]){
+    for(const dx of [-1,1])for(const dz of [-1,1]){
+      const a=x+dx*(w/2+.66),b=z+dz*(h/2+.66);
+      if(Math.abs(a)<15.8&&Math.abs(b)<11.05&&!blocks(a,b,.46))nodes.push({x:a,z:b});
+    }
+  }
+  function open(a,b){
+    const n=Math.ceil(dist(a,b)*3);
+    for(let i=1;i<n;i++)if(blocks(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n,.46))return false;
+    return true;
+  }
+  const cost=nodes.map(a=>nodes.map(b=>open(a,b)?dist(a,b):Infinity));
+  for(let k=0;k<nodes.length;k++)for(const row of cost)
+    for(let j=0;j<nodes.length;j++)row[j]=Math.min(row[j],row[k]+cost[k][j]);
+  return (a,b)=>{
+    if(open(a,b))return b;
+    const ends=nodes.map(t=>open(t,b)?dist(t,b):Infinity);
+    let best=Infinity,point=b;
+    for(let i=0;i<nodes.length;i++){
+      const length=dist(a,nodes[i]);
+      if(length<.18||!open(a,nodes[i]))continue;
+      for(let j=0;j<nodes.length;j++){
+        const total=length+cost[i][j]+ends[j];
+        if(total<best){best=total;point=nodes[i]}
+      }
+    }
+    return point;
+  };
+}
+function practiceStep(d,dt){
+  for(const bot of d.users){
+    if(!bot.hp||bot.id===d.id)continue;
+    if(!bot.target?.hp||bot.think<=run.clock||bot.life!==bot.thoughtLife){
+      const prior=bot.target;
+      let best=Infinity;
+      for(const other of d.users){
+        if(!other.hp||other.team===bot.team)continue;
+        const score=dist(bot,other)+(clearLine(bot,other)?0:14)-(prior===other?2:0);
+        if(score<best){best=score;bot.target=other}
+      }
+      if(!bot.target?.hp)continue;
+      if(prior!==bot.target||bot.life!==bot.thoughtLife){
+        bot.fireAt=run.clock+.54+Math.random()*.52;
+        bot.burst=0;bot.thoughtLife=bot.life;
+      }
+      bot.think=run.clock+.21+bot.id*.008;
+      bot.point=d.routes(bot,bot.target);
+    }
+    const t=bot.target,visible=clearLine(bot,t),gap=dist(bot,t);
+    const goal=visible?t:bot.point;
+    const angle=Math.atan2(goal.x-bot.x,bot.z-goal.z);
+    const turn=angle-bot.yaw;
+    bot.yaw+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*5,dt*5);
+    const advance=!visible||gap>11?3.85:gap<4?-2.45:.32;
+    const strafe=visible?Math.sin(run.clock*1.85+bot.id*2.4)*2.45:0;
+    const x=Math.sin(angle),z=-Math.cos(angle);
+    move(bot,(x*advance-z*strafe)*dt,(z*advance+x*strafe)*dt,.43);
+    if(!visible){bot.fireAt=Math.max(bot.fireAt,run.clock+.35);continue}
+    if(run.clock<bot.fireAt||Math.cos(angle-bot.yaw)<.978||gap>27||!clearLine(bot,t))continue;
+    bot.fireAt=run.clock+(++bot.burst%4?.17:1.05);
+    const hit=Math.random()<clamp(.58-gap*.022,.17,.52);
+    const miss=hit?0:(Math.random()<.5?-1:1)*(.86+Math.random());
+    tracer(bot.x,1.32,bot.z,t.x+miss*z,1.2+Math.abs(miss)*.36,t.z-miss*x,teamColors[bot.team],.092,.026);
+    if(hit)referee(bot.id,t.id,0,false,bot.life,t.life);
+    if(!d.alive||d.locked>0)return;
+  }
+}
 function startTeam(){
   const s=lobby,users=[],counts=[0,0];
   for(const {id,team} of s.teams){
     const side=team?-1:1,x=[4,-4,0,8,-8][counts[team]++]*side,z=side*9;
     const spawn={x,z,yaw:Math.atan2(-x,z)};
-    users[id]={id,team,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
+    users[id]={id,team,kills:0,deaths:0,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
   }
-  duel={users,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
+  duel={users,practice:!!s.practice,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
   mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
   start(0);
   if(screen!=="play"){leaveRoom();return}
@@ -2140,6 +2223,7 @@ function startTeam(){
 function spawnLocal(){
   const u=duel.users[duel.id],p=run.player;
   Object.assign(p,{x:u.x,z:u.z,hp:u.hp,maxHp:100,mag:weapons.map(w=>w.ammo),reload:0,dash:0,dashTime:0,shot:0,charges:0});
+  p.aimTime=p.adsBlend=p.muzzle=p.reloadStage=0;
   p.hitConfirm=0;p.kick=0;p.spray=0;run.flash=0;run.shake=0;clearInput();input.yaw=u.yaw;input.pitch=0;p.recoilPitch=p.recoilYaw=0;
 }
 function teamModels(){
@@ -2156,7 +2240,7 @@ function teamModels(){
   spawnLocal();
 }
 function sendState(){
-  const d=duel;
+  const d=duel;if(d.practice)return;
   broadcast({kind:"state",score:d.score.slice(),locked:d.locked,seconds:d.seconds,round:d.round,players:d.users.filter(Boolean).map(u=>[u.id,u.x,u.z,u.yaw,u.hp,u.life,u.wait,u.shield,+u.out])});
 }
 function finishTeam(winner){
@@ -2173,6 +2257,8 @@ function referee(id,target,slot,weak,life,victimLife){
   b.hp=Math.max(0,b.hp-Math.round(w.power*(weak===true?1.48:1)));
   if(b.id===d.id){run.flash=.65;run.player.hp=b.hp}
   if(!b.hp){
+    a.kills++;b.deaths++;
+    if(d.practice)announce((id===d.id?"나":"P"+(id+1))+" ▸ "+(target===d.id?"나":"P"+(target+1))+" 처치",1.15);
     if(d.deciding||!d.users.some(v=>v&&v.team===b.team&&v.hp>0)){roundWin(a.team);return}
   }
   sendState();
@@ -2230,6 +2316,7 @@ function duelStep(dt){
   if(d.host)roundClock(dt);
   if(!d.alive)return;
   if(me.hp)Object.assign(me,{x:p.x,z:p.z,yaw:input.yaw});
+  if(d.practice&&!d.locked){practiceStep(d,dt);if(!d.alive)return}
   for(const e of run.combatants){
     const u=d.users[e.id];e.g.visible=!!u.hp;e.hp=u.hp;if(!u.hp)continue;
     e.x=u.x;e.z=u.z;e.g.rotation.y=Math.PI-u.yaw;
@@ -2237,6 +2324,7 @@ function duelStep(dt){
     e.g.position.x+=(e.x-e.g.position.x)*f;e.g.position.z+=(e.z-e.g.position.z)*f;
     e.legs.forEach((leg,i)=>leg.rotation.x=gap>.04?Math.sin(run.clock*14)*(i?1:-1)*.39:0);
   }
+  if(d.practice)return;
   d.next-=dt;
   if(d.next<=0){
     if(d.host)sendState();
@@ -2277,6 +2365,12 @@ function endMatch(title){
   screen="result";clearInput();releaseLook();
   if(duel){duel.alive=false;const old=lobby;lobby=null;closeRelay(old)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
+  if(duel?.practice){
+    const size=duel.size;
+    const rows=sideName.map((name,t)=>'<section><b>'+name+'</b>'+duel.users.filter(u=>u.team===t).map(u=>'<p>'+(u.id?'P'+(u.id+1):'나')+' · '+u.kills+'킬 '+u.deaths+'데스</p>').join('')+'</section>').join('');
+    $("back30").insertAdjacentHTML('beforebegin','<div class="roster">'+rows+'</div><button class="primary" id="rematch">다시 연습</button> ');
+    $("rematch").onclick=()=>{enterHome("");practiceTeam(size)};
+  }
   $("back30").onclick=()=>enterHome("");setModal(true);
 }
 
@@ -2335,7 +2429,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=34#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=35#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -2951,7 +3045,7 @@ function equipAugment(key) {
   advance(); updateHud(); captureLook();
 }
 function pause() {
-  if(duel&&screen==="play"){if(confirm("팀 대결에서 나갈까요? 방장이 나가면 경기가 종료돼요."))endMatch("대결 이탈");else clearInput();return}
+  if(duel&&screen==="play"){if(confirm(duel.practice?"연습을 종료할까요?":"팀 대결에서 나갈까요? 방장이 나가면 경기가 종료돼요."))endMatch("대결 이탈");else clearInput();return}
   if(screen==="pause"){ screen="play"; setModal(false); if(run.ready){ $("world").focus?.(); captureLook(); } return; }
   if(screen!=="play") return;
   screen="pause"; releaseLook(); clearInput();
@@ -3789,7 +3883,7 @@ function updateHud(includeRadar=true) {
   setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
   if(duel){
     const d=duel,remaining=[0,1].map(t=>d.users.filter(u=>u.team===t&&u.hp>0).length);
-    setLabel("sector",d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
+    setLabel("sector",(d.practice?"AI · ":"")+d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
     setLabel("wallet","블루 "+d.score[0]+" : "+d.score[1]+" 레드 · 3선승");
     setLabel("objective",d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
