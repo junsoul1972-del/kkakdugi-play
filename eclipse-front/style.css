@@ -132,3 +132,11 @@ body.touch .top-actions{z-index:15}
 #room{width:9.5em;background:#081517;border:1px solid #90a29b;color:white;font:inherit;padding:.6em;letter-spacing:.1em;text-transform:uppercase}
 #net{color:#ffc26a;font-size:1.12rem}.intro{max-width:min(100%,33rem)}.intro .actions{max-width:30rem}
 body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;background:#38291cde;color:#ffda90}
+.sizes,.roster{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem;margin:.85rem 0}
+.sizes button,.roster button{padding:10px 2px;font-size:14px;width:100%}
+.sizes [aria-pressed=true],.roster [aria-pressed=true]{background:#79f4d6;color:#092221}
+.roster{grid-template-columns:1fr 1fr}.roster section{background:#153042;color:#95d5ff;padding:.4rem}.roster section+section{background:#402323;color:#ffac97}.roster section p{color:inherit;margin:.32rem;font-size:13px}
+.roomcode,#myId{color:#ffd599;letter-spacing:.08em;font:bold 18px monospace;user-select:all}
+.gifts input,.gifts textarea{display:block;width:100%;padding:.65rem;color:white;background:#071419;border:1px solid #456766;margin:.6rem 0;font:inherit;user-select:text}
+.gifts summary{cursor:pointer;padding:.85rem 0;color:#92dbce}.gifts button{padding:.7rem}.gifts [role=status]{color:#ffd599;overflow-wrap:anywhere}
+@media(max-width:1150px){main:has(.panel:not([hidden])) .intro{display:none}main:has(.panel:not([hidden])){justify-content:center}}.gifts{touch-action:pan-y}.panel{overscroll-behavior:contain;touch-action:pan-y}.gifts input,.gifts textarea{touch-action:auto}

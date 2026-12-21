@@ -103,6 +103,7 @@ function readProfile(saved) {
     if(Array.isArray(savedMedals)) distinctions[i]=medals.filter(medal=>savedMedals.includes(medal));
   }
   return {
+    giftId:/^[A-F0-9]{12}$/.test(data.giftId)?data.giftId:"",receipts:Array.isArray(data.receipts)?data.receipts.filter(x=>/^[A-F0-9]{12}$/.test(x)):[],
     survival:integer(data.survival,1000000),rush:integer(data.rush,1000000),coins:integer(data.coins,1e12),owned,
     loadout:[0,1].map(i=>owned.includes(data.loadout?.[i])&&market[data.loadout[i]].slot===i?data.loadout[i]:i),
     cleared,distinctions,best:record(data.best),eliteBest:record(data.eliteBest),
@@ -1879,6 +1880,8 @@ function guardianModel(k){
 }
 
 let duel=null,mode="story",lobby=null;
+const sideName=["블루","레드"];
+const teamColors=[0x45baff,0xff624a];
 function leaveRoom(){
   const old=lobby;lobby=null;duel=null;mode="story";
   clearTimeout(old?.timeout);old?.peer?.destroy();
@@ -1886,121 +1889,238 @@ function leaveRoom(){
   $("auto").disabled=false;
 }
 function showDuel(root){
-  root.innerHTML='<div class="panel-head"><h2>1 대 1 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><p>먼저 5킬 · 기본 장비 · 수동 조준 · 대시 가능</p><p>친구에게 방 코드를 알려 줘. 기기 간 직접 연결로 상대에게 IP 주소가 보일 수 있어.</p><div class="actions"><button id="host">방 만들기</button><input id="room" aria-label="방 코드" maxlength="6" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p id="net" role="status"></p>';
-  $("host").onclick=()=>connectRoom(true);$("join").onclick=()=>connectRoom(false);
+  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="6" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>친구와 직접 연결합니다. 방장과 참가자 사이에 IP 주소가 보일 수 있어요.</p></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
+  let size=1;
+  function choose(n){
+    size=n;
+    root.querySelectorAll("[data-size]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.size===n)));
+    setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · 수동 조준");
+  }
+  root.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>choose(+b.dataset.size));choose(1);
+  $("host").onclick=()=>connectRoom(true,size);$("join").onclick=()=>connectRoom(false,size);
+  $("room").onkeydown=e=>{if(e.key==="Enter")$("join").click()};
 }
-function connectRoom(host){
+function sendTeam(c,msg){if(c?.open)c.send(msg)}
+function broadcast(msg){for(const c of lobby.links.values())sendTeam(c,msg)}
+function roomView(){
+  const s=lobby;
+  show("roomSetup",false);show("waiting",true);
+  const list=s.teams,me=s.id,n=s.size,full=list.length===n*2;
+  $("waiting").innerHTML='<h3>'+n+'v'+n+' · 방 코드 <strong class="roomcode">'+s.code+'</strong></h3><div class="roster">'+sideName.map((name,t)=>{
+    const ids=list.filter(p=>p.team===t);
+    return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
+  }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
+  $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
+    const team=+b.dataset.side;
+    if(s.host)pickSide(0,team);else sendTeam(s.link,{kind:"team",team});
+  });
+  if(s.host)$("battle").onclick=()=>{
+    if(lobby!==s||s.teams.length!==2*s.size||duel)return;
+    broadcast({kind:"start"});startTeam();
+  };
+  setLabel("net",full?(s.host?"모두 입장했어요. 경기를 시작하세요.":"방장이 시작할 때까지 기다려 주세요."):(n*2-list.length)+"명 대기 중");
+}
+function syncRoom(){
+  for(const [id,c] of lobby.links)sendTeam(c,{kind:"room",id,size:lobby.size,teams:lobby.teams});
+  roomView();
+}
+function pickSide(id,team){
+  const s=lobby,p=s.teams.find(x=>x.id===id);
+  if(p&&[0,1].includes(team)&&s.teams.filter(x=>x.team===team).length<s.size){p.team=team;syncRoom()}
+}
+function validRoster(m){
+  return Number.isInteger(m.size)&&m.size>=1&&m.size<=5&&Array.isArray(m.teams)&&m.teams.length<=2*m.size&&
+    m.teams.every(x=>x&&Number.isInteger(x.id)&&x.id>=0&&x.id<10&&[0,1].includes(x.team))&&
+    new Set(m.teams.map(p=>p.id)).size===m.teams.length&&m.teams.some(x=>x.id===m.id)&&
+    [0,1].every(t=>m.teams.filter(x=>x.team===t).length<=m.size);
+}
+function connectRoom(host,size){
   const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join(""):$("room").value.trim().toUpperCase();
   if(!/^[A-Z2-9]{6}$/.test(code)){setLabel("net","방 코드 6자리를 확인해 줘.");return}
   leaveRoom();
-  const session=lobby={host,code};setLabel("net","연결 준비 중…");
-  function fail(){
-    if(lobby!==session)return;
-    if(duel){endMatch("상대 연결 종료");return}
-    leaveRoom();if($("net"))setLabel("net","연결 실패 · 코드와 네트워크를 확인하고 다시 시도해 줘.");
+  const s=lobby={host,code,size,id:0,links:new Map(),teams:[{id:0,team:0}]};
+  setLabel("net","연결 준비 중…");
+  function fail(reason){
+    if(lobby!==s)return;
+    if(duel){endMatch(reason);return}
+    leaveRoom();show("roomSetup",true);show("waiting",false);setLabel("net",reason);
   }
-  session.timeout=setTimeout(fail,20000);
+  const offline=()=>fail("연결 실패 · 방 코드와 네트워크를 확인하세요.");
+  s.timeout=setTimeout(offline,20000);
   function linked(c){
-    if(lobby!==session||session.link){c.close();return}
-    session.link=c;
+    let id=-1,closed=false;
+    function lost(){
+      if(lobby!==s||closed)return;closed=true;
+      if(!host){fail("방장 연결 종료");return}
+      if(s.links.get(id)!==c)return;
+      s.links.delete(id);s.teams=s.teams.filter(p=>p.id!==id);
+      if(!duel){syncRoom();return}
+      const u=duel.users[id];if(!u)return;
+      u.out=true;u.hp=0;
+      if(!duel.users.some(v=>v&&v.team===u.team&&!v.out))finishTeam(1-u.team);
+      else if(!duel.users.some(v=>v&&v.team===u.team&&v.hp>0))roundWin(1-u.team);else sendState();
+    }
+    c.on("close",lost);c.on("error",lost);
     c.on("open",()=>{
-      if(lobby!==session)return;
-      clearTimeout(session.timeout);session.timeout=setTimeout(fail,15000);
-      c.send({kind:"ready"});
+      if(lobby!==s||closed){c.close();return}
+      if(!host)return;
+      if(duel||s.teams.length>=2*size){sendTeam(c,{kind:"full"});setTimeout(()=>c.close(),450);return}
+      id=1;while(s.links.has(id))id++;
+      const team=s.teams.filter(p=>p.team===0).length*2>s.teams.length?1:0;
+      s.links.set(id,c);s.teams.push({id,team});syncRoom();
     });
-    c.on("error",fail);c.on("close",fail);
-    c.on("data",packet=>{
-      if(lobby!==session||!packet||typeof packet!=="object")return;
-      if(packet.kind==="ready"&&!duel){
-        clearTimeout(session.timeout);
-        duel={host,link:c,round:0,score:[0,0],hp:[100,100],next:0,locked:2,alive:true};
-        mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
-        start(0);if(screen!=="play"){leaveRoom();return}
-        return;
+    c.on("data",m=>{
+      if(lobby!==s||closed||!m||typeof m!=="object")return;
+      if(host&&s.links.get(id)!==c)return;
+      if(duel){if(duel.alive)receiveTeam(id,m);return}
+      if(host){if(m.kind==="team")pickSide(id,m.team);return}
+      if(m.kind==="full"){fail("이미 시작했거나 가득 찬 방이에요.");return}
+      if(m.kind==="room"&&validRoster(m)){
+        clearTimeout(s.timeout);s.id=m.id;s.size=m.size;s.teams=m.teams;roomView();
       }
-      if(duel?.alive&&run&&mode==="duel") receiveDuel(packet);
+      if(m.kind==="start"&&s.id&&s.teams.length===s.size*2)startTeam();
     });
   }
   function open(){
-    if(lobby!==session)return;
+    if(lobby!==s)return;
     try{
-      const id="ef30-"+code,peer=session.peer=host?new Peer(id):new Peer();
-      peer.on("error",fail);
+      const id="ef31-"+code,peer=s.peer=host?new Peer(id):new Peer();
+      peer.on("error",err=>{if(host&&err.type==="webrtc")return;offline()});
       peer.on("open",()=>{
-        if(lobby!==session)return;
-        if(host){clearTimeout(session.timeout);setLabel("net","방 코드  "+code+"  · 친구 기다리는 중");}
-        else linked(peer.connect(id,{reliable:true}));
+        if(lobby!==s)return;
+        if(host){clearTimeout(s.timeout);roomView()}
+        else linked(s.link=peer.connect(id,{reliable:true}));
       });
       peer.on("connection",c=>host?linked(c):c.close());
-    }catch{fail()}
+    }catch{offline()}
   }
   if(window.Peer)open();else{
-    const tag=document.createElement("script");tag.src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";tag.onload=open;tag.onerror=fail;document.head.appendChild(tag);
+    const tag=document.createElement("script");tag.src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";tag.onload=open;tag.onerror=offline;document.head.appendChild(tag);
   }
 }
-function duelSpawn(){
-  const s=duel.host?1:-1,p=run.player,e=run.combatants[0];
-  Object.assign(p,{x:s*4,z:s*8,hp:100,maxHp:100,mag:weapons.map(w=>w.ammo),reload:0,dash:0,dashTime:0,shot:0,charges:0});
-  Object.assign(e,{x:-s*4,z:-s*8,hp:100,max:100});
-  e.g.position.set(e.x,0,e.z);e.g.rotation.y=s>0?0:Math.PI;
-  clearInput();input.yaw=s>0?-.44:Math.PI-.44;input.pitch=0;
-  duel.locked=2;duel.hp=[100,100];duel.lastHit=-1;
-  announce("대결 준비 · 2초",2);
-}
-function referee(slot,weak,who){
-  if(!duel.alive||!duel.host||duel.locked>0||![0,1].includes(slot))return;
-  const enemy=run.combatants[0],p=run.player;
-  if(!clearLine(enemy,p)||dist(enemy,p)>standardGuns[slot].range+.5)return;
-  if(who===1){
-    if(run.clock-duel.lastHit<standardGuns[slot].delay*.65)return;
-    duel.lastHit=run.clock;
+function startTeam(){
+  const s=lobby,users=[],counts=[0,0];
+  for(const {id,team} of s.teams){
+    const side=team?-1:1,x=[4,-4,0,8,-8][counts[team]++]*side,z=side*9;
+    const spawn={x,z,yaw:Math.atan2(-x,z)};
+    users[id]={id,team,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
   }
-  duel.hp[1-who]=Math.max(0,duel.hp[1-who]-Math.round(standardGuns[slot].power*(weak?1.48:1)));
-  const kill=!duel.hp[1-who];
-  if(kill){duel.score[who]++;duel.round++}
-  duel.link.send({kind:"hit",round:duel.round,hp:duel.hp.slice(),scores:duel.score.slice(),kill});
-  if(who===1)run.flash=.65;
-  if(kill)finishRound();else {p.hp=duel.hp[0];enemy.hp=duel.hp[1]}
+  duel={users,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
+  mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
+  start(0);
+  if(screen!=="play"){leaveRoom();return}
+  run.ready=true;show("ready",false);
+  if(s.host)duel.ready.add(0);else sendTeam(s.link,{kind:"loaded"});
 }
-function finishRound(){
-  if(duel.score.some(v=>v>=5)){
-    endMatch(duel.score[duel.host?0:1]>=5?"대결 승리":"대결 패배");return
+function spawnLocal(){
+  const u=duel.users[duel.id],p=run.player;
+  Object.assign(p,{x:u.x,z:u.z,hp:u.hp,maxHp:100,mag:weapons.map(w=>w.ammo),reload:0,dash:0,dashTime:0,shot:0,charges:0});
+  p.hitConfirm=0;p.kick=0;p.spray=0;run.flash=0;run.shake=0;clearInput();input.yaw=u.yaw;input.pitch=0;p.recoilPitch=p.recoilYaw=0;
+}
+function teamModels(){
+  run.combatants=[];
+  for(const u of duel.users){
+    if(!u||u.id===duel.id)continue;
+    const g=ordinaryModel(u.team?"runner":"sentry");
+    g.position.set(u.x,0,u.z);g.rotation.y=Math.PI-u.yaw;
+    const marker=mesh(g,"oct",teamColors[u.team],0,2.03,0,.18,.24,.18,true);
+    marker.rotation.z=.25;
+    for(const s of [-1,1])mesh(g,"hull",teamColors[u.team],s*.239,1.374,.029,.11,.073,.154,true);
+    run.combatants.push({id:u.id,team:u.team,g,type:"sentry",x:u.x,z:u.z,hp:100,max:100,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")]});
   }
-  duelSpawn();
+  spawnLocal();
 }
-function receiveDuel(m){
-  const e=run.combatants[0];
-  if(!e)return;
-  if(m.kind==="hit"&&!duel.host&&[m.hp,m.scores].every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isInteger(v)&&v>=0&&v<=100))&&Number.isSafeInteger(m.round)){
-    if(m.hp[1]<run.player.hp)run.flash=.65;
-    duel.score=m.scores;duel.round=m.round;duel.hp=m.hp;
-    if(m.kill)finishRound();else{run.player.hp=m.hp[1];e.hp=m.hp[0]}
+function sendState(){
+  const d=duel;
+  broadcast({kind:"state",score:d.score.slice(),locked:d.locked,seconds:d.seconds,round:d.round,players:d.users.filter(Boolean).map(u=>[u.id,u.x,u.z,u.yaw,u.hp,u.life,u.wait,u.shield,+u.out])});
+}
+function finishTeam(winner){
+  if(!duel?.alive)return;
+  if(duel.host)broadcast({kind:"end",score:duel.score.slice(),winner});
+  endMatch(winner===duel.team?"팀 승리":"팀 패배");
+}
+function referee(id,target,slot,weak,life,victimLife){
+  const d=duel,a=d.users[id],b=d.users[target];
+  if(!d.alive||d.locked>0||!a?.hp||!b?.hp||a.team===b.team||a.life!==life||b.life!==victimLife||b.shield>0||![0,1].includes(slot))return;
+  const w=standardGuns[slot];
+  if(run.clock-a.last<w.delay*.7||dist(a,b)>w.range+.5||!clearLine(a,b))return;
+  a.last=run.clock;
+  b.hp=Math.max(0,b.hp-Math.round(w.power*(weak===true?1.48:1)));
+  if(b.id===d.id){run.flash=.65;run.player.hp=b.hp}
+  if(!b.hp){
+    if(d.deciding||!d.users.some(v=>v&&v.team===b.team&&v.hp>0)){roundWin(a.team);return}
+  }
+  sendState();
+}
+function roundWin(winner){
+  const d=duel;
+  if(!d.alive||d.locked>0)return;
+  if(++d.score[winner]===3){finishTeam(winner);return}
+  d.round++;d.locked=2.5;d.seconds=60;d.deciding=false;
+  for(const u of d.users)if(u&&!u.out)Object.assign(u,u.spawn,{hp:100,life:u.life+1,last:-1});
+  spawnLocal();announce(sideName[winner]+" 라운드 승리",2);sendState();
+}
+function roundClock(dt){
+  const d=duel;
+  if(!d.users.every(v=>v.out||d.ready.has(v.id))){
+    if(run.clock>30)endMatch("준비 시간 초과");return;
+  }
+  if(d.locked>0){d.locked=Math.max(0,d.locked-dt);return}
+  if(d.deciding)return;
+  d.seconds=Math.max(0,d.seconds-dt);
+  if(!d.seconds){
+    const points=[0,1].map(t=>d.users.reduce((sum,u)=>sum+(u.team===t&&u.hp>0?1001+u.hp:0),0));
+    if(points[0]===points[1]){d.deciding=true;announce("연장전 · 첫 처치로 승리",2)}
+    else roundWin(points[0]>points[1]?0:1);
+  }
+}
+function receiveTeam(id,m){
+  const d=duel,u=d.users[id];
+  if(d.host){
+    if(!u||u.out)return;
+    if(m.kind==="loaded")d.ready.add(id);
+    if(m.kind==="pos"&&u.hp&&m.life===u.life&&[m.x,m.z,m.yaw].every(Number.isFinite)&&Math.abs(m.x)<=16.3&&Math.abs(m.z)<=11.55&&!blocks(m.x,m.z,.43)){
+      u.x=m.x;u.z=m.z;u.yaw=m.yaw;
+    }
+    if(m.kind==="hit"&&Number.isInteger(m.target))referee(id,m.target,m.slot,m.weak,m.life,m.victimLife);
     return;
   }
-  if(m.round!==duel.round)return;
-  if(m.kind==="hitRequest"&&duel.host)referee(m.slot,m.weak===true,1);
-  if(m.kind==="pos"&&[m.x,m.z,m.yaw].every(Number.isFinite)&&Math.abs(m.x)<=16.3&&Math.abs(m.z)<=11.55){
-    e.x=m.x;e.z=m.z;e.g.rotation.y=Math.PI-m.yaw;
+  if(!Array.isArray(m.score)||m.score.length!==2||!m.score.every(v=>Number.isInteger(v)&&v>=0&&v<=25))return;
+  if(m.kind==="end"&&[0,1].includes(m.winner)){d.score=m.score;finishTeam(m.winner);return}
+  if(m.kind!=="state"||!Number.isFinite(m.locked)||!Array.isArray(m.players)||m.players.length>10)return;
+  if(!Number.isFinite(m.seconds)||!Number.isInteger(m.round))return;
+  if(m.round>d.round)announce(sideName[m.score[0]>d.score[0]?0:1]+" 라운드 승리",2);
+  d.score=m.score;d.locked=m.locked;d.seconds=m.seconds;d.round=m.round;d.deciding=m.seconds===0;
+  for(const row of m.players){
+    if(!Array.isArray(row)||row.length!==9||!row.every(Number.isFinite))continue;
+    const [pid,x,z,yaw,hp,life,wait,shield,out]=row,v=d.users[pid];if(!v)continue;
+    const revived=life!==v.life;
+    if(pid===d.id&&hp<v.hp)run.flash=.65;
+    Object.assign(v,{x,z,yaw,hp,life,wait,shield,out});
+    if(pid===d.id){run.player.hp=hp;if(revived)spawnLocal()}
   }
 }
 function duelStep(dt){
-  const e=run.combatants[0],p=run.player;
-  duel.locked=Math.max(0,duel.locked-dt);
-  const moving=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z)>.04;
-  const f=1-Math.exp(-dt*24);
-  e.g.position.x+=(e.x-e.g.position.x)*f;e.g.position.z+=(e.z-e.g.position.z)*f;
-  e.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(run.clock*14)*(i?1:-1)*.39:0);
-  duel.next-=dt;
-  if(duel.next<=0&&duel.link.open){
-    duel.link.send({kind:"pos",round:duel.round,x:p.x,z:p.z,yaw:input.yaw});duel.next=.05;
+  const d=duel,p=run.player,me=d.users[d.id];
+  if(d.host)roundClock(dt);
+  if(!d.alive)return;
+  if(me.hp)Object.assign(me,{x:p.x,z:p.z,yaw:input.yaw});
+  for(const e of run.combatants){
+    const u=d.users[e.id];e.g.visible=!!u.hp;e.hp=u.hp;if(!u.hp)continue;
+    e.x=u.x;e.z=u.z;e.g.rotation.y=Math.PI-u.yaw;
+    const gap=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z),f=gap>3?1:1-Math.exp(-dt*25);
+    e.g.position.x+=(e.x-e.g.position.x)*f;e.g.position.z+=(e.z-e.g.position.z)*f;
+    e.legs.forEach((leg,i)=>leg.rotation.x=gap>.04?Math.sin(run.clock*14)*(i?1:-1)*.39:0);
+  }
+  d.next-=dt;
+  if(d.next<=0){
+    if(d.host)sendState();
+    else sendTeam(lobby.link,{kind:"pos",x:p.x,z:p.z,yaw:input.yaw,life:me.life});
+    d.next=.05;
   }
 }
 function challengeWave(){
-  if(mode==="duel"){
-    const g=ordinaryModel("sentry");
-    run.combatants=[{type:"sentry",g,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")]}];
-    duelSpawn();return;
-  }
+  if(mode==="duel"){teamModels();return}
   run.stage=(run.stage||0)+1;
   run.between=0;run.objective=null;
   if(mode==="rush"){
@@ -2023,7 +2143,7 @@ function challengeWave(){
 }
 function endMatch(title){
   if(!run||screen==="result")return;
-  const line=duel?duel.score[duel.host?0:1]+" : "+duel.score[duel.host?1:0]:"처치 "+run.kills+" · 코인 +"+(run.earnedCoins||0);
+  const line=duel?"블루 "+duel.score[0]+" : "+duel.score[1]+" 레드":"처치 "+run.kills+" · 코인 +"+(run.earnedCoins||0);
   if(!duel){
     if(mode==="survival")profile.survival=Math.max(profile.survival,run.stage-(run.combatants.length?1:0));
     if(mode==="rush"&&run.boss?.hp===0&&run.stage===3)profile.rush=Math.min(profile.rush||Infinity,Math.ceil(run.clock));
@@ -2033,6 +2153,69 @@ function endMatch(title){
   if(duel){duel.alive=false;const old=lobby;lobby=null;setTimeout(()=>old?.peer?.destroy(),850)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
   $("back30").onclick=()=>enterHome("");setModal(true);
+}
+
+const issuer={"kty":"EC","x":"Ox9mx1eH-KUKerw3fjhOcxi75Mt1aASP9JiGKfZ4R2o","y":"x4FubyZPAIp4aaO96rpBbkjdRawtk8c2JpaakvzqfwQ","crv":"P-256"},ec={name:"ECDSA",namedCurve:"P-256"},signParams={name:"ECDSA",hash:"SHA-256"};
+function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,"0")).join("").toUpperCase()}
+function giftBytes(body){return new TextEncoder().encode("EclipseFront/coins/"+body)}
+async function issueGift(file,id,amount){
+  if(!/^[A-F0-9]{12}$/.test(id)||!Number.isInteger(amount)||amount<1||amount>1000000)throw Error("받는 ID와 금액(1~100만)을 확인하세요.");
+  const key=await crypto.subtle.importKey("jwk",JSON.parse(await file.text()),ec,false,["sign"]);
+  const body=[id,amount,randomId()].join(".");
+  const signature=await crypto.subtle.sign(signParams,key,giftBytes(body));
+  const token=body+"."+btoa(String.fromCharCode(...new Uint8Array(signature))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  await verifyGift(token);return token;
+}
+async function verifyGift(token){
+  if(!/^[A-F0-9]{12}\.[1-9]\d{0,6}\.[A-F0-9]{12}\.[\w-]{86}$/.test(token))throw Error("지급 링크를 확인하세요.");
+  const [id,value,nonce,sig]=token.split(".");
+  const key=await crypto.subtle.importKey("jwk",issuer,ec,false,["verify"]);
+  const bytes=Uint8Array.from(atob(sig.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
+  if(+value>1000000||!await crypto.subtle.verify(signParams,key,bytes,giftBytes([id,value,nonce].join("."))))throw Error("유효하지 않은 서명입니다.");
+  return {id,amount:+value,nonce};
+}
+async function redeemGift(token){
+  const {id,amount,nonce}=await verifyGift(token);
+  if(id!==profile.giftId)throw Error("받는 ID가 달라요. ID를 복사한 브라우저에서 열어 주세요.");
+  const saved=JSON.parse(localStorage.getItem("eclipse-front-save-v1")||"{}");
+  if(profile.receipts.includes(nonce)||saved.receipts?.includes(nonce))throw Error("이미 받은 코인이에요.");
+  if(saved.giftId!==id||saved.coins!==profile.coins)throw Error("저장 기록이 바뀌었어요. 새로고침해 주세요.");
+  if(profile.coins+amount>1e12)throw Error("보유 한도를 넘어요.");
+  profile.receipts.push(nonce);profile.coins+=amount;save();
+  if(!persistenceAvailable){profile.receipts.pop();profile.coins-=amount;throw Error("저장 공간을 확인하세요.")}
+  return amount;
+}
+function giftPanel(root){
+  if(!profile.giftId){profile.giftId=randomId();save()}
+  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · 코인 지급</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
+  setLabel("myId",profile.giftId);
+  const token=location.hash.startsWith("#gift=")?location.hash.slice(6):"";
+  $("voucher").value=token;
+  if(token) $("claim").textContent="코인 받기";
+  async function copy(value,node){try{await navigator.clipboard.writeText(value);node.textContent="복사 완료"}catch{node.textContent="길게 눌러 복사하세요"}}
+  $("copyId").onclick=e=>copy(profile.giftId,e.currentTarget);
+  $("copyGift").onclick=e=>copy($("giftLink").value,e.currentTarget);
+  $("claim").onclick=async e=>{
+    const button=e.currentTarget;button.disabled=true;
+    try{
+      const amount=await redeemGift($("voucher").value.trim().split("#gift=").pop());
+      if(token)history.replaceState(null,"",location.pathname+location.search);
+      if(screen==="home"&&homePanel==="gifts"){renderHome("gifts");setLabel("giftMsg",amount.toLocaleString()+" 코인 수령 완료 · 보유 "+profile.coins.toLocaleString())}
+    }catch(err){if($("giftMsg"))setLabel("giftMsg",err.message)}
+    finally{button.disabled=false}
+  };
+  $("issue").onclick=async e=>{
+    const button=e.currentTarget,msg=$("issued"),box=$("generated"),link=$("giftLink");
+    box.hidden=true;button.disabled=true;
+    const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
+    try{
+      const gift=await issueGift($("adminKey").files[0],id,amount);
+      link.value=location.origin+location.pathname+"?v=31#gift="+gift;
+      msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
+      box.hidden=false;setLabel("copyGift","링크 복사");
+    }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
+    finally{button.disabled=false}
+  };
 }
 
 function renderHome(panel=homePanel) {
@@ -2047,6 +2230,8 @@ function renderHome(panel=homePanel) {
   $("sound").textContent=profile.muted?"소리 꺼짐":"소리 켜짐";
   show("panel",!!panel);
   const root=$("panel");
+  if(!panel)root.replaceChildren();
+  if(panel==="gifts")giftPanel(root);
   if(panel==="duel")showDuel(root);
   if(panel==="modes"){
     root.innerHTML='<div class="panel-head"><h2>특별 작전</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="row"><div><h3>생존전</h3><p>끝없는 증원 · 최고 '+profile.survival+'웨이브</p></div><button id="survive">시작</button></div><div class="row"><div><h3>보스 러시</h3><p>보스 3연전 · '+(profile.rush?"최단 "+profile.rush+"초":"미완료")+'</p></div><button id="rush">시작</button></div>';
@@ -2639,7 +2824,7 @@ function equipAugment(key) {
   advance(); updateHud(); captureLook();
 }
 function pause() {
-  if(duel&&screen==="play"){endMatch("대결 이탈");return}
+  if(duel&&screen==="play"){if(confirm("팀 대결에서 나갈까요? 방장이 나가면 경기가 종료돼요."))endMatch("대결 이탈");else clearInput();return}
   if(screen==="pause"){ screen="play"; setModal(false); if(run.ready){ $("world").focus?.(); captureLook(); } return; }
   if(screen!=="play") return;
   screen="pause"; releaseLook(); clearInput();
@@ -2727,7 +2912,7 @@ function sphereNear(origin,direction,point,radius){
 function shootTrace(origin,direction,range) {
   let distance=traceCover(origin,direction,range), enemy, weak=false;
   for(const candidate of targets()){
-    if(candidate.hp<=0) continue;
+    if(candidate.hp<=0||duel&&candidate.team===duel.team) continue;
     const boss=candidate===run.boss;
     const core=weakPoint(candidate);
     const head=sphereNear(origin,direction,core,boss?.24*candidate.scale:.214);
@@ -2776,7 +2961,7 @@ function reload() {
 }
 function dash() {
   const p=run.player;
-  if(p.dash>0) return;
+  if(p.dash>0||duel&&(!p.hp||duel.locked>0))return;
   const m=motion(), size=Math.hypot(m.x,m.z);
   p.dashX=size>.1?m.x/size:Math.sin(input.yaw); p.dashZ=size>.1?m.z/size:-Math.cos(input.yaw);
   p.dash=!duel&&profile.talent==="dash"?1.3:2;
@@ -2843,7 +3028,7 @@ function damage(enemy, amount, weak=false) {
 }
 function fire(aim) {
   const p=run.player, w=weapons[p.slot];
-  if(duel?.locked>0||p.reload>0||p.shot>0||run.boss?.arrival) return false;
+  if((duel&&(!p.hp||duel.locked>0))||p.reload>0||p.shot>0||run.boss?.arrival) return false;
   if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
   const accuracy=(1-.68*p.adsBlend)*(p.moving?1.68:1);
@@ -2877,8 +3062,9 @@ function fire(aim) {
   const {enemy,weak}=hit;
   p.hitConfirm=weak?.19:.12;
   if(duel){
-    if(duel.host)referee(p.slot,weak,0);
-    else duel.link.send({kind:"hitRequest",slot:p.slot,weak,round:duel.round});
+    const d=duel,me=d.users[d.id],v=d.users[enemy.id];
+    if(d.host){me.x=p.x;me.z=p.z;referee(me.id,v.id,p.slot,weak,me.life,v.life)}
+    else sendTeam(lobby.link,{kind:"hit",target:v.id,slot:p.slot,weak,life:me.life,victimLife:v.life});
     shotImpact(weak?"core":"body");return true;
   }
   let factor=weak?1.48:1;
@@ -3475,8 +3661,10 @@ function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
   setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
   if(duel){
-    setLabel("sector","1 대 1 · 5킬 선승");setLabel("wallet","나 "+duel.score[duel.host?0:1]+" : "+duel.score[duel.host?1:0]+" 상대");
-    setLabel("objective",duel.locked>0?"준비 중":"수동 조준 · 대시 가능");
+    const d=duel,remaining=[0,1].map(t=>d.users.filter(u=>u.team===t&&u.hp>0).length);
+    setLabel("sector",d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
+    setLabel("wallet","블루 "+d.score[0]+" : "+d.score[1]+" 레드 · 3선승");
+    setLabel("objective",d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
   else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"지휘관의 헬멧을 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
@@ -3602,7 +3790,7 @@ function updateRadar() {
   for(const enemy of targets()){
     if(!enemy.hp) continue;
     if(enemy.kind) continue;
-    ctx.fillStyle=enemy===run.boss?"#ffc17c":enemy.type==="medic"?"#75f7c3":"#ef866f";
+    ctx.fillStyle=duel?(enemy.team===0?"#45baff":"#ff624a"):enemy===run.boss?"#ffc17c":enemy.type==="medic"?"#75f7c3":"#ef866f";
     ctx.beginPath(); ctx.arc(sx(enemy.x),sz(enemy.z),enemy===run.boss?6:3.2,0,tau); ctx.fill();
   }
   for(const node of run.objective?.nodes||[]){
@@ -3791,10 +3979,11 @@ function step(dt,present=true) {
     }
     if(!p.reload) p.mag[p.slot]=weapons[p.slot].ammo;
   }
-  const m=motion(), speed=input.ads?5.1:7.95;
+  const m=duel&&(!p.hp||duel.locked>0)?{x:0,z:0}:motion(), speed=input.ads?5.1:7.95;
   p.moving=Math.hypot(m.x,m.z)>.12;
   if(p.dashTime>0) move(p,p.dashX*24*dt,p.dashZ*24*dt,.47);
   else move(p,m.x*speed*dt,m.z*speed*dt,.47);
+  if(duel&&!p.hp)p.dashTime=0;
   const aim=aimPoint();
   run.hasAimLock=aim.lock;
   if(aim.lock){
@@ -3916,7 +4105,7 @@ function look(dx,dy,sensitivity) {
 document.addEventListener("pointerlockchange",()=>{
   const wasLocked=input.lock;
   input.lock=document.pointerLockElement===$("world");
-  if(wasLocked&&!input.lock&&screen==="play") pause();
+  if(wasLocked&&!input.lock&&screen==="play"){if(duel)clearInput();else pause()}
 });
 window.addEventListener("mousemove",event=>{
   if(screen==="play"&&(input.lock||event.buttons&&event.target===$("world"))) look(event.movementX,event.movementY,.0023);
@@ -3951,8 +4140,8 @@ window.addEventListener("mouseup",event=>{
   if(event.button===2) input.ads=false;
 });
 $("world").addEventListener("contextmenu",event=>event.preventDefault());
-window.addEventListener("blur",()=>{ if(screen==="play") pause(); else clearInput(); });
-document.addEventListener("visibilitychange",()=>{ if(document.hidden&&screen==="play") pause(); });
+window.addEventListener("blur",()=>{ if(screen==="play"&&!duel) pause(); else clearInput(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&screen==="play"){if(duel)clearInput();else pause()} });
 const stick=$("stick");
 let stickOriginX=0,stickOriginY=0;
 function resetPad(){
@@ -4029,6 +4218,7 @@ function toggleAuto() {
   if(screen==="play") updateHud();
 }
 instantAction($("auto"),toggleAuto);
+$("gifts").onclick=()=>renderHome("gifts");
 $("versus").onclick=()=>renderHome("duel");
 $("extra").onclick=()=>renderHome("modes");
 $("deploy").onclick=()=>{
@@ -4040,7 +4230,7 @@ $("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer)re
 $("shop").onclick=()=>renderHome(homePanel==="shop"?"":"shop");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
-renderHome();
+renderHome(typeof location!=="undefined"&&location.hash.startsWith("#gift=")?"gifts":homePanel);
 if(touch){
   if(window.requestIdleCallback) window.requestIdleCallback(primeMobileArena,{timeout:450});
   else setTimeout(primeMobileArena,80);
