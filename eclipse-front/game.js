@@ -2007,7 +2007,7 @@ function relayPost(s,op,extra={}){
     .then(r=>{if(!r.ok)throw Error(String(r.status));return r.json()}).finally(()=>clearTimeout(timer));
 }
 // Cold GPU startup can block the tab longer than the relay lease.
- // Reserve lower sequence numbers so a late heartbeat can never replace live data.
+// Reserve lower sequence numbers so a late heartbeat can never replace live data.
 function protectLoad(s){
   if(!s.ticket||typeof Worker==="undefined")return;
   function keepSeat(){
@@ -2273,6 +2273,15 @@ function startTeam(){
   start(0);
   if(screen!=="play"){leaveRoom();return}
   run.ready=true;show("ready",false);
+  if(!duel.practice){
+    const match=duel;
+    match.simAt=performance.now();
+    match.pump=setInterval(()=>{
+      if(duel!==match||!match.alive){clearInterval(match.pump);return}
+      const now=performance.now();
+      if(screen==="play"&&!document.hidden&&now-match.simAt>=32)simulateOnline(match,now);
+    },32);
+  }
   if(s.host)duel.ready.add(0);else sendTeam(s.link,{kind:"loaded"});
 }
 function spawnLocal(){
@@ -2433,6 +2442,7 @@ function endMatch(title){
     save();
   }
   screen="result";clearInput();releaseLook();
+  if(duel?.pump)clearInterval(duel.pump);
   if(duel?.fence){renderer.getContext().deleteSync(duel.fence);duel.fence=null}
   if(duel){duel.alive=false;const old=lobby;lobby=null;closeRelay(old)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
@@ -4353,10 +4363,25 @@ function onlineDrawReady(d,ms){
   }
   return !(d.locked>0&&ms-d.drawAt<120&&input.yaw===d.drawYaw&&input.pitch===d.drawPitch);
 }
+// The timer and RAF share a single cursor. If rendering stalls, keep
+// movement, hit reporting and round transitions running without double steps.
+function simulateOnline(match,now){
+  let remaining=Math.min(.12,(now-match.simAt)/1000);
+  if(remaining<=0)return;
+  match.simAt=now;
+  while(remaining>.00001&&screen==="play"&&match.alive){
+    const dt=Math.min(.025,remaining);
+    step(dt,false);remaining-=dt;
+  }
+}
 function frame(ms){
   const elapsed=Math.max(0,ms-last); last=ms;
   if(screen==="play"&&!entryPending){
-    if(run.ready){
+    if(duel&&!duel.practice&&run.ready){
+      if(!renderer.ctx)adjustMobileResolution(elapsed);
+      simulateOnline(duel,performance.now());
+      if(screen==="play")presentCombat(Math.min(.15,elapsed/1000));
+    }else if(run.ready){
       if(!renderer.ctx)adjustMobileResolution(elapsed);
       let remaining=Math.min(.066,elapsed/1000||0);
       const simulated=remaining;
@@ -4366,6 +4391,7 @@ function frame(ms){
       }
       if(screen==="play"&&simulated>0) presentCombat(simulated);
     }
+    if(screen!=="play"){requestAnimationFrame(frame);return}
     if(duel&&!duel.practice){
       if(onlineDrawReady(duel,ms)){
         renderFrame();

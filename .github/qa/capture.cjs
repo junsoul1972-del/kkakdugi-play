@@ -38,10 +38,14 @@ async function test(b){
  const roster=await Promise.all(pages.map(p=>p.evaluate(()=>[duel.id,duel.team,duel.users.length,!!renderer.ctx])));
  console.log("ROSTER",JSON.stringify(roster));assert.equal(new Set(roster.map(r=>r[0])).size,n*2);
  const guest=pages[1];const id=roster[1][0];let t=Date.now();
- await guest.evaluate(()=>{input.stickX=.76});
+ await host.evaluate(id=>{
+   const orig=receiveTeam;
+   receiveTeam=(sender,msg)=>{orig(sender,msg);if(!window.arrived&&sender===id&&Math.abs(duel.users[id].x-duel.users[id].spawn.x)>.25)window.arrived=Date.now()}
+ },id);
+ const sent=await guest.evaluate(()=>{input.stickX=.76;return Date.now()});
  await host.waitForFunction(i=>Math.abs(duel.users[i].x-duel.users[i].spawn.x)>.25,id);
  await guest.evaluate(()=>{input.stickX=0});
- console.log("MOVE",n,Date.now()-t);
+ console.log("MOVE",n,Date.now()-t,"inputToState",(await host.evaluate(()=>window.arrived))-sent);
  const attack=async(team,round)=>{
    // Staggered lanes clear of the containers. Every change propagates through the normal relay.
    const roles=roster.map(([id,t])=>({id,t,lane:roster.filter(([j,k])=>k===t&&j<id).length}));
@@ -51,6 +55,10 @@ async function test(b){
    },roles[i])));
    await Promise.all(pages.map(p=>p.waitForFunction(()=>duel.users.every(u=>u.z>3&&u.z<8.2)&&duel.locked===0,null,{timeout:48000})));
    const begin=Date.now();
+   const victim=pages.find((p,i)=>roles[i].t!==team);
+   await victim.evaluate(()=>{window.damagedAt=null;
+     if(!window.watchHp){window.watchHp=true;const poll=()=>{if(run?.player.hp<100&&!window.damagedAt)window.damagedAt=Date.now();if(duel?.alive)setTimeout(poll,12)};poll()}
+   });
    const attackers=pages.filter((p,i)=>roles[i].t===team);
    await Promise.all(attackers.map(p=>p.evaluate(round=>{
     const aim=()=>{if(!duel?.alive||duel.round!==round||!run.player.hp){input.shoot=false;return}
@@ -59,12 +67,11 @@ async function test(b){
      requestAnimationFrame(aim)
     };aim()
    },round)));
-   const victim=pages.find((p,i)=>roles[i].t!==team);
    await victim.waitForFunction(r=>duel.round!==r||!duel.alive||run.player.hp<100,round,{timeout:30000});
-   const hit=Date.now()-begin;
+   const hit=Date.now()-begin,applied=(await victim.evaluate(()=>window.damagedAt))||0;
    await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round!==r||!duel.alive,round,{timeout:35000})));
    const states=await Promise.all(pages.map(p=>p.evaluate(()=>duel.score.join('-'))));assert.equal(new Set(states).size,1);
-   console.log('ROUND',n,round,states[0],'firstHit',hit,'total',Date.now()-begin);
+   console.log('ROUND',n,round,states[0],'firstHit',hit,'toHP',applied?applied-begin:null,'total',Date.now()-begin);
  };
  for(let i=1;i<=4;i++){
    await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round===r&&!duel.locked&&duel.alive,i,{timeout:32000})));
