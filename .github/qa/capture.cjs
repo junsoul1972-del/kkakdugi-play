@@ -4,6 +4,9 @@ const q=(a,t=.5)=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length*t)];
 const act=async(p,s)=>p.locator(s)[p.phone?'tap':'click']({timeout:10000});
 async function make(browser,i){
  const phone=(n+i)%2===1;
+ if(i===1){
+ browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});global.other=browser
+ }
  const p=await browser.newPage({...phone?devices["Pixel 7"]:{},viewport:phone?{width:844,height:390}:{width:960,height:540},deviceScaleFactor:1,permissions:['clipboard-read','clipboard-write']});
  peers[i]=p;p.phone=phone;p.setDefaultTimeout(19000);
  p.on('pageerror',e=>{errors.push(e.message);console.log("ERROR",i,e.message.slice(0,150))});
@@ -30,7 +33,7 @@ async function test(b){
  await host.waitForFunction(()=>document.querySelector('#battle')?.disabled===false);
  console.log("ROOM",n,host.phone);
  await act(host,'#battle');
- await Promise.all(pages.map(p=>p.waitForFunction(()=>typeof duel!=="undefined"&&duel?.alive&&!duel.locked,null,{timeout:55000})));
+ await Promise.all(pages.map(p=>p.waitForFunction(()=>typeof duel!=="undefined"&&duel?.alive&&!duel.locked,null,{timeout:105000})));
  console.log("START",n);
  const roster=await Promise.all(pages.map(p=>p.evaluate(()=>[duel.id,duel.team,duel.users.length,!!renderer.ctx])));
  console.log("ROSTER",JSON.stringify(roster));assert.equal(new Set(roster.map(r=>r[0])).size,n*2);
@@ -46,7 +49,7 @@ async function test(b){
      const x=[3,-3,6,-6,0][lane],z=t?3.3:7.9;
      Object.assign(run.player,{x,z});input.yaw=t?Math.PI:0;input.pitch=0;input.ads=true;input.shoot=false;
    },roles[i])));
-   await Promise.all(pages.map(p=>p.waitForFunction(()=>duel.users.every(u=>u.z>3&&u.z<8.2)&&duel.locked===0,null,{timeout:30000})));
+   await Promise.all(pages.map(p=>p.waitForFunction(()=>duel.users.every(u=>u.z>3&&u.z<8.2)&&duel.locked===0,null,{timeout:48000})));
    const begin=Date.now();
    const attackers=pages.filter((p,i)=>roles[i].t===team);
    await Promise.all(attackers.map(p=>p.evaluate(round=>{
@@ -57,7 +60,7 @@ async function test(b){
     };aim()
    },round)));
    const victim=pages.find((p,i)=>roles[i].t!==team);
-   await victim.waitForFunction(r=>duel.round!==r||!duel.alive||run.player.hp<100,round,{timeout:20000});
+   await victim.waitForFunction(r=>duel.round!==r||!duel.alive||run.player.hp<100,round,{timeout:30000});
    const hit=Date.now()-begin;
    await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round!==r||!duel.alive,round,{timeout:35000})));
    const states=await Promise.all(pages.map(p=>p.evaluate(()=>duel.score.join('-'))));assert.equal(new Set(states).size,1);
@@ -73,5 +76,5 @@ async function test(b){
  console.log("PASS",n,'RTT',q(stats),q(stats,.95),stats.length);assert.deepEqual(errors,[]);
 }
 (async()=>{const b=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
-try{await test(b)}catch(e){console.log('ERROR',e.message.split('https')[0].slice(0,260),e.stack.split('\n').filter(x=>x.includes('capture.cjs:')).at(-1));for(let p of peers.filter(Boolean))console.log('DIAG',await p.evaluate(()=>[document.querySelector('#net')?.innerText,typeof screen==='string'?screen:'',typeof duel!=='undefined'&&duel?.score,document.querySelector('#modal-title')?.textContent,window.times?.slice(-3)]).catch(()=>null));process.exitCode=1}
-finally{await Promise.allSettled(peers.map(p=>p.evaluate(()=>{if(typeof lobby!=='undefined'&&lobby)closeRelay(lobby)})));await new Promise(r=>setTimeout(r,500));await b.close()}})();
+try{await test(b)}catch(e){console.log('ERROR',e.message.split('https')[0].slice(0,260),e.stack.split('\n').filter(x=>x.includes('capture.cjs:')).at(-1));for(let p of peers.filter(Boolean))console.log('DIAG',JSON.stringify(await p.evaluate(()=>[document.querySelector('#net')?.innerText,typeof screen==='string'?screen:'',typeof duel!=='undefined'&&duel?.score,document.querySelector('#modal-title')?.textContent,window.times?.slice(-3),typeof duel!=="undefined"&&duel?.ready?.size,typeof duel!=="undefined"&&duel?.locked,typeof run!=="undefined"&&run?.clock]).catch(()=>null)));process.exitCode=1}
+finally{await Promise.allSettled(peers.map(p=>p.evaluate(()=>{if(typeof lobby!=='undefined'&&lobby)closeRelay(lobby)})));await new Promise(r=>setTimeout(r,500));await global.other?.close();await b.close()}})();

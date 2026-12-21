@@ -430,7 +430,7 @@ function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 // CPU projection for browsers without a WebGL context. Use the same camera,
 // collision volumes, actor positions and weapon timing as the WebGL match.
 function canvasRenderer(canvas){
-  const ctx=canvas.getContext("2d",{alpha:false});
+  const ctx=canvas.getContext("2d",{alpha:false,willReadFrequently:true});
   if(!ctx)throw Error("No canvas");
   const size=(w,h)=>{canvas.width=w;canvas.height=h};
   return {ctx,domElement:canvas,setDrawingBufferSize:size,setSize:size,
@@ -2006,9 +2006,35 @@ function relayPost(s,op,extra={}){
   return fetch(relayURL,{method:"POST",body,credentials:"omit",referrerPolicy:"no-referrer",signal:ctrl.signal,keepalive:op==="leave"||!!extra.finish})
     .then(r=>{if(!r.ok)throw Error(String(r.status));return r.json()}).finally(()=>clearTimeout(timer));
 }
+// Cold GPU startup can block the tab longer than the relay lease.
+ // Reserve lower sequence numbers so a late heartbeat can never replace live data.
+function protectLoad(s){
+  if(!s.ticket||typeof Worker==="undefined")return;
+  function keepSeat(){
+    self.onmessage=({data})=>{
+      const {url,code,ticket,n,first}=data;
+      let seq=first;
+      const pulse=()=>{
+        if(seq>=first+18){self.close();return}
+        fetch(url,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",
+          body:JSON.stringify({op:"sync",code,ticket,n,seq:++seq,packet:{}})}).catch(()=>{});
+        setTimeout(pulse,5000);
+      };
+      setTimeout(pulse,5000);
+    };
+  }
+  let url;
+  try{
+    url=URL.createObjectURL(new Blob(["("+keepSeat.toString()+")()"],{type:"text/javascript"}));
+    s.loading=new Worker(url);
+    s.loading.postMessage({url:relayURL,code:s.code,ticket:s.ticket,n:s.size,first:s.seq});
+    s.seq+=18;
+  }catch{ s.loading?.terminate();s.loading=null }
+  finally{if(url)URL.revokeObjectURL(url)}
+}
 function closeRelay(s){
   if(!s?.ticket||s.closed)return;
-  s.closed=true;clearTimeout(s.timer);
+  s.closed=true;clearTimeout(s.timer);s.loading?.terminate();
   if(s.final){
     const send=()=>relayPost(s,"sync",{packet:s.final,finish:true});
     send().catch(()=>send().catch(()=>{}));
@@ -2083,6 +2109,7 @@ async function pollRoom(s){
   if(lobby!==s||s.closed)return;
   if(seq<=s.applied){if(!s.busy)scheduleSync(s,0);return}
   s.applied=seq;
+  if(s.loading){s.loading.terminate();s.loading=null}
   if(m.error||!validRoster(m)){
     const reasons={full:"이미 시작했거나 가득 찬 방이에요.",missing:"방이 없거나 종료됐어요. 방 코드와 버전을 확인하세요.",expired:"접속 시간이 만료됐어요.",collision:"방 코드가 겹쳤어요. 다시 만들어 주세요."};
     return relayFail(s,reasons[m.error]||"중계 서버 응답 오류");
@@ -2096,7 +2123,7 @@ async function pollRoom(s){
   if(!m.phase){
     if(changed||start)roomView();
   }else{
-    if(!duel){startTeam();if(!duel||!duel.alive)return}
+    if(!duel){protectLoad(s);startTeam();if(!duel||!duel.alive)return}
     if(s.host){
       for(const [id,p] of m.data){
         if(!p||!duel.users[id])continue;
@@ -2313,7 +2340,7 @@ function roundWin(winner){
 function roundClock(dt){
   const d=duel;
   if(!d.users.every(v=>v.out||d.ready.has(v.id))){
-    if(run.clock>30)endMatch("준비 시간 초과");return;
+    if(run.clock>95)endMatch("준비 시간 초과");return;
   }
   if(d.locked>0){d.locked=Math.max(0,d.locked-dt);if(!d.locked&&!d.practice)relaySoon(lobby);return}
   if(d.deciding)return;
@@ -2356,7 +2383,11 @@ function receiveTeam(id,m){
 }
 function duelStep(dt){
   const d=duel,p=run.player,me=d.users[d.id];
-  if(d.host)roundClock(dt);
+  if(d.host){
+    const now=performance.now();
+    const elapsed=d.practice||d.ticked==null?dt:Math.max(0,(now-d.ticked)/1000);
+    d.ticked=now;roundClock(elapsed);
+  }
   if(!d.alive)return;
   if(me.hp)Object.assign(me,{x:p.x,z:p.z,yaw:input.yaw});
   if(d.practice&&!d.locked){practiceStep(d,dt);if(!d.alive)return}
@@ -2402,6 +2433,7 @@ function endMatch(title){
     save();
   }
   screen="result";clearInput();releaseLook();
+  if(duel?.fence){renderer.getContext().deleteSync(duel.fence);duel.fence=null}
   if(duel){duel.alive=false;const old=lobby;lobby=null;closeRelay(old)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
   if(duel?.practice){
@@ -3924,7 +3956,8 @@ function updateHud(includeRadar=true) {
     const d=duel,remaining=[0,1].map(t=>d.users.filter(u=>u.team===t&&u.hp>0).length);
     setLabel("sector",(d.practice?"AI · ":"")+d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
     setLabel("wallet","블루 "+d.score[0]+" : "+d.score[1]+" 레드 · 3선승");
-    setLabel("objective",d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
+    const waiting=d.host&&d.users.some(u=>!u.out&&!d.ready.has(u.id));
+    setLabel("objective",waiting?"전장 준비 "+d.ready.size+" / "+(2*d.size):d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
   else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"지휘관의 헬멧을 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
@@ -4309,6 +4342,17 @@ function presentCombat(dt){
     updateHud(!touch||run.clock-run.radarAt>=.035);
   }else if(touch&&run.clock>=run.radarAt) updateRadar();
 }
+// Avoid stacking expensive draws behind a busy GPU. Simulation and input
+// stay live while the preceding frame is being presented.
+function onlineDrawReady(d,ms){
+  const fence=d.fence;
+  if(fence){
+    const gl=renderer.getContext();
+    if(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED&&ms-d.drawAt<500)return false;
+    gl.deleteSync(fence);d.fence=null;
+  }
+  return !(d.locked>0&&ms-d.drawAt<120&&input.yaw===d.drawYaw&&input.pitch===d.drawPitch);
+}
 function frame(ms){
   const elapsed=Math.max(0,ms-last); last=ms;
   if(screen==="play"&&!entryPending){
@@ -4322,7 +4366,14 @@ function frame(ms){
       }
       if(screen==="play"&&simulated>0) presentCombat(simulated);
     }
-    renderFrame();
+    if(duel&&!duel.practice){
+      if(onlineDrawReady(duel,ms)){
+        renderFrame();
+        duel.drawAt=ms;duel.drawYaw=input.yaw;duel.drawPitch=input.pitch;
+        const gl=renderer.getContext();
+        if(gl.fenceSync){duel.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush()}
+      }
+    }else renderFrame();
   }
   requestAnimationFrame(frame);
 }
