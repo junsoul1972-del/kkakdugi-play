@@ -38,7 +38,9 @@ for(let i=0;i<3;i++){
  await click('[data-loot="'+(2*w+(kind==='mobile'?1:2))+'"]');
  }
  await p.evaluate(()=>{const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
- updateHud();renderFrame();if(run.hero.spirit!==100)throw Error('charge');});
+ updateHud();renderFrame();
+ if($("radar").getBoundingClientRect().top<$("spirit").getBoundingClientRect().bottom)throw Error('overlap');
+ if(run.hero.spirit!==100)throw Error('charge');});
  if(kind==='pc'&&i===2){let data=(await p.screenshot({type:'jpeg',quality:88})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
  if(kind==='pc')await p.keyboard.press('e');else await click('#spirit');
  const result=await p.evaluate(()=>{

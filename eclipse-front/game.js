@@ -158,7 +158,7 @@ function spawnAltar(phase){
     h.pendingPhase=h.altar.phase+1;
     return;
   }
-  const [x,z]=[[4.7,3.6],[-5.2,4],[0,-3.9]][phase-1];
+  const [x,z]=[[-3.8,3.6],[5.2,4],[0,-3.9]][phase-1];
   const g=group(actorLayer),tint=[0xffcd69,0x63edfa,0xd5a2ff][phase-1];
   g.position.set(x,0,z);
   ring(g,tint,0,.06,0,1.65);ring(g,tint,0,.09,0,1.4);
