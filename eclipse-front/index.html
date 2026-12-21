@@ -26,7 +26,7 @@
   <footer><span id="profile"></span><span id="save-status" role="status" hidden></span><span>PC · 키보드 + 마우스　 /　 모바일 · 자동 조준 · 직접 발사</span></footer>
 </section>
 <section id="hud" hidden aria-label="전투 정보">
-  <div class="mission"><div class="eyebrow" id="sector"></div><div id="wallet" style="color:#f5c76a;font-size:12px;font-weight:700"></div><strong id="objective"></strong><div id="goal" hidden></div><div class="track" id="goal-track" hidden><b></b></div></div>
+  <div class="mission"><div class="eyebrow" id="sector"></div><div id="wallet" style="color:#f5c76a;font-size:12px;font-weight:700"></div><strong id="objective"></strong><div id="goal" hidden></div><div class="track" id="goal-track" hidden><b></b></div><button id="spirit" hidden disabled></button></div>
   <div id="bossbar" hidden><div><strong id="bossname"></strong><small id="phase"></small></div><div class="track boss-track"><b id="bosshp"></b></div><div id="exposure" aria-hidden="true"></div></div>
   <div class="top-actions"><button id="auto" aria-label="오토 조준" aria-pressed="false" class="quiet">오토 OFF</button><button id="pause" class="quiet" aria-label="일시 정지">Ⅱ</button></div>
   <canvas id="radar" width="176" height="126" aria-label="전장 미니맵"></canvas>
@@ -50,7 +50,7 @@
     <div class="meter"><div><span>체력</span><strong id="health"></strong></div><div class="track"><b id="hp"></b></div><div class="cool" id="skills"></div></div>
     <button id="gun" aria-label="무기 교체" title="무기 교체"><strong id="ammo"></strong><span id="gunname"></span></button>
   </div>
-  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 유지 확대　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 직업 기술　·　F 수리　·　M 자동 조준　·　Esc 메뉴</div>
+  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 유지 확대　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 직업 기술　·　E 각성　·　F 수리　·　M 자동 조준　·　Esc 메뉴</div>
   <div id="touch" hidden><div id="stick" aria-label="이동 스틱"><b></b></div><button id="touch-fire" aria-label="발사">발사</button><div class="touch-actions"><button data-act="repair">수리</button><button data-act="pulse">펄스</button><button data-act="swap">교체</button><button data-act="reload">장전</button><button id="touch-aim" aria-pressed="false">조준</button><button data-act="dash">대시</button></div></div>
 </section>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden><div class="panel" id="modalbody"></div></div>

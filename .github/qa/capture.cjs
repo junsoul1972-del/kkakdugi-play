@@ -36,15 +36,20 @@ for(let i=0;i<3;i++){
  assert.deepEqual(res,['upgrade',w+1]);
  await click('[data-loot="'+(2*w+(kind==='mobile'?1:2))+'"]');
  }
+ await p.evaluate(()=>{const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
+ updateHud();renderFrame();if(run.hero.spirit!==100)throw Error('charge');});
+ if(kind==='pc')await p.keyboard.press('e');else await click('#spirit');
  const result=await p.evaluate(()=>{
- const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
+ const e=run.boss;if(e.hp===e.max||run.hero.spirit!==0)throw Error('awakening');
+ const after=e.hp;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
  run.player.x=e.x;run.player.z=e.z+5;pulse();step(.016);
- if(e.hp===e.max)throw Error('boss skill');
+ if(e.hp===after)throw Error('boss skill');
  damage(e,e.hp);
  for(let n=0;n<90&&screen==='play';n++)step(1/60,false);
  return [screen,profile.cleared,profile.history[run.index],profile.inventory.filter(Boolean).length]});
  assert.deepEqual(result,['result',i+1,kind==='mobile'?2:1,3]);console.log('PASS',kind,job,result);
  await p.reload();assert.equal(await p.evaluate(()=>profile.job),job);await click('#hero');
+ if(i===2){assert.equal(await p.evaluate(()=>profile.inventory.reduce((a,b)=>a+b,0)),9);await click("#refund");assert.equal(await p.evaluate(()=>profile.ranks[0]),0);}
 }
 await p.reload();await click('#extra');await click('#rush');await p.locator('#loading').waitFor({state:'hidden'});
 assert.ok(await p.evaluate(()=>!!run.boss&&!run.hero));await p.reload();

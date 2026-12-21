@@ -141,8 +141,8 @@ function bindStars(root,refresh){
 }
 function heroPanel(root){
   root.innerHTML='<div class="panel-head"><h2>계승자의 서약</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="saga"><div class="eyebrow">01　직업 선택 · 캠페인 전용</div>'+
-  orders.map(([name,skill,desc,trait,tint],i)=>'<button class="crest" style="--glow:#'+tint.toString(16)+'" data-job="'+(i+1)+'" aria-pressed="'+(profile.job===i+1)+'">'+emblem(i)+'<span>'+name+'　<b>Q · '+skill+'</b><small>'+desc+'<br>'+trait+'</small></span></button>').join("")+
-  constellation()+'<div class="actions"><button class="primary" id="journey" '+(!profile.job?'disabled':'')+'>여정 계속 ↗</button><button id="refund">성장점 초기화</button></div><h3>보물함 · 직업 간 공유</h3>'+
+  orders.map(([name,skill,desc,trait,tint],i)=>'<button class="crest" style="--glow:#'+tint.toString(16)+'" data-job="'+(i+1)+'" aria-pressed="'+(profile.job===i+1)+'">'+emblem(i)+'<span>'+name+'　<b>Q · '+skill+'</b><small>'+desc+'<br>'+trait+' · E '+awakening[i]+'</small></span></button>').join("")+
+  constellation()+'<div class="actions"><button class="primary" id="journey" '+(!profile.job?'disabled':'')+'>여정 계속 ↗</button><button id="refund">성장점 초기화</button></div><p>각성 · 처치, 임무, 기술, 보스 명중으로 충전</p><small>태양의 방패 · 전탄 제거, 체력 완전 회복, 8초 방어<br>천벌 · 전장 전체에 낙뢰 피해의 185%<br>개기월식 · 9초간 정령 고속 공격</small><h3>보물함 · 직업 간 공유</h3>'+
   (profile.inventory.some(Boolean)?profile.inventory.map((n,i)=>n?'<button class="gem" data-gem="'+(i+1)+'" aria-pressed="'+equipped(i+1)+'">'+(equipped(i+1)?'◆ 장착 중　':'◇ 교체　')+gearText(i+1)+'</button>':'').join(""):'<small>각 교전 후 인장, 방어구, 펜던트를 하나씩 선택해. 다음 지역에서는 같은 장비도 더 강해져.</small>')+'</div>';
   const refresh=()=>renderHome("hero");
   root.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>{profile.job=+b.dataset.job;save();refresh()});
@@ -178,6 +178,37 @@ function camp(){
     equipAugment(fieldMods[(slot+i)%3].key);
   });
 }
+const awakening=["태양의 방패","천벌","개기월식"];
+function gainSpirit(value){
+  if(run.hero)run.hero.spirit=Math.min(100,run.hero.spirit+value);
+}
+function awaken(){
+  const h=run?.hero;
+  if(!h||entryPending||screen!=="play"||!run.ready||run.between||h.spirit<100||run.boss?.arrival)return;
+  const p=run.player,j=profile.job,shade=orders[j-1][4],pack=living();
+  if(!pack.length)return;
+  h.spirit=0;
+  if(j===1){clearEnemyFire();h.guard=8;p.hp=p.maxHp}
+  if(j===3){h.eclipse=9;h.moon=9;h.next=0}
+  for(const e of pack){
+    if(e===run.boss)e.stun=e.exposureDuration=3;
+    else{e.wind=0;e.attack=3}
+    heroStrike(e,j===2?1.85:.85,{x:e.x+.2,y:11,z:e.z},shade);
+  }
+  waveEffect(p.x,p.z,19,shade,.75);
+  waveEffect(p.x,p.z,11,0xffefd0,.5);
+  sound(155,.72,.17,"triangle",3.4);
+  announce("각성 · "+awakening[j-1],1.7);
+}
+function spiritHud(){
+  const h=run.hero;
+  show("spirit",!!h);
+  if(!h)return;
+  const b=$("spirit"),t=Math.max(h.guard,h.moon,0);
+  b.disabled=h.spirit<100||!!run.boss?.arrival||!!run.between;
+  b.style.setProperty("--charge",h.spirit+"%");
+  setLabel("spirit",(touch?"":"E · ")+awakening[profile.job-1]+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
+}
 function heroStrike(enemy,scale,origin,shade){
   const p=run.player,boss=enemy===run.boss;
   const y=boss?guardianCoreHeight(enemy):1;
@@ -204,9 +235,9 @@ function invoke(){
   h.boost=4;
   waveEffect(p.x,p.z,j===1?9:5,shade,.48);
   sound([0,112,540,315][j],.46,.15,j===2?"sawtooth":"triangle",j===3?2:.34);
-  if(j===3){h.moon=6;h.next=0}
+  if(j===3){h.moon=Math.max(h.moon,6);h.next=0}
   else{
-    if(j===1)h.guard=4;
+    if(j===1)h.guard=Math.max(h.guard,4);
     let origin=p;
     for(const e of j===1?foes.filter(e=>dist(e,p)<=9):foes.slice(0,5)){
       if(e===run.boss)e.stun=e.exposureDuration=j===1?2.4:1.8;
@@ -215,21 +246,21 @@ function invoke(){
       if(j===2)origin=e;
     }
   }
-  h.casts++;
+  h.casts++;gainSpirit(14);
   if(h.casts===3){bank(50,100);announce("의뢰 달성 · 합금 +50　XP +100",2)}
   else announce(order[1]+"  ·  "+(j===1?"피해 감소":j===2?"연쇄 감전":"정령 소환"),1.1);
 }
 function heroStep(dt){
   const h=run.hero,p=run.player;
-  h.guard-=dt;h.retaliate-=dt;h.boost-=dt;
+  h.eclipse-=dt;h.guard-=dt;h.retaliate-=dt;h.boost-=dt;
   if(run.wave>1&&h.route===1&&(h.regen-=dt)<=0){
     h.regen=5;p.hp=Math.min(p.maxHp,p.hp+6);
     if(p.hp<p.maxHp)burst(p.x,1,p.z,color.aqua,4);
   }
-  if(h.moon>0){
+  if(h.moon>0&&!run.between){
     h.moon-=dt;
     if((h.next-=dt)<=0){
-      h.next=.65;
+      h.next=h.eclipse>0?.37:.65;
       const e=living()[0];
       if(!e)return;
       const t=run.clock*3,orb={x:p.x+Math.cos(t)*1.3,y:1.9,z:p.z+Math.sin(t)*1.3};
@@ -2872,7 +2903,7 @@ function start(index,elite=false) {
   };
   if(mode==="story"){
     if(!profile.job)profile.job=1;
-    run.hero={route:questRoute,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
+    run.hero={route:questRoute,spirit:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
   }
   document.querySelector('[data-act="pulse"]').textContent=run.hero?orders[profile.job-1][1]:"펄스";
   if(preview?.index===index){
@@ -3027,7 +3058,7 @@ function releaseEffects(assets){
 const spawnPoints=[[-11.1,-6.15],[11.1,-6.15],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
 function advance() {
   run.wave++; run.between=0;
-  if(run.hero)run.player.pulse=0;
+  if(run.hero){run.player.pulse=0;run.hero.moon=run.hero.eclipse=run.hero.guard=run.hero.boost=0}
   installGoal(run.wave===1?{kind:run.hero.route===1?"recover":"destroy",points:[[-9,-1],[9,-1]]}:chapters[run.index].goals[run.wave-1]);
   if(run.wave===4){
     const chapter=chapters[run.index];
@@ -3119,7 +3150,7 @@ function installGoal(config) {
 }
 function completeNode(node) {
   if(node.done) return;
-  node.done=true;
+  node.done=true;gainSpirit(18);
   node.label?.remove();
   actorLayer.remove(node.g);
   const shade=goalInfo[node.kind].shade;
@@ -3212,7 +3243,13 @@ function exitGraphics(toHome=false){
 }
 function bank(credit,xp,defer=false) {
   if(run.elite) credit=Math.round(credit*1.45);
+  const before=level();
   profile.credits+=credit; profile.xp+=xp; run.reward+=credit;
+  if(run.hero&&level()>before){
+    const p=run.player,bonus=(level()-before)*7;
+    p.maxHp+=bonus;p.hp=Math.min(p.maxHp,p.hp+bonus+25);
+    announce("레벨 상승 · Lv."+level()+" · 체력 회복",1.8);
+  }
   if(!defer||!window.requestIdleCallback){ save(); return; }
   if(!savePending){
     savePending=true;
@@ -3448,7 +3485,7 @@ function pulse() {
   if(duel)return;
   const p=run.player;
   if(p.pulse>0||run.boss?.arrival) return;
-  if(run.hero)return invoke();
+  if(run.hero){if(!entryPending)invoke();return}
   p.pulse=7.3-profile.pulse*.65-run.augments.pulse*.8;
   const power=66+profile.pulse*22+run.augments.pulse*28;
   waveEffect(p.x,p.z,6.9,color.aqua,.38);
@@ -3483,7 +3520,7 @@ function damage(enemy, amount, weak=false) {
   if(weak || enemy.hp===0) sound(weak?685:295,.11,.063,"sine",.5);
   if(enemy.hp>0) return;
   if(enemy.kind){ completeNode(enemy); return; }
-  run.kills++;
+  run.kills++;gainSpirit(12);
   const coins=Math.round((boss?100+run.index*50:10+run.index*3)*(run.elite?1.5:1));
   profile.coins+=coins;run.earnedCoins=(run.earnedCoins||0)+coins;
   run.coinUntil=run.clock+1.4;run.lastCoins=coins;
@@ -3556,6 +3593,7 @@ function fire(aim) {
   }
   if(run.hero?.boost>0&&equipped(6))damageValue*=1.6;
   const remaining=enemy.hp;
+  if(enemy===run.boss)gainSpirit(weak?3:1);
   damage(enemy,damageValue,weak);
   const impactType=weak?"core":armored?"armor":"body";
   shotImpact(impactType);
@@ -4136,6 +4174,7 @@ function syncSparks(sparks=run.sparks){
 }
 function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
+  spiritHud();
   if(run.hero)setLabel("wallet","Lv."+level()+" "+orders[profile.job-1][0]+" · "+(run.hero.casts>=3?"의뢰 완료":"기술 "+run.hero.casts+"/3")+" · "+profile.coins+" ◈");
   else if(!duel)setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
   if(duel){
@@ -4601,12 +4640,12 @@ window.addEventListener("keydown",event=>{
   }
   if(code==="Escape"&&!event.repeat){ pause(); return; }
   if(screen!=="play") return;
-  const stop=["Space","KeyW","KeyA","KeyS","KeyD","Digit1","Digit2","KeyQ","KeyF","KeyR","KeyM","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"];
+  const stop=["Space","KeyW","KeyA","KeyS","KeyD","Digit1","Digit2","KeyQ","KeyE","KeyF","KeyR","KeyM","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"];
   if(stop.includes(code)) event.preventDefault();
   if(stop.includes(code)) beginCombat();
   keys.add(code);
   if(event.repeat) return;
-  const binding={KeyR:reload,KeyQ:pulse,KeyF:repair,Space:dash,Digit1:()=>swap(0),Digit2:()=>swap(1),KeyM:toggleAuto};
+  const binding={KeyR:reload,KeyQ:pulse,KeyE:awaken,KeyF:repair,Space:dash,Digit1:()=>swap(0),Digit2:()=>swap(1),KeyM:toggleAuto};
   binding[code]?.();
 });
 window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
@@ -4731,6 +4770,7 @@ function toggleAuto() {
   input.auto=!input.auto; profile.autoAim=input.auto; save();
   if(screen==="play") updateHud();
 }
+instantAction($("spirit"),awaken);
 instantAction($("auto"),toggleAuto);
 $("gifts").onclick=()=>renderHome("gifts");
 $("versus").onclick=()=>renderHome("duel");
