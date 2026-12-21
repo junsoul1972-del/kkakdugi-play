@@ -145,3 +145,27 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 .training h3{color:#92ffdd}.training small{color:#bedad9;font-size:.78rem}.training button{flex:none;color:#a4ffdf;padding:.7rem;border-color:#69d6b5}
 @media(max-width:480px){.training{flex-wrap:wrap}.training button{width:100%}}
 .drill{display:grid;gap:.35rem;flex:none}.drill select{border:1px solid #5a8184;color:#e4fffa;background:#10252c;border-radius:.4rem;font:inherit;font-size:.82rem;padding:.42rem;cursor:pointer}@media(max-width:480px){.drill{width:100%;grid-template-columns:1fr 1.7fr}}
+#hero{border-color:#b89867;color:#ffda92}
+.saga{word-break:keep-all;text-align:left;line-height:1.45}
+.saga .operation-art{height:clamp(65px,16vh,154px);margin:.6rem 0 1rem}
+.saga .eyebrow{margin:.75rem 0}
+.saga h3{margin:.8rem 0 .35rem}
+.saga p{margin:.4rem 0 .8rem}
+.saga button{min-height:0;letter-spacing:0;white-space:normal;padding:10px 12px;font-size:14px}
+.saga small{display:block;font-size:12px;font-weight:500;color:#b3cbd2;line-height:1.45;margin-top:3px}
+.saga .crest,.saga .gem{display:flex;align-items:center;text-align:left;width:100%;gap:14px;margin:7px 0;border-radius:5px;background:linear-gradient(115deg,#203e46,#0e222a);border-left:3px solid var(--glow,#ffd190)}
+.saga .gem{display:block;color:#ffd190}
+.crest svg{width:40px;flex:none;color:var(--glow);filter:drop-shadow(0 0 8px currentColor)}
+.crest b{color:var(--glow)}
+.saga button[aria-pressed=true],.saga button:hover:not(:disabled){border-color:var(--glow,#ffd190);background:linear-gradient(110deg,#30555a,#162931)}
+.saga button[aria-pressed=true]:after{content:"◆";color:var(--glow,#ffd190);margin-left:auto}
+.stars{margin:13px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;font-size:13px}
+.stars>div,.stars progress{grid-column:1/-1;width:100%}
+.stars b{float:right;color:#ffc777}
+.stars progress{accent-color:#69edcb;height:6px}
+.stars button{font-size:13px;padding:8px 2px;color:#87ffde}
+.stars button:disabled{opacity:.8;color:#ddd}
+.stars small{font-size:11px}
+#modalbody:has(.saga){width:min(31rem,100%);max-height:90svh}
+#modalbody .saga h2{font-size:1.55rem;margin:.4rem 0}
+@media(max-height:540px){.saga .crest,.saga .gem{padding:6px 9px;margin:4px 0}.saga .crest small{font-size:11px}.stars{margin:7px 0}.saga .operation-art{display:none}}

@@ -1,0 +1,54 @@
+const {chromium,devices}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{const b=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{
+for(const kind of ['pc','mobile']){
+const p=await b.newPage(kind==='mobile'?{...devices['Pixel 7'],viewport:{width:932,height:430},deviceScaleFactor:1}:{viewport:{width:1200,height:720}});
+const errors=[];p.setDefaultTimeout(18000);
+p.on('pageerror',e=>{errors.push(e.message);console.log('ERROR',e.stack)});
+p.on('console',e=>{if(/Shader Error|GL_INVALID/.test(e.text()))errors.push(e.text())});
+await p.addInitScript(kind=>{const raf=requestAnimationFrame.bind(window);window.requestAnimationFrame=f=>f.name==='frame'?0:raf(f);if(kind==='cpu'){const ctx=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return /webgl/.test(t)?null:ctx.call(this,t,...a)}}},kind);
+await p.route('https://capture.test/**',r=>r.fulfill({path:'eclipse-front/'+(new URL(r.request().url()).pathname.slice(1)||'index.html')}));
+await p.route('**/match',r=>{errors.push('unexpected relay');r.abort()});
+await p.goto('https://capture.test/');
+const click=async sel=>p.locator(sel)[kind==='mobile'?'tap':'click']();
+await p.evaluate(()=>localStorage.setItem("eclipse-front-save-v1",JSON.stringify({coins:817,xp:160,weapon:2,muted:true})));
+await p.reload();await click("#deploy");
+assert.equal(await p.evaluate(()=>profile.coins),817);
+for(let i=0;i<3;i++){
+ const job=kind==='mobile'?[3,1,2][i]:[2,3,1][i];
+ await click('[data-job="'+job+'"]');
+ if(!i)await click('[data-grow="0"]');
+ if(kind==='pc'&&!i){let data=(await p.screenshot({type:'jpeg',quality:86})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
+ await click('#journey');await click('[data-sector="'+i+'"]:not([data-elite])');
+ await click('[data-route="'+(kind==='mobile'?2:1)+'"]');
+ await p.locator('#loading').waitFor({state:'hidden'});
+ if(kind==='pc')await click('#ready');
+ assert.equal(await p.evaluate(()=>run.objective.kind),kind==='mobile'?'destroy':'recover');
+ for(let w=0;w<3;w++){
+ await p.evaluate(()=>{const e=run.combatants[0];e.x=run.player.x;e.z=run.player.z-3;updateHud()});
+ if(kind==='pc')await p.keyboard.press('q');else await click('[data-act="pulse"]');
+ const res=await p.evaluate(()=>{
+ step(.016);const hit=run.combatants.length===0||run.combatants.some(e=>e.hp<e.max)||run.kills>0;
+ if(!hit||!run.hero.casts)throw Error('skill '+profile.job);
+ for(const e of run.combatants)damage(e,e.hp);
+ for(const n of run.objective.nodes)completeNode(n);
+ for(let n=0;n<180&&screen==='play';n++)step(1/60,false);
+ return [screen,run.hero.casts]});
+ assert.deepEqual(res,['upgrade',w+1]);
+ await click('[data-loot="'+(2*w+(kind==='mobile'?1:2))+'"]');
+ }
+ const result=await p.evaluate(()=>{
+ const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
+ run.player.x=e.x;run.player.z=e.z+5;pulse();step(.016);
+ if(e.hp===e.max)throw Error('boss skill');
+ damage(e,e.hp);
+ for(let n=0;n<90&&screen==='play';n++)step(1/60,false);
+ return [screen,profile.cleared,profile.history[run.index],profile.inventory.filter(Boolean).length]});
+ assert.deepEqual(result,['result',i+1,kind==='mobile'?2:1,3]);console.log('PASS',kind,job,result);
+ await p.reload();assert.equal(await p.evaluate(()=>profile.job),job);await click('#hero');
+}
+await p.reload();await click('#extra');await click('#rush');await p.locator('#loading').waitFor({state:'hidden'});
+assert.ok(await p.evaluate(()=>!!run.boss&&!run.hero));await p.reload();
+await click('#versus');await click('#practice');assert.ok(await p.evaluate(()=>!!duel.practice&&!run.hero));
+assert.deepEqual(errors,[]);console.log('PASS',kind,'rush practice');await p.close();
+}
+}finally{await b.close()}})().catch(e=>{console.error('ERROR',e);process.exitCode=1})
