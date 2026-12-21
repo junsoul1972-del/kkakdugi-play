@@ -44,7 +44,7 @@ for(let i=0;i<3;i++){
  if(false){let data=(await p.screenshot({type:'jpeg',quality:88})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
  if(kind==='pc')await p.keyboard.press('e');else await click('#spirit');
  const result=await p.evaluate(()=>{
- const e=run.boss;if(!run.hero.glyphs.some(f=>f.ultimate&&f.id===spec())||e.hp===e.max||run.hero.spirit!==0)throw Error('awakening');
+ const e=run.boss;if($('artFlash').hidden||!run.hero.glyphs.some(f=>f.ultimate&&f.id===spec())||e.hp===e.max||run.hero.spirit!==0)throw Error('awakening');
  const after=e.hp;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
  run.player.x=e.x;run.player.z=e.z+5;pulse();step(.016);
  if(e.hp===after)throw Error('boss skill');
@@ -73,7 +73,7 @@ for(let i=0;i<3;i++){
  await p.reload();await click('#vault');await click('[data-vault="'+i+'"]');
  await p.locator('#loading').waitFor({state:'hidden'});if(kind==='pc')await click('#ready');
  for(let w=0;w<2;w++){
-  await p.evaluate(()=>{if(!run.vault)throw Error('not dungeon');for(const e of run.combatants)damage(e,e.hp);for(let n=0;n<180&&screen==='play';n++)step(1/60,false)});
+  await p.evaluate(()=>{if(!run.vault)throw Error('not dungeon');run.curseTime=0;step(.016);if(!run.hazards.length)throw Error('curse');for(const e of run.combatants)damage(e,e.hp);for(let n=0;n<180&&screen==='play';n++)step(1/60,false)});
   await click('[data-blessing="armor"]');
  }
  await p.evaluate(()=>{const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
@@ -94,6 +94,7 @@ await p.evaluate(()=>{profile.raids[0]=2;profile.dust=12;save()});await click('#
 await click('#extra');await click('#rush');await p.locator('#loading').waitFor({state:'hidden'});
 assert.ok(await p.evaluate(()=>!!run.boss&&!run.hero));await p.reload();
 await click('#versus');await click('#practice');assert.ok(await p.evaluate(()=>!!duel.practice&&!run.hero));
+await p.evaluate(()=>localStorage.removeItem('eclipse-front-save-v1'));await p.reload();await click('#vault');await click('[data-vault="0"]');await click('[data-job="2"]');await click('#journey');await p.locator('#loading').waitFor({state:'hidden'});assert.equal(await p.evaluate(()=>run.vault),true);
 assert.deepEqual(errors,[]);console.log('PASS',kind,'rush practice');await p.close();
 }
 }finally{await b.close()}})().catch(e=>{console.error('ERROR',e);process.exitCode=1})

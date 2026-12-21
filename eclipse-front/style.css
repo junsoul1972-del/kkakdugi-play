@@ -203,3 +203,5 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 #riteTime{background:#ff986a;transform-origin:left}
 #bossbar #rite .track{height:4px;width:100%}
 @media(max-width:620px){.vault svg{width:29px}.vault{gap:10px}}
+#artFlash{position:absolute;top:68%;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--art);border-block:1px solid var(--art);background:linear-gradient(90deg,transparent,#07101ef5 17% 83%,transparent);font-size:clamp(14px,2vw,22px);font-weight:900;letter-spacing:.05em;padding:.4em 2em;text-shadow:0 0 14px var(--art);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){#artFlash{animation:art-in 1.45s ease-out both}@keyframes art-in{0%{opacity:0;transform:translate(-50%,14px) scale(.84)}15%,72%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-8px)}}}

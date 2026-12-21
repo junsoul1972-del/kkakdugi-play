@@ -246,7 +246,11 @@ function heroPanel(root){
   root.querySelectorAll('[data-gem]').forEach(b=>b.onclick=()=>{const id=+b.dataset.gem;profile.gear[Math.floor((id-1)/2)]=id;save();refresh()});
   bindStars(root,refresh);
   $("refund").onclick=()=>{profile.ranks.fill(0);save();refresh()};
-  $("journey").onclick=()=>renderHome("deploy");
+  if(vaultChoice!==null)$("journey").textContent=vaults[vaultChoice][0]+" 입장 ↗";
+  $("journey").onclick=()=>{
+    if(vaultChoice===null)return renderHome("deploy");
+    mode="dungeon";requestStart(vaultChoice);
+  };
 }
 let questRoute=1;
 function chapterCouncil(index,elite=false){
@@ -327,6 +331,13 @@ function spellGlyph(id,ultimate,target){
     const halo=ring(g,ink,0,0,0,1.5);halo.rotation.x=id===1?1.57:.34;
     if(id===4)ring(g,0xffeafa,0,0,0,1.32).rotation.x=-.54;
   }
+  if(ultimate){
+    const flare=$("artFlash");
+    flare.style.setProperty("--art","#"+ink.toString(16));
+    flare.dataset.art=id;
+    flare.textContent=paths[profile.job-1][id%2][0]+"　✦　"+art()[2];
+    show("artFlash",true);run.hero.flashTime=1.45;
+  }
   const life=ultimate?1.1:.6;
   run.hero.glyphs.push({g,id,total:life,life,ultimate});
   waveEffect(target.x,target.z,radius*2,ink,life);
@@ -335,6 +346,10 @@ function spellGlyph(id,ultimate,target){
   if(ultimate)sound(hz*.51,1,.115,"triangle",id%2?.45:2.4);
 }
 function updateGlyphs(dt){
+  if(run.hero.flashTime>0){
+    run.hero.flashTime-=dt;
+    if(run.hero.flashTime<=0)show("artFlash",false);
+  }
   const list=run.hero.glyphs;
   for(let i=list.length-1;i>=0;i--){
     const f=list[i];f.life-=dt;
@@ -342,6 +357,14 @@ function updateGlyphs(dt){
     const t=1-f.life/f.total;
     const s=(f.ultimate?1.55:1)*Math.min(1,t*6,(1-t)*3);
     f.g.scale.setScalar(s);
+    if(f.ultimate&&!reduceMotion.matches){
+      if(f.id===0)f.g.scale.x*=1+t*1.7;
+      if(f.id===1)f.g.scale.y*=1+Math.sin(t*Math.PI);
+      if(f.id===2)f.g.position.y+=dt*(t<.35?4:-2);
+      if(f.id===3)f.g.scale.x*=1+.3*Math.sin(t*16);
+      if(f.id===4)f.g.rotation.z=t*3.14;
+      if(f.id===5)f.g.scale.y*=1+t*.7;
+    }
     if(!reduceMotion.matches){
       if([1,3,4].includes(f.id))f.g.rotation.y+=dt*4;
       else f.g.rotation.z+=dt*(f.id===0?1:2);
@@ -484,17 +507,34 @@ function lootLine(i,n){
   const item=vaults[i];
   return '<b>'+grades[n]+' · '+item[1]+'의 '+item[2]+'</b><small>'+item[3]+' '+(i===0?"−":"+")+statValue(i,n)+'%</small>';
 }
+let vaultChoice=null;
+const curses=["밀물 · 파도 사이로 회피","황혼 · 십자 열선 회피","중력 붕괴 · 낙하 지점 이탈"];
+function vaultStep(dt){
+  if(!run.vault||run.boss||run.between||!run.combatants.length)return;
+  run.curseTime=(run.curseTime??5)-dt;
+  if(run.curseTime>0)return;
+  run.curseTime=8;
+  const p=run.player,i=run.index;
+  announce(curses[i],1.45);
+  if(i===0){
+    for(let j=0;j<3;j++)hazard("line",0,p.z+3-j*3,.88,1.4+j*.65,14,Math.PI/2,36);
+  }else if(i===1){
+    for(const angle of [0,Math.PI/2])hazard("line",p.x,p.z,1.22,1.55,18,angle);
+  }else{
+    for(const j of [0,1,-1])hazard("disk",p.x+3.2*j,p.z+Math.abs(j)*2,2,1.25+Math.abs(j)*.48,22);
+  }
+}
 function vaultPanel(root){
   root.innerHTML='<div class="panel-head"><h2>균열 던전</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="saga"><div class="eyebrow">반복 탐험　/　별가루 '+profile.dust+'</div><p>두 구역을 돌파하고 수문장을 처치해. 각 구역에서 해당 던전의 장비를 한 번씩 얻어.</p>'+
   vaults.map(([title,set,item,stat,tint],i)=>{
     const n=profile.raids[i],cost=4*(n+1),open=profile.cleared>=i;
     return '<div class="vault" style="--ink:#'+tint.toString(16)+'">'+emblem(i)+'<div><h3>'+title+'　<small>완료 '+profile.runs[i]+'회</small></h3>'+
       (n?lootLine(i,n):'<small>'+set+'의 '+item+' · '+stat+'</small>')+
-      '<div class="actions"><button data-vault="'+i+'" '+(open?'':'disabled')+'>'+(open?profile.job?'입장 ↗':'직업 선택':i+'장 완료 필요')+'</button>'+
+      '<small>'+curses[i]+'</small><div class="actions"><button data-vault="'+i+'" '+(open?'':'disabled')+'>'+(open?profile.job?'입장 ↗':'직업 선택':i+'장 완료 필요')+'</button>'+
       (n&&n<4?'<button data-temper="'+i+'" '+(profile.dust<cost?'disabled':'')+'>승급 · '+cost+' 가루</button>':'')+'</div></div></div>';
   }).join("")+'<small>최고 등급 자동 장착 · 중복과 교체된 장비는 별가루로 분해<br>보스 보상 영웅 이상 · 신화 확률 10% · 세 부위 수집 시 기술로 각성 +5</small></div>';
   root.querySelectorAll("[data-vault]").forEach(b=>b.onclick=()=>{
-    if(!profile.job){renderHome("hero");return}
+    if(!profile.job){vaultChoice=+b.dataset.vault;renderHome("hero");return}
     mode="dungeon";requestStart(+b.dataset.vault);
   });
   root.querySelectorAll("[data-temper]").forEach(b=>b.onclick=()=>{
@@ -553,7 +593,7 @@ function vaultScenery(i){
     const a=j*tau/12;
     mesh(hall,"oct",tint,Math.cos(a)*3.4,3.5+Math.sin(a)*3.4,-11.7,.32,.82,.34,true).rotation.z=a-1.57;
   }
-  combineRigidMeshes(hall);
+  combineRigidMeshes(hall);run.hall=hall;
 }
 function readProfile(saved) {
   const data=saved&&typeof saved==="object"?saved:{};
@@ -2453,6 +2493,12 @@ function regalia(g,k,core,crown){
       mesh(fin,"oct",armor,0,len*.54,0,.42,len,.29);
       mesh(fin,"oct",ink,0,len*.65,.09,.13,len*.93,.09,true);
       mesh(fin,"oct",0xf4ce90,0,len*.28,.14,.22,.4,.08,true);
+      fin.updateMatrix();
+      for(const m of [...fin.children]){
+        m.applyMatrix4(fin.matrix);
+        wing.add(m);
+      }
+      wing.remove(fin);
     }
     const shoulder=mesh(g,"shell",armor,sign*.37,1.63,.012,.46,.34,.56);
     shoulder.rotation.z=-sign*.3;
@@ -3070,6 +3116,7 @@ function renderHome(panel=homePanel) {
   if(lobby&&!duel&&panel!=="duel")leaveRoom();
   if(screen==="home"&&!duel)mode="story";
   if(panel==="deploy"&&!profile.job)panel="hero";
+  if(panel!=="hero")vaultChoice=null;
   if(panel!==homePanel)$("panel").scrollTop=0;
   homePanel=panel;
   show("home",true); show("hud",false); setModal(false);
@@ -3273,6 +3320,7 @@ function start(index,elite=false) {
     if(!profile.job)profile.job=1;
     run.hero={glyphs:[],storm:0,bloom:0,fury:0,route:run.vault?0:questRoute,seals:0,twin:0,spirit:profile.sky[1]?35:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
   }
+  show("artFlash",false);
   document.querySelector('[data-act="pulse"]').textContent=run.hero?art()[0]:"펄스";
   if(preview?.index===index){
     run.sparkMesh=preview.sparkMesh;
@@ -3416,6 +3464,10 @@ function releaseEffects(assets){
     for(const pool of Object.values(pools)){ effectLayer.remove(pool); pool.dispose(); }
     warningFill.dispose();
   }
+  if(assets.hall){
+    actorLayer.remove(assets.hall);
+    assets.hall.traverse(m=>{if(m.geometry?.userData.rigidBatch)m.geometry.dispose()});
+  }
   const guardian=assets.boss||assets.reserveBoss;
   if(guardian){
     actorLayer.remove(guardian.g);
@@ -3427,7 +3479,7 @@ function releaseEffects(assets){
 const spawnPoints=[[-11.1,-6.15],[11.1,-6.15],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
 function advance() {
   run.wave++; run.between=0;
-  if(run.vault&&run.wave===3)run.wave=4;
+  if(run.vault){run.curseTime=5;if(run.wave===3)run.wave=4}
   if(run.hero)run.hero.storm=run.hero.bloom=run.hero.fury=0;
   if(run.hero){run.hero.bash=false;run.hero.twin=0;run.player.pulse=0;run.hero.moon=run.hero.eclipse=run.hero.guard=run.hero.boost=0}
   installGoal(run.vault?null:run.wave===1?{kind:run.hero.route===1?"recover":"destroy",points:[[-9,-1],[9,-1]]}:chapters[run.index].goals[run.wave-1]);
@@ -4912,6 +4964,7 @@ function step(dt,present=true) {
   input.tap=Math.max(0,input.tap-dt);
   if(duel&&!duel.alive)return;
   if(run.hero)heroStep(dt);
+  if(run.vault)vaultStep(dt);
   if(duel)duelStep(dt);else if(run.boss)bossStep(dt);else normalStep(dt);
   if(run.between>0){
     run.between=Math.max(0,run.between-dt);
