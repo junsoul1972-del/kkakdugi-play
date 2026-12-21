@@ -140,3 +140,8 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 .gifts input,.gifts textarea{display:block;width:100%;padding:.65rem;color:white;background:#071419;border:1px solid #456766;margin:.6rem 0;font:inherit;user-select:text}
 .gifts summary{cursor:pointer;padding:.85rem 0;color:#92dbce}.gifts button{padding:.7rem}.gifts [role=status]{color:#ffd599;overflow-wrap:anywhere}
 @media(max-width:1150px){main:has(.panel:not([hidden])) .intro{display:none}main:has(.panel:not([hidden])){justify-content:center}}.gifts{touch-action:pan-y}.panel{overscroll-behavior:contain;touch-action:pan-y}.gifts input,.gifts textarea{touch-action:auto}
+
+.training{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.9rem;border:1px solid #91ffdf42;background:linear-gradient(115deg,#10403f,#0a2029);border-radius:.55rem}
+.training h3{color:#92ffdd}.training small{color:#bedad9;font-size:.78rem}.training button{flex:none;color:#a4ffdf;padding:.7rem;border-color:#69d6b5}
+@media(max-width:480px){.training{flex-wrap:wrap}.training button{width:100%}}
+.drill{display:grid;gap:.35rem;flex:none}.drill select{border:1px solid #5a8184;color:#e4fffa;background:#10252c;border-radius:.4rem;font:inherit;font-size:.82rem;padding:.42rem;cursor:pointer}@media(max-width:480px){.drill{width:100%;grid-template-columns:1fr 1.7fr}}
