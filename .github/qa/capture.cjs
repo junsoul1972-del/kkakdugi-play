@@ -3,7 +3,7 @@ const base="https://junsoul1972-del.github.io/kkakdugi-play/eclipse-front/",n=Nu
 const q=(a,t=.5)=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length*t)];
 const act=async(p,s)=>p.locator(s)[p.phone?'tap':'click']({timeout:10000});
 async function make(browser,i){
- const phone=(n+i)%2===1;
+ const phone=(n+i)%2===0;
  if(i===1){
  browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});global.other=browser
  }
@@ -22,13 +22,13 @@ async function make(browser,i){
 }
 async function test(b){
  const pages=await Promise.all(Array.from({length:n*2},(_,i)=>make(b,i))),host=pages[0];
- await host.goto(base);await act(host,'#versus');await act(host,'[data-size="'+n+'"]');await act(host,'#host');await host.locator("#invite").waitFor();
+ await host.goto(base);assert.equal(await host.locator('script[src*="game.js"]').getAttribute("src"),"game.js?v=36");await act(host,'#versus');await act(host,'[data-size="'+n+'"]');await act(host,'#host');await host.locator("#invite").waitFor();
  await act(host,'#invite');await host.waitForFunction(()=>document.querySelector('#invite')?.textContent.includes('완료'));
  const url=await host.evaluate(()=>navigator.clipboard.readText());
- assert(url.startsWith(locationSafe())&&/#room=[A-Z2-9]{6}$/.test(url));
+ assert(url.startsWith(locationSafe()+'?v=36#')&&/#room=[A-Z2-9]{6}$/.test(url));
  function locationSafe(){return base}
  await Promise.all(pages.slice(1).map(async p=>{
- await p.goto(url);assert.equal(await p.inputValue('#room'),url.split('=')[2]);await act(p,'#join');await p.locator('#invite').waitFor();
+ await p.goto(url);assert.equal(await p.locator('script[src*="game.js"]').getAttribute("src"),"game.js?v=36");assert.equal(await p.inputValue('#room'),url.split('=')[2]);await act(p,'#join');await p.locator('#invite').waitFor();
  }));
  await host.waitForFunction(()=>document.querySelector('#battle')?.disabled===false);
  console.log("ROOM",n,host.phone);

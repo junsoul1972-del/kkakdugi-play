@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       N: ${{ matrix.size }}
-      LIVE: ''
+      LIVE: 'yes'
     steps:
       - uses: actions/checkout@v4
       - run: npm install --no-save playwright && npx playwright install chromium --with-deps
