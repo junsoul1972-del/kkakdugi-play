@@ -13,13 +13,13 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tau = Math.PI * 2;
 const chapters = [
-  { area:"폐쇄 교량", boss:"중간 보스 · 황혼 감시자", hp:440, color:0x58f6cd, reward:140, par:120,
+  { area:"폐쇄 교량", boss:"중간 보스 · 황혼 감시자", hp:960, color:0x58f6cd, reward:140, par:120,
     rounds:[["runner","runner","sentry"],["shield","runner","sentry","runner"],["sentry","shield","runner","runner","sniper"]],
     goals:[null,{kind:"hold",points:[[5.8,4.2]]},{kind:"recover",points:[[-11,-4],[10,1]]}] },
-  { area:"검은 성소", boss:"파이널 보스 · 일식 수호자", hp:750, color:0x64f4e2, reward:240, par:160,
+  { area:"검은 성소", boss:"파이널 보스 · 일식 수호자", hp:1320, color:0x64f4e2, reward:240, par:160,
     rounds:[["shield","sniper","shield","runner"],["runner","sentry","medic","runner","shield"],["shield","runner","sniper","sentry","medic","shield"]],
     goals:[null,{kind:"destroy",points:[[-9,-1],[9,-1]]},{kind:"hold",points:[[0,-5]]}] },
-  { area:"일식 심장부", boss:"극대노 파이널 보스 · 일식 수호자", hp:1020, color:0xff704a, reward:400, par:200,
+  { area:"일식 심장부", boss:"극대노 파이널 보스 · 일식 수호자", hp:1720, color:0xff704a, reward:400, par:200,
     rounds:[["runner","runner","sniper","sentry","medic"],["shield","shield","medic","runner","runner","sniper"],["runner","shield","sentry","medic","sniper","runner","sentry"]],
     goals:[null,{kind:"recover",points:[[-12,-4],[9,1],[0,-7]]},{kind:"destroy",points:[[-11,-3],[11,-3],[0,-7]]}] }
 ];
@@ -2163,7 +2163,7 @@ function requestStart(index,elite=false){
 }
 // Warm the first-hit stream in the first real framebuffer, out of sight.
 const openingSparks=Array(11).fill({x:3,y:1.32,z:3,size:.08,tint:new T.Color(0xffcc83)});
-// Measure actual presentation before starting the clock or enabling auto-fire.
+// Measure actual presentation before starting the clock or enabling player controls.
 async function settleOpening(session){
   const begin=performance.now();
   const gl=renderer.getContext();
@@ -2390,12 +2390,12 @@ function advance() {
   }else{
     const baseline=chapters[run.index].rounds[run.wave-1];
     const list=run.elite?[...baseline,run.wave===2?"medic":"sniper"]:baseline;
-    const boost=1+run.index*.13+(run.wave-1)*.09+(run.elite?.27:0);
+    const boost=1.08+run.index*.13+(run.wave-1)*.09+(run.elite?.27:0);
     run.combatants=list.map((type,i)=>{
       const [x,z]=(i>=spawnPoints.length?[4.5,-10.2]:spawnPoints[(i+run.wave-1)%spawnPoints.length]);
       const hp=Math.round(foes[type].hp*boost);
       const g=ordinaryModel(type); g.position.set(x,0,z);
-      return {type,x,z,hp,max:hp,g,attack:1+i*.24,flash:0,wind:0};
+      return {type,x,z,hp,max:hp,g,strafe:i%2?1:-1,attack:.9+i*.22,flash:0,wind:0};
     });
     announce(run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
   }
@@ -2435,7 +2435,7 @@ function stepBossArrival(boss,dt){
   if(progress<1) return;
   effectLayer.remove(arrival.halo);
   boss.arrival=null;
-  boss.time=1.7;
+  boss.time=1.25;
   run.shake=reduceMotion.matches?0:.48;
   waveEffect(boss.x,boss.z,8.5,shade,.55);
   burst(boss.x,.65,boss.z,shade,24);
@@ -2873,7 +2873,12 @@ function fire(aim) {
   const armored=enemy.type==="shield"&&!weak&&shieldCovers(enemy,p);
   if(armored) factor*=.55;
   const relicBonus=weak&&profile.relic===1?1.19:1;
-  const damageValue=w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14);
+  let damageValue=w.power*factor*relicBonus*(1+profile.weapon*.17+(level()-1)*.035+run.augments.damage*.14);
+  if(enemy===run.boss){
+    const protection=bossProtection(enemy,p);
+    const limit=enemy.max*(p.slot===0?.026:.057)*(enemy.stun>0?1.32:1);
+    damageValue=Math.min(damageValue,limit)*protection;
+  }
   const remaining=enemy.hp;
   damage(enemy,damageValue,weak);
   const impactType=weak?"core":armored?"armor":"body";
@@ -3241,7 +3246,16 @@ function seek(enemy,p,dt) {
   const preferred=enemy.type==="sniper"?11:enemy.type==="medic"?8.8:enemy.type==="sentry"?8:enemy.type==="shield"?4.8:1.15;
   const span=dist(enemy,p);
   const sight=clearLine(enemy,p);
-  if(span<preferred && sight) return;
+  if(span<preferred && sight){
+    if(enemy.type==="runner"||enemy.type==="shield") return;
+    const side=enemy.strafe, retreat=span<preferred*.55?.65:0;
+    const dx=Math.cos(direction)*side-Math.sin(direction)*retreat;
+    const dz=-Math.sin(direction)*side-Math.cos(direction)*retreat;
+    const step=config.speed*.67*dt;
+    if(blocks(enemy.x+dx*.55,enemy.z+dz*.55,.48)) enemy.strafe=-side;
+    else move(enemy,dx*step,dz*step,.48);
+    return;
+  }
   const offsets=[0,.66,-.66,1.24,-1.24,1.68,-1.68];
   const angle=offsets.map(off=>direction+off).find(a=>!blocks(enemy.x+Math.sin(a)*.92,enemy.z+Math.cos(a)*.92,.45));
   if(angle===undefined) return;
@@ -3254,7 +3268,7 @@ function seek(enemy,p,dt) {
       dx+=(enemy.x-other.x)*weight; dz+=(enemy.z-other.z)*weight;
     }
   }
-  const speed=config.speed*(1+run.index*.09);
+  const speed=config.speed*(1.09+run.index*.09);
   move(enemy,dx*speed*dt,dz*speed*dt,.48);
 }
 function normalStep(dt) {
@@ -3271,7 +3285,7 @@ function normalStep(dt) {
     if(e.type==="runner"){
       if(e.attack<=0 && d<2 && aligned){
         hazard("disk",p.x,p.z,1.37,.43,13+run.index*2);
-        e.attack=1.37; e.wind=.43;
+        e.attack=1.19; e.wind=.43;
       }
     }else if(e.type==="medic"&&e.attack<=0){
       const ally=run.combatants.find(other=>other!==e&&other.hp>0&&other.hp<other.max-12&&dist(e,other)<9&&clearLine(e,other));
@@ -3287,12 +3301,12 @@ function normalStep(dt) {
       laser.source=e;
       tracer(e.x,1.04,e.z,p.x,1.33,p.z,0xff784d,.88,.025);
       sound(395,.13,.075,"triangle",1.8);
-      e.attack=3.55; e.wind=.96;
+      e.attack=3.15; e.wind=.96;
     }else if(e.type!=="sniper"&&e.type!=="medic"&&e.attack<=0 && d<15 && aligned){
       const a=e.g.rotation.y;
-      shootOrb(e,a,9.7+run.index*.9,10+run.index*2,foes[e.type].color);
+      shootOrb(e,a,10.6+run.index*.9,10+run.index*2,foes[e.type].color);
       if(e.type==="sentry"&&run.index>0) shootOrb(e,a+.16,9.1,8,foes[e.type].color);
-      e.attack=e.type==="shield"?2.35:1.65; e.wind=.23;
+      e.attack=e.type==="shield"?2.12:1.47; e.wind=.23;
     }
     e.wind=Math.max(0,e.wind-dt);
     if(!e.wind) seek(e,p,dt);
@@ -3311,6 +3325,20 @@ function normalStep(dt) {
     sound(312,.36,.10,"triangle",1.8);
   }
 }
+function bossProtection(e,p){
+  // Distant fire loses effectiveness gradually. Pulse opens the core up close.
+  return e.stun>0?1:1-.55*clamp((dist(e,p)-9)/6,0,1);
+}
+function guardPosition(e,p,dt){
+  if(e.stun>0){ e.anchor=null; return; }
+  if(!e.anchor||dist(e.anchor,p)>1.65) e.anchor={x:p.x,z:p.z,elapsed:0};
+  e.anchor.elapsed+=dt;
+  e.counter=Math.max(0,(e.counter||0)-dt);
+  if(e.counter>0||e.anchor.elapsed<(dist(e,p)>11?.85:1.65)) return;
+  hazard("disk",p.x,p.z,2.1,.92,27+run.index*4);
+  announce("위치 노출 · 주황 원 밖으로 이동",.95);
+  e.counter=2.55; e.anchor=null;
+}
 function bossStep(dt) {
   const e=run.boss,p=run.player, k=run.index;
   if(e.arrival){ stepBossArrival(e,dt); return; }
@@ -3325,6 +3353,7 @@ function bossStep(dt) {
     announce(phase===2?"페이즈 2 · 코어 개방":"페이즈 3 · 과부하",1.65);
     sound(68,.6,.16,"sawtooth",2.5);
   }
+  guardPosition(e,p,dt);
   e.x=Math.sin(run.clock*(.39+phase*.12))*(k===0?2.5:4.2);
   e.g.position.set(e.x,.28+Math.sin(run.clock*2.45)*.20,e.z);
   e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
@@ -3363,7 +3392,7 @@ function bossStep(dt) {
     hazard("ring",e.x,e.z,12.3,wind+.48,power);
     if(k>0) hazard("ring",e.x,e.z,17,wind+.96,power);
   }else signatureAttack(e,p,wind,power);
-  e.time=(k===0?3.5:k===1?3.0:2.7)-phase*.23;
+  e.time=(k===0?2.95:k===1?2.78:2.55)-phase*.21;
 }
 function signatureAttack(boss,player,wind,power) {
   if(run.index===0){
@@ -3446,7 +3475,7 @@ function updateHud(includeRadar=true) {
   if(boss){
     setLabel("bossname",chapters[run.index].boss);
     const winding=!boss.arrival&&boss.hp>0&&boss.time<=.68&&boss.stun<=0;
-    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":winding?" · 충전":""}`);
+    setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":winding?" · 충전":bossProtection(boss,p)<.95?" · 원거리 방어":""}`);
     const bar=$("bossbar"),state=boss.stun>0?"open":winding?"charging":String(boss.phase);
     if(bar.dataset.state!==state) bar.dataset.state=state;
     if(boss.stun>0) $("exposure").style.transform=`scaleX(${boss.stun/(boss.exposureDuration||2.1)})`;
@@ -3458,7 +3487,7 @@ function updateHud(includeRadar=true) {
   setLabel("skills",`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　펄스 ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
-  setLabel("auto",input.auto?"자동 사격 켜짐":"자동 사격 꺼짐");
+  setLabel("auto",input.auto?"자동 조준 켜짐":"자동 조준 꺼짐");
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   if(!touch) $("hit").style.opacity=String(run.flash);
@@ -3751,7 +3780,7 @@ function step(dt,present=true) {
     input.pitch+=(aim.pitch-input.pitch)*follow;
   }
   const manualFire=p.slot===0?(input.shoot||input.tap>0):input.tap>0;
-  if(manualFire || aim.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065){
+  if(manualFire){
     const assisted=aim.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065;
     const fired=fire(assisted?aim:{direction:aimVector(input.yaw+p.recoilYaw,input.pitch+p.recoilPitch),lock:false});
     if(fired) input.tap=0;
