@@ -110,8 +110,8 @@ const keepsakes=[
 ];
 const branches=[["파괴","기술 피해 +12%"],["순환","기술 대기 −0.4초"],["생명","기술 시 체력 +10"]];
 const paths=[
-  [["돌격대장","대시 중 가까운 적 1명에게 방패 강타"],["철벽 기사","성역 중 대시하면 적 탄환과 장판 제거"]],
-  [["벼락걸음","대시 시 가장 가까운 적에게 번개 발사"],["축전술사","낙뢰 후 4초 동안 대시하면 각성 +18"]],
+  [["돌격대장","대시 중 가까운 적 1명에게 방패 강타"],["철벽 기사","방어 중 대시하면 적 탄환과 장판 제거"]],
+  [["벼락걸음","대시 시 가장 가까운 적에게 번개 발사"],["축전술사","전류 장막 후 4초 동안 대시하면 각성 +18"]],
   [["쌍둥이 달","정령 소환 중 대시하면 추가로 두 번 공격"],["별의 치유사","정령 소환 중 대시하면 체력 15 회복"]]
 ];
 const constellations=[["여명의 닻","기본 체력 +15"],["유리 왕관","각성 15% 추가 충전 상태로 출발"],["붉은 혜성","대시 재사용 시간 20% 단축"]];
@@ -128,8 +128,9 @@ function atlas(){
 function pathDash(){
   const h=run.hero,p=run.player,j=profile.job,alt=profile.paths[j-1];
   if(profile.sky[2])p.dash*=.8;
+  if(h.fury>0)p.dash=.48;
   if(run.between||run.boss?.arrival)return;
-  const tint=orders[j-1][4];
+  const tint=art()[4];
   if(alt){
     if(j===1&&h.guard>0)clearEnemyFire();
     else if(j===2&&h.boost>0)gainSpirit(18);
@@ -193,6 +194,7 @@ function altarStep(dt){
   if(a.phase===3&&(a.held+=dt)<1)return;
   removeAltar();h.seals++;
   clearEnemyFire();
+  interruptBoss(run.boss,3);
   run.boss.stun=run.boss.exposureDuration=3.5;
   gainSpirit(30);p.pulse=0;
   burst(a.x,1.2,a.z,a.tint,28);waveEffect(a.x,a.z,14,a.tint,.64);
@@ -233,8 +235,8 @@ function bindStars(root,refresh){
 }
 function heroPanel(root){
   root.innerHTML='<div class="panel-head"><h2>계승자의 서약</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="saga"><div class="eyebrow">01　직업 선택 · 캠페인 전용</div>'+
-  orders.map(([name,skill,desc,trait,tint],i)=>'<button class="crest" style="--glow:#'+tint.toString(16)+'" data-job="'+(i+1)+'" aria-pressed="'+(profile.job===i+1)+'">'+emblem(i)+'<span>'+name+'　<b>Q · '+skill+'</b><small>'+desc+'<br>'+trait+' · E '+awakening[i]+'</small></span></button>').join("")+
-  pathMenu()+constellation()+'<div class="actions"><button class="primary" id="journey" '+(!profile.job?'disabled':'')+'>여정 계속 ↗</button><button id="refund">성장점 초기화</button></div><p>각성 · 처치, 임무, 기술, 보스 명중으로 충전</p><small>태양의 방패 · 전탄 제거, 체력 완전 회복, 8초 방어<br>천벌 · 전장 전체에 낙뢰 피해의 185%<br>개기월식 · 9초간 정령 고속 공격</small>'+atlas()+'<h3>보물함 · 직업 간 공유</h3>'+
+  orders.map(([name,skill,desc,trait,tint],i)=>'<button class="crest" style="--glow:#'+tint.toString(16)+'" data-job="'+(i+1)+'" aria-pressed="'+(profile.job===i+1)+'">'+emblem(i)+'<span>'+name+'　<b>'+paths[i][profile.paths[i]][0]+'</b><small>'+trait+'</small></span></button>').join("")+
+  pathMenu()+talentCard()+constellation()+'<div class="actions"><button class="primary" id="journey" '+(!profile.job?'disabled':'')+'>여정 계속 ↗</button><button id="refund">성장점 초기화</button></div><p>각성 · 처치, 임무, 기술, 보스 명중으로 충전</p>'+atlas()+'<h3>보물함 · 직업 간 공유</h3>'+
   (profile.inventory.some(Boolean)?profile.inventory.map((n,i)=>n?'<button class="gem" data-gem="'+(i+1)+'" aria-pressed="'+equipped(i+1)+'">'+(equipped(i+1)?'◆ 장착 중　':'◇ 교체　')+gearText(i+1)+'</button>':'').join(""):'<small>각 교전 후 인장, 방어구, 펜던트를 하나씩 선택해. 다음 지역에서는 같은 장비도 더 강해져.</small>')+'</div>';
   const refresh=()=>renderHome("hero");
   root.querySelectorAll("[data-path]").forEach(b=>b.onclick=()=>{
@@ -273,41 +275,112 @@ function camp(){
     equipAugment(fieldMods[(slot+i)%3].key);
   });
 }
-const awakening=["태양의 방패","천벌","개기월식"];
+
 function gainSpirit(value){
   if(run.hero)run.hero.spirit=Math.min(100,run.hero.spirit+value);
+}
+// Q, E and their field effects share the selected specialization.
+const arts=[
+ ["쇄도","적진을 가르는 근접 강타 · 대시 즉시 충전","홍련 참격","교차 참격 · 7초간 대시 연속 충전",0xff582f,104],
+ ["성벽","적 탄환 제거 · 5초간 피해 60% 감소","불멸의 요새","전장 정화 · 완전 회복 · 9초 방어",0xffd270,173],
+ ["뇌격","최대 5명 연쇄 타격 · 행동 지연","폭풍 심판","전장 전체에 고위력 낙뢰",0x4ceaff,630],
+ ["전류 장막","주변 방전 · 재장전 · 각성 +12","자기 폭풍","탄막 제거 · 8초간 전자기 파동",0x99ff68,283],
+ ["쌍성","두 정령이 6초간 교대로 공격","쌍월식","9초간 고속 공격 · 즉시 협공",0xc697ff,425],
+ ["별의 샘","체력 24 회복 · 수호 정령 소환","은하의 품","체력 재생 · 10초간 정령과 보호막",0xff9ddb,748]
+];
+function spec(){return (profile.job-1)*2+profile.paths[profile.job-1]}
+function art(){return arts[spec()]}
+function talentCard(){
+  if(!profile.job)return "";
+  const [q,desc,e,ult,tint]=art();
+  return '<div class="talent-card" style="--ink:#'+tint.toString(16)+'"><div><b>Q　'+q+'</b><small>'+desc+'</small></div><div><b>E　'+e+'</b><small>'+ult+'</small></div></div>';
+}
+function spellGlyph(id,ultimate,target){
+  const [,,,,ink,hz]=arts[id],p=run.player;
+  const g=group(effectLayer),radius=ultimate?2.6:1.65;
+  g.position.set(target.x,target===run.boss?guardianCoreHeight(target):1.16,target.z);
+  g.rotation.y=Math.atan2(p.x-target.x,p.z-target.z);
+  const count=ultimate?8:4;
+  for(let i=0;i<count;i++){
+    const a=i*tau/count,x=Math.cos(a),y=Math.sin(a);
+    let m;
+    if(id===0){
+      m=mesh(g,"oct",i%2?ink:0xffdb95,x*.7,y*.7,0,.105,3.6,.09,true);
+      m.rotation.z=(i%2?1:-1)*.82;
+    }else if(id===1){
+      m=mesh(g,"shell",i%2?ink:0xffefb0,x*1.3,0,y*1.3,.58,1.75,.09,true);
+      m.rotation.y=Math.PI/2-a;
+    }else if(id===2){
+      const dx=x*(ultimate?2:1),dz=y*1.4;
+      tracer(target.x+dx,7,target.z+dz,target.x+dx*.6,3,target.z+dz*.4,ink,.38,.08);
+      tracer(target.x+dx*.6,3,target.z+dz*.4,target.x,1,target.z,0xd6fbff,.32,.05);
+      m=mesh(g,"oct",ink,x,y,0,.11,1.55,.11,true);m.rotation.z=a-1.57;
+    }else if(id===3){
+      m=ring(g,ink,0,(i-count/2)*.32,0,1.45-Math.abs(i-count/2)*.18);
+    }else if(id===4){
+      m=mesh(g,"oct",i%2?ink:0xfdeaff,x*1.35,y*.65,y,.28,.68,.28,true);m.rotation.z=a;
+    }else{
+      m=mesh(g,"oct",i%2?ink:0xffebf8,x*.85,y*.85,0,.42,1.21,.1,true);m.rotation.z=a-1.57;
+    }
+  }
+  if(ultimate||id===4){
+    const halo=ring(g,ink,0,0,0,1.5);halo.rotation.x=id===1?1.57:.34;
+    if(id===4)ring(g,0xffeafa,0,0,0,1.32).rotation.x=-.54;
+  }
+  const life=ultimate?1.1:.6;
+  run.hero.glyphs.push({g,id,total:life,life,ultimate});
+  waveEffect(target.x,target.z,radius*2,ink,life);
+  burst(target.x,g.position.y,target.z,ink,ultimate?30:12);
+  sound(hz,life,.1,["sawtooth","triangle","square","sine","triangle","sine"][id],id%2?2.1:.33);
+  if(ultimate)sound(hz*.51,1,.115,"triangle",id%2?.45:2.4);
+}
+function updateGlyphs(dt){
+  const list=run.hero.glyphs;
+  for(let i=list.length-1;i>=0;i--){
+    const f=list[i];f.life-=dt;
+    if(f.life<=0){effectLayer.remove(f.g);list.splice(i,1);continue}
+    const t=1-f.life/f.total;
+    const s=(f.ultimate?1.55:1)*Math.min(1,t*6,(1-t)*3);
+    f.g.scale.setScalar(s);
+    if(!reduceMotion.matches){
+      if([1,3,4].includes(f.id))f.g.rotation.y+=dt*4;
+      else f.g.rotation.z+=dt*(f.id===0?1:2);
+      f.g.position.y+=dt*(f.id===5?1.4:.32);
+    }
+  }
 }
 function awaken(){
   const h=run?.hero;
   if(!h||entryPending||screen!=="play"||!run.ready||run.between||h.spirit<100||run.boss?.arrival)return;
-  const p=run.player,j=profile.job,shade=orders[j-1][4],pack=living();
+  const p=run.player,id=spec(),pack=living();
   if(!pack.length)return;
   h.spirit=0;
-  if(j===1){clearEnemyFire();h.guard=8;p.hp=p.maxHp}
-  if(j===3){h.eclipse=9;h.moon=9;h.next=0}
+  spellGlyph(id,true,pack[0]);interruptBoss(run.boss,3);
+  if(id===0){h.fury=7;p.dash=0;h.guard=4}
+  if(id===1){clearEnemyFire();h.guard=9;p.hp=p.maxHp}
+  if(id===3){clearEnemyFire();h.storm=8;h.arc=0}
+  if(id===4){h.eclipse=h.moon=9;h.next=0;h.twin=2}
+  if(id===5){h.bloom=h.moon=10;h.guard=10;h.next=0}
   for(const e of pack){
-    if(e===run.boss)e.stun=e.exposureDuration=3;
+    if(e===run.boss)e.stun=e.exposureDuration=Math.max(e.stun,3);
     else{e.wind=0;e.attack=3}
-    heroStrike(e,j===2?1.85:.85,{x:e.x+.2,y:11,z:e.z},shade);
+    heroStrike(e,[1.55,.85,1.95,.72,.96,.72][id],{x:e.x+.2,y:11,z:e.z},art()[4]);
   }
-  waveEffect(p.x,p.z,19,shade,.75);
-  waveEffect(p.x,p.z,11,0xffefd0,.5);
-  sound(155,.72,.17,"triangle",3.4);
-  announce("각성 · "+awakening[j-1],1.7);
+  announce("각성 · "+art()[2],1.7);
 }
 function spiritHud(){
   const h=run.hero;
   show("spirit",!!h);
   if(!h)return;
-  const b=$("spirit"),t=Math.max(h.guard,h.moon,0);
+  const b=$("spirit"),t=Math.max(h.guard,h.moon,h.fury,h.storm,0);
   b.disabled=h.spirit<100||!!run.boss?.arrival||!!run.between;
   b.style.setProperty("--charge",h.spirit+"%");
-  setLabel("spirit",(touch?"":"E · ")+awakening[profile.job-1]+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
+  setLabel("spirit",(touch?"":"E · ")+art()[2]+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.storm>0?"폭풍":h.fury>0?"쇄도":h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
 }
 function heroStrike(enemy,scale,origin,shade){
   const p=run.player,boss=enemy===run.boss;
   const y=boss?guardianCoreHeight(enemy):1;
-  const bonus=profile.gear.reduce((sum,id)=>sum+(id?profile.inventory[id-1]*.04:0),0);
+  const bonus=profile.raids[1]*.04+profile.gear.reduce((sum,id)=>sum+(id?profile.inventory[id-1]*.04:0),0);
   const base=130+level()*9+profile.pulse*22+run.augments.pulse*28;
   const hit=((boss?enemy.max*.071:0)+base)*scale*(1+bonus+profile.ranks[0]*.12+(equipped(1)?.15:0));
   tracer(origin.x,origin.y??1.3,origin.z,enemy.x,y,enemy.z,shade,.21,.052);
@@ -321,32 +394,49 @@ function living(){
   return targets().filter(e=>e.hp>0&&!e.kind).sort((a,b)=>dist(a,run.player)-dist(b,run.player));
 }
 function invoke(){
-  const h=run.hero,p=run.player,j=profile.job,order=orders[j-1],shade=order[4];
+  const h=run.hero,p=run.player,j=profile.job,id=spec(),shade=art()[4];
   const foes=living();
   if(run.between||!foes.length)return;
-  if(j===1&&dist(foes[0],p)>9){announce("성역 · 적에게 9m 이내로 접근해",1.4);return}
+  if(j===1&&!run.boss?.cast&&dist(foes[0],p)>9){announce(art()[0]+" · 적에게 9m 이내로 접근해",1.4);return}
   p.pulse=Math.max(j===3?6:2.8,(j===3?9:7)-profile.pulse*.65-run.augments.pulse*.8-profile.ranks[1]*.4-(equipped(2)?.9:0));
   p.hp=Math.min(p.maxHp,p.hp+10*profile.ranks[2]);
   h.boost=4;
   waveEffect(p.x,p.z,j===1?9:5,shade,.48);
-  sound([0,112,540,315][j],.46,.15,j===2?"sawtooth":"triangle",j===3?2:.34);
+  spellGlyph(id,false,foes[0]);
+  const breaking=!!run.boss?.cast;interruptBoss(run.boss,3);
+  if(id===0)p.dash=0;
+  if(id===1)clearEnemyFire();
+  if(id===3){p.mag[p.slot]=weapons[p.slot].ammo;p.reload=0;gainSpirit(12)}
+  if(id===4)h.twin=2;
+  if(id===5)p.hp=Math.min(p.maxHp,p.hp+24);
   if(j===3){h.moon=Math.max(h.moon,6);h.next=0}
   else{
-    if(j===1)h.guard=Math.max(h.guard,4);
+    if(j===1)h.guard=Math.max(h.guard,id===0?2:5);
     let origin=p;
-    for(const e of j===1?foes.filter(e=>dist(e,p)<=9):foes.slice(0,5)){
-      if(e===run.boss)e.stun=e.exposureDuration=j===1?2.4:1.8;
+    for(const e of j===1?foes.filter(e=>breaking||dist(e,p)<=9):foes.slice(0,5)){
+      if(e===run.boss)e.stun=e.exposureDuration=Math.max(e.stun,j===1?2.4:1.8);
       else{e.wind=0;e.attack=j===1?1.1:2.5}
-      heroStrike(e,j===1?1.25:1,origin,shade);
+      heroStrike(e,[1.46,1,1.14,.88][id],origin,shade);
       if(j===2)origin=e;
     }
   }
-  h.casts++;gainSpirit(14);
+  h.casts++;gainSpirit(profile.raids.every(Boolean)?19:14);
   if(h.casts===3){bank(50,100);announce("의뢰 달성 · 합금 +50　XP +100",2)}
-  else announce(order[1]+"  ·  "+(j===1?"피해 감소":j===2?"연쇄 감전":"정령 소환"),1.1);
+  else if(run.boss?.stun!==3.6)announce(art()[0]+" · "+paths[j-1][id%2][0],1.1);
 }
 function heroStep(dt){
   const h=run.hero,p=run.player;
+  updateGlyphs(dt);
+  if(h.fury>0){h.fury-=dt;p.dash=Math.max(0,p.dash-dt*.3)}
+  if(h.bloom>0){h.bloom-=dt;p.hp=Math.min(p.maxHp,p.hp+dt*8)}
+  if(h.storm>0){
+    h.storm-=dt;h.arc-=dt;
+    if(h.arc<=0){
+      h.arc=1;
+      for(const e of living().slice(0,3))heroStrike(e,.165,p,arts[3][4]);
+      waveEffect(p.x,p.z,10,arts[3][4],.45);
+    }
+  }
   if(h.altar||h.pendingPhase)altarStep(dt);
   if(h.bash){
     if(p.dashTime<=0)h.bash=false;
@@ -370,9 +460,9 @@ function heroStep(dt){
       if(h.twin>0)h.twin--;
       const e=living()[0];
       if(!e)return;
-      const t=run.clock*3,orb={x:p.x+Math.cos(t)*1.3,y:1.9,z:p.z+Math.sin(t)*1.3};
-      burst(orb.x,orb.y,orb.z,orders[2][4],6);
-      heroStrike(e,.155,orb,orders[2][4]);
+      const t=run.clock*3+(spec()===4&&(h.side=!h.side)?Math.PI:0),orb={x:p.x+Math.cos(t)*1.3,y:1.9,z:p.z+Math.sin(t)*1.3};
+      burst(orb.x,orb.y,orb.z,art()[4],6);
+      heroStrike(e,.155,orb,art()[4]);
       p.hp=Math.min(p.maxHp,p.hp+3);
     }
   }
@@ -380,6 +470,90 @@ function heroStep(dt){
 function epilogue(){
   const i=run.index,r=run.hero.route;
   return '<p class="loot">'+fates[i][r+4]+'</p>'+(i===2?'<h3>결말 · '+(profile.history.filter(x=>x===1).length>=2?'모두가 돌아온 아침':'침묵의 새벽')+'</h3>':'');
+}
+const vaults=[
+ ["해저 성채","파도","투구","받는 피해",0x49e4ff,0x092942],
+ ["황혼 회랑","노을","장갑","기술 피해",0xffad4d,0x402033],
+ ["무월 심연","흑월","장화","총기 피해",0xc1a4ff,0x201740]
+];
+const grades=["미획득","희귀","영웅","전설","신화"];
+function statValue(slot,n){
+  return n*[2,4,4][slot];
+}
+function lootLine(i,n){
+  const item=vaults[i];
+  return '<b>'+grades[n]+' · '+item[1]+'의 '+item[2]+'</b><small>'+item[3]+' '+(i===0?"−":"+")+statValue(i,n)+'%</small>';
+}
+function vaultPanel(root){
+  root.innerHTML='<div class="panel-head"><h2>균열 던전</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="saga"><div class="eyebrow">반복 탐험　/　별가루 '+profile.dust+'</div><p>두 구역을 돌파하고 수문장을 처치해. 각 구역에서 해당 던전의 장비를 한 번씩 얻어.</p>'+
+  vaults.map(([title,set,item,stat,tint],i)=>{
+    const n=profile.raids[i],cost=4*(n+1),open=profile.cleared>=i;
+    return '<div class="vault" style="--ink:#'+tint.toString(16)+'">'+emblem(i)+'<div><h3>'+title+'　<small>완료 '+profile.runs[i]+'회</small></h3>'+
+      (n?lootLine(i,n):'<small>'+set+'의 '+item+' · '+stat+'</small>')+
+      '<div class="actions"><button data-vault="'+i+'" '+(open?'':'disabled')+'>'+(open?profile.job?'입장 ↗':'직업 선택':i+'장 완료 필요')+'</button>'+
+      (n&&n<4?'<button data-temper="'+i+'" '+(profile.dust<cost?'disabled':'')+'>승급 · '+cost+' 가루</button>':'')+'</div></div></div>';
+  }).join("")+'<small>최고 등급 자동 장착 · 중복과 교체된 장비는 별가루로 분해<br>보스 보상 영웅 이상 · 신화 확률 10% · 세 부위 수집 시 기술로 각성 +5</small></div>';
+  root.querySelectorAll("[data-vault]").forEach(b=>b.onclick=()=>{
+    if(!profile.job){renderHome("hero");return}
+    mode="dungeon";requestStart(+b.dataset.vault);
+  });
+  root.querySelectorAll("[data-temper]").forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.temper,n=profile.raids[i],cost=(n+1)*4;
+    if(!n||n>=4||profile.dust<cost)return;
+    profile.dust-=cost;profile.raids[i]++;save();vaultPanel(root);
+    root.querySelector("[data-panel-back]").onclick=()=>renderHome("");
+  });
+}
+function dropLoot(boss){
+  const i=run.index,roll=Math.random();
+  const n=boss?(roll<.1?4:roll<.45?3:2):(roll<.04?3:roll<.28?2:1);
+  const old=profile.raids[i],dust=Math.min(old,n);
+  profile.raids[i]=Math.max(old,n);profile.dust+=dust;
+  if(boss)profile.runs[i]++;
+  save();
+  return '<div class="drop tier'+n+'">'+lootLine(i,n)+'<small>'+(n>old?'새 장비 장착':'기존 장비 유지')+(dust?' · 별가루 +'+dust:'')+'</small></div>';
+}
+function vaultBreak(){
+  const root=$("modalbody");
+  root.innerHTML='<div class="saga"><div class="eyebrow">'+vaults[run.index][0]+' · '+run.wave+'구역 돌파</div><h2>균열의 보물</h2>'+dropLoot(false)+'<p>'+(run.wave===1?'다음 구역 · 의무병 호위대':'최종 구역 · '+vaults[run.index][1]+'의 수문장')+'</p><small>이번 탐험에 적용할 축복 선택</small>'+
+    fieldMods.map(m=>'<button class="gem" data-blessing="'+m.key+'">'+m.name+'<small>'+m.desc+'</small></button>').join("")+'</div>';
+  root.querySelectorAll("[data-blessing]").forEach(b=>b.onclick=()=>equipAugment(b.dataset.blessing));
+}
+function vaultEnd(victory){
+  if(screen!=="play")return;
+  screen="result";releaseLook();clearInput();
+  const i=run.index;
+  if(victory)bank(100+50*i,150+60*i);
+  $("modalbody").innerHTML='<div class="saga"><div class="eyebrow">'+vaults[i][0]+'</div><h2>'+(victory?'균열 봉인 성공':'탐험 종료')+'</h2>'+
+    (victory?dropLoot(true):'<p>이미 획득한 전리품은 보관했어.</p>')+
+    '<p>처치 '+run.kills+' · 보유 별가루 '+profile.dust+'</p><div class="actions"><button class="primary" id="again">재도전</button><button id="vaultBack">던전 장비</button></div></div>';
+  setModal(true);$("again").onclick=()=>requestStart(i);$("vaultBack").onclick=()=>enterHome("vault");
+}
+function vaultScenery(i){
+  const [,,,,tint,sky]=vaults[i];
+  scene.fog.color.setHex(sky);scene.fog.density=.038;
+  arena.sky.material.uniforms.horizon.value.setHex(sky);
+  skyLight.color.setHex(tint);skyLight.intensity=.85;
+  artLight.color.setHex(0xb8caff);artLight.intensity=1.26;
+  dawnLight.color.setHex(tint);dawnLight.intensity=1.4;
+  const hall=group(actorLayer);
+  for(const s of [-1,1]){
+    for(const x of [-12,-6,6,12]){
+      const height=6+Math.abs(x)/4;
+      mesh(hall,"mast",0x172333,x,height/2,s*11.9,1.5,height,1.5);
+      mesh(hall,"oct",tint,x,height+.8,s*11.9,.65,1.9,.65,true);
+      for(const y of [.5,height-1])ring(hall,tint,x,y,s*11.9,.82);
+    }
+    box(hall,0x142132,0,5.9,s*12.4,30,.75,1);
+    box(hall,tint,0,5.51,s*12.4,30,.07,1,true);
+  }
+  const gate=ring(hall,tint,0,3.5,-11.7,3.4);gate.rotation.x=0;
+  ring(hall,tint,0,3.5,-11.7,3.15).rotation.x=0;
+  for(let j=0;j<12;j++){
+    const a=j*tau/12;
+    mesh(hall,"oct",tint,Math.cos(a)*3.4,3.5+Math.sin(a)*3.4,-11.7,.32,.82,.34,true).rotation.z=a-1.57;
+  }
+  combineRigidMeshes(hall);
 }
 function readProfile(saved) {
   const data=saved&&typeof saved==="object"?saved:{};
@@ -393,6 +567,7 @@ function readProfile(saved) {
   }
   return {
     ...restoreHero(data,integer),
+    raids:chapters.map((_,i)=>integer(data.raids?.[i],4)),runs:chapters.map((_,i)=>integer(data.runs?.[i],1e7)),dust:integer(data.dust,1e9),
     giftId:/^[A-F0-9]{12}$/.test(data.giftId)?data.giftId:"",receipts:Array.isArray(data.receipts)?data.receipts.filter(x=>/^[A-F0-9]{12}$/.test(x)):[],
     survival:integer(data.survival,1000000),rush:integer(data.rush,1000000),coins:integer(data.coins,1e12),owned,
     loadout:[0,1].map(i=>owned.includes(data.loadout?.[i])&&market[data.loadout[i]].slot===i?data.loadout[i]:i),
@@ -2256,12 +2431,95 @@ function uniformBody(type,heavy=false,k=0){
  return g;
 }
 function buildEnemyModel(type){return uniformBody(type)}
+function regalia(g,k,core,crown){
+  const ink=mode==="dungeon"?vaults[k][4]:[0x56f8df,0xb9a2ff,0xff5226][k];
+  const armor=0x182939;
+  crown.position.set(0,1.62,-.38);
+  const wheel=group(crown);
+  ring(wheel,ink,0,0,0,1.18).rotation.x=0;
+  ring(wheel,0xffde9f,0,0,0,1.085).rotation.x=0;
+  for(let i=0;i<12;i++){
+    const a=i*tau/12;
+    mesh(wheel,"oct",i%3?ink:0xffe1a1,Math.cos(a)*1.21,Math.sin(a)*1.21,0,.09,i%3?.25:.58,.08,true).rotation.z=a-1.57;
+  }
+  const wings=[];
+  for(const sign of [-1,1]){
+    const wing=group(crown);wing.position.set(sign*.36,0,0);wings.push(wing);
+    for(let j=0;j<4+k;j++){
+      const fin=group(wing);
+      fin.position.set(sign*(.28+j*.16),.48-j*.21,-.12*j);
+      fin.rotation.z=-sign*(.58+j*.31);
+      const len=1.26+k*.19-j*.08;
+      mesh(fin,"oct",armor,0,len*.54,0,.42,len,.29);
+      mesh(fin,"oct",ink,0,len*.65,.09,.13,len*.93,.09,true);
+      mesh(fin,"oct",0xf4ce90,0,len*.28,.14,.22,.4,.08,true);
+    }
+    const shoulder=mesh(g,"shell",armor,sign*.37,1.63,.012,.46,.34,.56);
+    shoulder.rotation.z=-sign*.3;
+    mesh(g,"oct",ink,sign*.42,1.66,.32,.2,.25,.1,true);
+  }
+  core.position.set(0,1.97,.24);
+  const eyeRing=ring(core,ink,0,0,0,.225);eyeRing.rotation.x=0;
+  mesh(core,"oct",0xffe5ab,0,0,.04,.22,.12,.08,true);
+  return {wheel,wings,ink};
+}
+function interruptBoss(e,n){
+  if(!e?.cast||e.hp<=0)return;
+  e.cast.hits+=n;
+  if(e.cast.hits<3)return;
+  e.cast=null;
+  clearEnemyFire();
+  e.stun=e.exposureDuration=3.6;e.time=2.4;
+  gainSpirit(22);run.player.pulse=Math.min(run.player.pulse,2);
+  burst(e.x,guardianCoreHeight(e),e.z,e.ink,32);
+  waveEffect(e.x,e.z,8,e.ink,.48);
+  announce("파훼 성공 · 약점 노출 3.6초",1.7);
+  sound(710,.51,.12,"triangle",.18);
+}
+const rites=["광창 처형","봉인의 십자","붉은 초신성"];
+function bossRite(e,p,dt){
+  const k=run.index,t=reduceMotion.matches?0:run.clock;
+  e.wheel.rotation.z=t*(.38+e.phase*.18);
+  e.wheel.scale.setScalar(1+(e.phase-1)*.09+(e.cast?.22:0));
+  e.coreGroup.scale.setScalar(e.cast?1.24+Math.sin(t*12)*.21:e.stun>0?1.4:1);
+  e.wings.forEach((w,i)=>{
+    w.rotation.z=(i?1:-1)*(.25-.14*e.phase+.13*Math.sin(t*2.1));
+    w.rotation.y=(i?1:-1)*(e.cast?-.6:Math.sin(t*1.8)*.21);
+    w.scale.setScalar(.83+e.phase*.13+(e.cast?.23:0));
+  });
+  if(!run.hero)return false;
+  if(!e.cast){
+    e.riteTime=(e.riteTime??4)-dt;
+    if(e.riteTime>0||e.stun>0)return false;
+    e.cast={left:3.2,hits:0};e.riteTime=13-e.phase;
+    sound(92,1,.12,"sawtooth",2.7);
+    announce(rites[k]+" · 기술 또는 약점 3발로 차단",2.3);
+  }
+  const c=e.cast;
+  c.left-=dt;
+  if(c.left>0)return true;
+  e.cast=null;
+  const power=28+k*6,a=Math.atan2(p.x-e.x,p.z-e.z);
+  if(k===0){
+    for(let i=-1;i<=1;i++)hazard("line",p.x+4.5*i,0,1.2,1.12,power,0,32);
+    announce("광창 · 세 줄 사이로 이동",1.4);
+  }else if(k===1){
+    for(const turn of [0,Math.PI/2])hazard("line",p.x,p.z,1.6,1.23,power,a+turn);
+    announce("십자 · 대각선으로 회피",1.5);
+  }else{
+    hazard("disk",p.x,p.z,3.7,1.25,power);
+    for(const s of [-1,1])hazard("ring",p.x,p.z,7+s*1.4,1.8+s*.3,power);
+    announce("초신성 · 중심 이탈 후 고리 회피",1.9);
+  }
+  e.time=2.7;waveEffect(e.x,e.z,16,e.ink,.7);
+  return true;
+}
 function guardianModel(k){
  const g=uniformBody("boss",true,k);actorLayer.add(g);
- const scale=[1.04,1.13,1.21][k];g.scale.setScalar(scale);
+ const scale=[1.24,1.37,1.51][k];g.scale.setScalar(scale);
  const coreGroup=group(g),crown=group(g);
  const legs=[g.getObjectByName("stride-1"),g.getObjectByName("stride1")];
- combineRigidMeshes(g);return {g,coreGroup,crown,scale,legs};
+ const rig=regalia(g,k,coreGroup,crown);combineRigidMeshes(g);return {g,coreGroup,crown,scale,legs,...rig};
 }
 
 let duel=null,mode="story",lobby=null;
@@ -2450,7 +2708,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=38#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=39#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -2800,7 +3058,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=38#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=39#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -2824,6 +3082,7 @@ function renderHome(panel=homePanel) {
   const root=$("panel");
   if(!panel)root.replaceChildren();
   $("hero").textContent=profile.job?orders[profile.job-1][0]+" · 성장 "+spare():"직업 선택";
+  if(panel==="vault")vaultPanel(root);
   if(panel==="hero")heroPanel(root);
   if(panel==="gifts")giftPanel(root);
   if(panel==="duel"&&!lobby)showDuel(root);
@@ -2999,7 +3258,7 @@ function start(index,elite=false) {
     makeArena(index);
   }
   modelGun(0);
-  const maxHp=124+(mode==="story"&&profile.sky[0]?15:0)+profile.armor*26+(level()-1)*7;
+  const maxHp=124+((mode==="story"||mode==="dungeon")&&profile.sky[0]?15:0)+profile.armor*26+(level()-1)*7;
   run={
     index, elite, wave:0, combatants:[], traces:[], bullets:[], hazards:[], sparks:[],
     player:{x:3.8,z:8,hp:maxHp,maxHp,mag:weapons.map(w=>w.ammo),slot:0,reload:0,shot:0,kick:0,spray:0,
@@ -3008,20 +3267,22 @@ function start(index,elite=false) {
     clock:0, between:0, kills:0, reward:0, notice:0, flash:0, shake:0, boss:null, objective:null, radarAt:-1, hudAt:-1, ready:touch, repairs:0,
     augments:{damage:0,pulse:0}
   };
-  if(mode==="story"){
+  if(mode==="story"||mode==="dungeon"){
+    run.vault=mode==="dungeon";
+    if(run.vault)vaultScenery(index);
     if(!profile.job)profile.job=1;
-    run.hero={route:questRoute,seals:0,twin:0,spirit:profile.sky[1]?35:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
+    run.hero={glyphs:[],storm:0,bloom:0,fury:0,route:run.vault?0:questRoute,seals:0,twin:0,spirit:profile.sky[1]?35:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
   }
-  document.querySelector('[data-act="pulse"]').textContent=run.hero?orders[profile.job-1][1]:"펄스";
+  document.querySelector('[data-act="pulse"]').textContent=run.hero?art()[0]:"펄스";
   if(preview?.index===index){
     run.sparkMesh=preview.sparkMesh;
     run.mobileFx=preview.mobileFx;
   }else prepareEffects(run);
   clearInput(); input.yaw=-.12; input.pitch=-.045;
   screen="play"; show("home",false); setModal(false); show("hud",true);
-  $("sector").textContent=chapters[index].area+(elite?" · 정예":"");
+  $("sector").textContent=run.vault?vaults[index][0]:chapters[index].area+(elite?" · 정예":"");
   sound(190,.34,.12,"triangle",2.2);
-  if(mode==="story")advance();else challengeWave(); poseCamera(0);
+  if(run.hero)advance();else challengeWave(); poseCamera(0);
   if(touch){
     weaponAudio();
     warmEncounterAssets(run);
@@ -3166,8 +3427,10 @@ function releaseEffects(assets){
 const spawnPoints=[[-11.1,-6.15],[11.1,-6.15],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
 function advance() {
   run.wave++; run.between=0;
+  if(run.vault&&run.wave===3)run.wave=4;
+  if(run.hero)run.hero.storm=run.hero.bloom=run.hero.fury=0;
   if(run.hero){run.hero.bash=false;run.hero.twin=0;run.player.pulse=0;run.hero.moon=run.hero.eclipse=run.hero.guard=run.hero.boost=0}
-  installGoal(run.wave===1?{kind:run.hero.route===1?"recover":"destroy",points:[[-9,-1],[9,-1]]}:chapters[run.index].goals[run.wave-1]);
+  installGoal(run.vault?null:run.wave===1?{kind:run.hero.route===1?"recover":"destroy",points:[[-9,-1],[9,-1]]}:chapters[run.index].goals[run.wave-1]);
   if(run.wave===4){
     const chapter=chapters[run.index];
     const hp=Math.round(chapter.hp*(run.elite?1.30:1)*(run.hero?.route===2?.8:1));
@@ -3175,18 +3438,18 @@ function advance() {
     if(run.reserveBoss){ actorLayer.add(model.g); run.reserveBoss=null; }
     const enemy={...model,x:0,z:-7.1,hp,max:hp,phase:1,time:2.1,attack:0,stun:0,flash:0};
     run.boss=enemy;
-    beginBossArrival(enemy,chapter);
+    beginBossArrival(enemy,run.vault?{boss:vaults[run.index][1]+"의 수문장",color:vaults[run.index][4]}:chapter);
   }else{
-    const baseline=chapters[run.index].rounds[run.wave-1];
+    const baseline=run.vault?(run.wave===1?["shield","runner","sniper","runner","sentry"]:["medic","sentry","shield","runner","sniper","shield"]):chapters[run.index].rounds[run.wave-1];
     const list=run.elite?[...baseline,run.wave===2?"medic":"sniper"]:baseline;
-    const boost=1.26+run.index*.18+(run.wave-1)*.09+(run.elite?.27:0);
+    const boost=(run.vault?1.75:1.26)+run.index*.18+(run.wave-1)*.09+(run.elite?.27:0);
     run.combatants=list.map((type,i)=>{
       const [x,z]=(i>=spawnPoints.length?[4.5,-10.2]:spawnPoints[(i+run.wave-1)%spawnPoints.length]);
       const hp=Math.round(foes[type].hp*boost);
       const g=ordinaryModel(type); g.position.set(x,0,z);
       return {type,x,z,hp,max:hp,g,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")],stride:0,strafe:i%2?1:-1,attack:.9+i*.22,flash:0,wind:0};
     });
-    announce(run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
+    announce(run.vault?vaults[run.index][0]+" · "+run.wave+"구역":run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
   }
 }
 function beginBossArrival(boss,chapter){
@@ -3213,7 +3476,7 @@ function stepBossArrival(boss,dt){
   arrival.elapsed=Math.min(arrival.duration,arrival.elapsed+dt);
   const progress=arrival.elapsed/arrival.duration;
   const landing=1-Math.pow(1-progress,2);
-  const shade=chapters[run.index].color;
+  const shade=boss.ink;
   arrival.halo.scale.setScalar(.72+landing*.44);
   arrival.beam.scale.y=5.1*(1-progress)+.22;
   boss.g.position.y=0;boss.g.position.z=boss.z-(reduceMotion.matches?0:2.4*(1-landing));
@@ -3365,6 +3628,7 @@ function bank(credit,xp,defer=false) {
   }
 }
 function finish(victory) {
+  if(run.vault)return vaultEnd(victory);
   if(mode!=="story")return endMatch(mode==="survival"?"생존전 종료":"작전 종료");
   if(screen!=="play") return;
   const { index,clock,kills,reward,elite } = run;
@@ -3424,7 +3688,7 @@ function offerAugment() {
   screen="upgrade"; releaseLook();
   clearInput();
   if(run.wave===2)run.player.hp=Math.min(run.player.maxHp,run.player.hp+run.player.maxHp*.3);
-  camp();$("modalbody").scrollTop=0;
+  if(run.vault)vaultBreak();else camp();$("modalbody").scrollTop=0;
   setModal(true);
   stageGuardian();
 }
@@ -3613,7 +3877,7 @@ function harm(value) {
   const p=run.player;
   if(p.dashTime>0||screen!=="play") return;
   const h=run.hero;
-  if(h)value*=(h.guard>0?.4:1)*(equipped(3)?.85:1);
+  if(h)value*=(1-profile.raids[0]*.02)*(h.guard>0?.4:1)*(equipped(3)?.85:1);
   p.hp=Math.max(0,p.hp-value*(1-profile.armor*.055));
   if(h&&p.hp&&h.retaliate<=0&&(profile.job===1||equipped(4))){
     h.retaliate=1.2;
@@ -3640,7 +3904,7 @@ function damage(enemy, amount, weak=false) {
   if(boss) save();
   if(boss){
     burst(enemy.x,3,enemy.z,0xffad67,42); waveEffect(enemy.x,enemy.z,13,0xffbc7a,.65);
-    removeAltar();
+    enemy.cast=null;removeAltar();
     run.between=1.1; run.shake=.9;
     clearEnemyFire();
     return;
@@ -3704,9 +3968,11 @@ function fire(aim) {
     const limit=enemy.max*(p.slot===0?.026:.057)*(enemy.stun>0?1.32:1);
     damageValue=Math.min(damageValue,limit)*protection;
   }
+  if(run.hero)damageValue*=1+profile.raids[2]*.04;
   if(run.hero?.boost>0&&equipped(6))damageValue*=1.6;
   const remaining=enemy.hp;
   if(enemy===run.boss)gainSpirit(weak?3:1);
+  if(weak&&enemy===run.boss)interruptBoss(enemy,1);
   damage(enemy,damageValue,weak);
   const impactType=weak?"core":armored?"armor":"body";
   shotImpact(impactType);
@@ -4181,6 +4447,7 @@ function bossStep(dt) {
   const phase=run.hero?Math.min(e.phase+1,targetPhase):targetPhase;
   if(phase>e.phase){
     p.charges=Math.min(3,p.charges+1);
+    e.cast=null;e.riteTime=3.8;
     e.phase=phase; e.time=1.65; e.stun=e.exposureDuration=.8; run.shake=.55;
     clearEnemyFire();
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
@@ -4188,6 +4455,7 @@ function bossStep(dt) {
     sound(68,.6,.16,"sawtooth",2.5);
     spawnAltar(phase);
   }
+  if(bossRite(e,p,dt))return;
   guardPosition(e,p,dt);
   // Ground marks are fixed at cast time throughout the arena, including behind cover.
   e.salvo=(e.salvo??3.4)-dt;
@@ -4300,7 +4568,7 @@ function updateHud(includeRadar=true) {
     const waiting=d.host&&d.users.some(u=>!u.out&&!d.ready.has(u.id));
     setLabel("objective",waiting?"전장 준비 "+d.ready.size+" / "+(2*d.size):d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
-  else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"지휘관의 헬멧을 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
+  else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"지휘관의 헬멧을 조준"):`교전 ${run.wave}/${run.vault?2:3} · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
   if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
   if(mode==="rush")setLabel("sector","보스 러시 "+run.stage+" / 3");
@@ -4320,9 +4588,14 @@ function updateHud(includeRadar=true) {
     setLabel("objective","✦ "+a.task+" · "+Math.ceil(a.time)+"초");
     updateGoalMarkers(a.marker);
   }else show("bearing",false);
+  show("rite",!!boss?.cast);
+  if(boss?.cast){
+    setLabel("riteName",rites[run.index]+" · Q / E 또는 약점 "+boss.cast.hits+"/3 · "+boss.cast.left.toFixed(1)+"초");
+    $("riteTime").style.transform="scaleX("+boss.cast.left/3.2+")";
+  }
   show("bossbar",!!boss);
   if(boss){
-    setLabel("bossname",chapters[run.index].boss+" · "+Math.ceil(boss.hp).toLocaleString("ko-KR"));
+    setLabel("bossname",(run.vault?vaults[run.index][1]+"의 수문장":chapters[run.index].boss)+" · "+Math.ceil(boss.hp).toLocaleString("ko-KR"));
     const winding=!boss.arrival&&boss.hp>0&&boss.time<=.68&&boss.stun<=0;
     setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 약점 노출":winding?" · 충전":bossProtection(boss,p)<.95?" · 원거리 방어":""}`);
     const bar=$("bossbar"),state=boss.stun>0?"open":winding?"charging":String(boss.phase);
@@ -4333,7 +4606,7 @@ function updateHud(includeRadar=true) {
   }
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
-  setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+orders[profile.job-1][1]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
+  setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+art()[0]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
   setLabel("auto",duel?"오토 제한":input.auto?"오토 ON":"오토 OFF");
@@ -4895,6 +5168,7 @@ instantAction($("auto"),toggleAuto);
 $("gifts").onclick=()=>renderHome("gifts");
 $("versus").onclick=()=>renderHome("duel");
 $("extra").onclick=()=>renderHome("modes");
+$("vault").onclick=()=>renderHome("vault");
 $("hero").onclick=()=>renderHome("hero");
 $("deploy").onclick=()=>{
   if(touch&&homePanel!=="deploy") weaponAudio();

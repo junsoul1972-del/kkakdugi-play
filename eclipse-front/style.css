@@ -188,3 +188,18 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 
 #hud .mission #radar{top:calc(100% + 6px);left:-2px;pointer-events:none}
 @media(max-height:480px){#hud .mission #radar{width:4.4rem}}
+#vault{border-color:#c3a0ff;background:linear-gradient(110deg,#34224f,#192535);color:#e1cdff}
+.talent-card,.vault,.drop{padding:12px;margin:10px 0;border:1px solid #405466;border-left:3px solid var(--ink,#d5b9ff);background:linear-gradient(106deg,#22304a,#0b1723);border-radius:5px;color:var(--ink,#d5b9ff)}
+.talent-card{display:grid;grid-template-columns:1fr 1fr;gap:9px;font-size:13px}
+.vault{display:flex;gap:16px;align-items:center}
+.vault svg{width:44px;flex:none;filter:drop-shadow(0 0 7px currentColor)}
+.vault h3{margin:0 0 4px}.vault h3 small{display:inline}
+.vault .actions{margin-top:7px;flex-wrap:wrap}
+.vault button{padding:6px 12px}
+.tier1{--ink:#7ddcff}.tier2{--ink:#cd9aff}.tier3{--ink:#ffcc63}.tier4{--ink:#ff897a}
+#bossbar #rite{display:block;margin-top:6px;color:#ffddaa;background:#35130fd9;padding:5px 8px;border:1px solid #ba6651}
+#bossbar #rite[hidden]{display:none}
+#bossbar #riteName{font-size:clamp(10px,1.25vw,14px)}
+#riteTime{background:#ff986a;transform-origin:left}
+#bossbar #rite .track{height:4px;width:100%}
+@media(max-width:620px){.vault svg{width:29px}.vault{gap:10px}}
