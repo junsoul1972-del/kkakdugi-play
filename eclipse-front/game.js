@@ -13,13 +13,13 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const tau = Math.PI * 2;
 const chapters = [
-  { area:"폐쇄 교량", boss:"중간 보스 · 황혼 감시자", hp:960, color:0x58f6cd, reward:140, par:120,
+  { area:"폐쇄 교량", boss:"중간 보스 · 황혼 감시자", hp:28800, color:0x58f6cd, reward:140, par:120,
     rounds:[["runner","runner","sentry"],["shield","runner","sentry","runner"],["sentry","shield","runner","runner","sniper"]],
     goals:[null,{kind:"hold",points:[[5.8,4.2]]},{kind:"recover",points:[[-11,-4],[10,1]]}] },
-  { area:"검은 성소", boss:"파이널 보스 · 일식 수호자", hp:1320, color:0x64f4e2, reward:240, par:160,
+  { area:"검은 성소", boss:"파이널 보스 · 일식 수호자", hp:39600, color:0x64f4e2, reward:240, par:160,
     rounds:[["shield","sniper","shield","runner"],["runner","sentry","medic","runner","shield"],["shield","runner","sniper","sentry","medic","shield"]],
     goals:[null,{kind:"destroy",points:[[-9,-1],[9,-1]]},{kind:"hold",points:[[0,-5]]}] },
-  { area:"일식 심장부", boss:"극대노 파이널 보스 · 일식 수호자", hp:1720, color:0xff704a, reward:400, par:200,
+  { area:"일식 심장부", boss:"극대노 파이널 보스 · 일식 수호자", hp:51600, color:0xff704a, reward:400, par:200,
     rounds:[["runner","runner","sniper","sentry","medic"],["shield","shield","medic","runner","runner","sniper"],["runner","shield","sentry","medic","sniper","runner","sentry"]],
     goals:[null,{kind:"recover",points:[[-12,-4],[9,1],[0,-7]]},{kind:"destroy",points:[[-11,-3],[11,-3],[0,-7]]}] }
 ];
@@ -34,6 +34,27 @@ const weapons = [
   { name:"L-9 정밀 권총", ammo:10, delay:.283, power:41, reload:1.08, spread:.026, recoil:.19, range:25, color:0x8bf2ff,
     pattern:[0,.29,-.18,.33] }
 ];
+const standardGuns=weapons.slice();
+const market=[
+  {slot:0,price:0,gun:standardGuns[0]},
+  {slot:1,price:0,gun:standardGuns[1]},
+  {slot:0,price:90,gun:{...weapons[0],name:"R-32 돌격소총",ammo:36,power:34,delay:.091,reload:1.45,color:0xffb85d}},
+  {slot:1,price:160,gun:{...weapons[1],name:"M-8 중권총",ammo:8,power:158,delay:.36,reload:1.32,color:0xe3d3a6}},
+  {slot:0,price:320,gun:{...weapons[0],name:"K-60 지원화기",ammo:68,power:62,delay:.084,reload:2.54,spread:.083,color:0xefa766}},
+  {slot:0,price:560,gun:{...weapons[0],name:"H-20 전투소총",ammo:24,power:138,delay:.132,reload:1.69,spread:.036,color:0xf6d494}}
+];
+function equipMarket(){
+  for(const slot of [0,1]) weapons[slot]=market[profile.loadout[slot]].gun;
+}
+function purchase(id){
+  const item=market[id];
+  if(!item||screen!=="home") return;
+  if(!profile.owned.includes(id)){
+    if(profile.coins<item.price) return;
+    profile.coins-=item.price;profile.owned.push(id);
+  }
+  profile.loadout[item.slot]=id;equipMarket();save();renderHome("shop");
+}
 const mods = [
   { key:"weapon", name:"무기 초월", desc:"단계마다 총기 피해 +17%", price:90, max:5 },
   { key:"armor", name:"장갑판 강화", desc:"단계마다 최대 체력 +26, 받는 피해 감소", price:75, max:5 },
@@ -55,11 +76,11 @@ const relics = [
   { name:"검은 광륜", desc:"대시를 쓰면 펄스 재사용 시간 1.2초 단축" }
 ];
 const foes = {
-  runner:{ label:"추적 드론", hp:60, speed:4.5, color:0xff7959, size:.66 },
-  sentry:{ label:"사격 포탑", hp:73, speed:1.8, color:0xffb657, size:.82 },
+  runner:{ label:"돌격병", hp:60, speed:4.5, color:0xff7959, size:.66 },
+  sentry:{ label:"소총병", hp:73, speed:1.8, color:0xffb657, size:.82 },
   shield:{ label:"방패병", hp:105, speed:2.8, color:0xb39cff, size:.95 },
-  sniper:{ label:"열선 저격기", hp:67, speed:2.1, color:0xff6659, size:.79 },
-  medic:{ label:"수리 드론", hp:84, speed:3.1, color:0x75f7c3, size:.72 },
+  sniper:{ label:"저격수", hp:67, speed:2.1, color:0xff6659, size:.79 },
+  medic:{ label:"의무병", hp:84, speed:3.1, color:0x75f7c3, size:.72 },
   relay:{ label:"억제기", hp:82, speed:0, color:0xc0a5ff, size:.82 }
 };
 const keys = new Set();
@@ -75,18 +96,21 @@ function readProfile(saved) {
   const data=saved&&typeof saved==="object"?saved:{};
   const integer=(value,max)=>Number.isSafeInteger(value)?clamp(value,0,max):0;
   const record=values=>chapters.map((_,i)=>integer(values?.[i],86400)||null);
+  const owned=market.map((_,i)=>i).filter(i=>i<2||Array.isArray(data.owned)&&data.owned.includes(i));
   const cleared=integer(data.cleared,chapters.length), distinctions={};
   for(let i=0;i<chapters.length;i++){
     const savedMedals=data.distinctions?.[i];
     if(Array.isArray(savedMedals)) distinctions[i]=medals.filter(medal=>savedMedals.includes(medal));
   }
   return {
+    coins:integer(data.coins,1e12),owned,
+    loadout:[0,1].map(i=>owned.includes(data.loadout?.[i])&&market[data.loadout[i]].slot===i?data.loadout[i]:i),
     cleared,distinctions,best:record(data.best),eliteBest:record(data.eliteBest),
     xp:integer(data.xp,Number.MAX_SAFE_INTEGER/4),credits:integer(data.credits,Number.MAX_SAFE_INTEGER/4),
     weapon:integer(data.weapon,5),armor:integer(data.armor,5),pulse:integer(data.pulse,5),
     talent:talents.some(perk=>perk.key===data.talent)?data.talent:"",
     relic:Number.isInteger(data.relic)&&data.relic>=0&&data.relic<cleared?data.relic:-1,
-    muted:data.muted===true,autoAim:typeof data.autoAim==="boolean"?data.autoAim:null
+    economy:data.economy===true,muted:data.muted===true,autoAim:typeof data.autoAim==="boolean"?data.autoAim:null
   };
 }
 let profile=readProfile();
@@ -94,6 +118,7 @@ try {
   const raw=localStorage.getItem("eclipse-front-save-v1");
   if(raw) try { profile=readProfile(JSON.parse(raw)); } catch {}
 } catch { persistenceAvailable=false; }
+equipMarket();
 input.auto=profile.autoAim??touch;
 let savePending=false;
 function flushReward(){
@@ -403,9 +428,9 @@ function ring(parent, shade, x,y,z, radius) {
 function group(parent) { const g=new T.Group(); parent.add(g); return g; }
 function init3D() {
   const canvas=$("world");
-  const options={canvas,antialias:!touch,alpha:false,powerPreference:"high-performance"};
+  const options={canvas,antialias:true,alpha:false,powerPreference:"high-performance"};
   if(touch){
-    const context=canvas.getContext("webgl2",{antialias:false,alpha:false,depth:true,stencil:false,
+    const context=canvas.getContext("webgl2",{antialias:true,alpha:false,depth:true,stencil:false,
       powerPreference:options.powerPreference,desynchronized:false});
     if(context) options.context=context;
   }
@@ -419,7 +444,7 @@ function init3D() {
   // Allocate the opening buffer only once, at the actual viewport size.
   // Start at native CSS resolution on phones. Spend extra pixels on
   // supersampling once presentation has demonstrated headroom.
-  mobileRatio=Math.min(devicePixelRatio,touch?Math.min(1,mobileCeiling(540000)):1.65);
+  mobileRatio=Math.min(devicePixelRatio,touch?mobileCeiling(profile.economy?850000:2150000):2);
   renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -477,7 +502,7 @@ function resize() {
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   const size=renderer.getSize(new T.Vector2());
   if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight,false);
-  if(touch) fitCombatViewport();
+  if(touch){mobileRatio=Math.min(devicePixelRatio,mobileCeiling(profile.economy?850000:2150000));renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);fitCombatViewport();}
 }
 // Keep the allocated drawing buffer on downshifts. The same number of
 // pixels as setPixelRatio is rendered into its bottom-left corner. Scale
@@ -495,8 +520,8 @@ function fitCombatViewport(){
   canvas.style.transform=w===canvas.width&&h===canvas.height?"none":
     `scale(${canvas.width/w},${canvas.height/h})`;
 }
-function mobileCeiling(pixels=940000){
-  return Math.min(1.55,Math.max(.78,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
+function mobileCeiling(pixels=profile.economy?1150000:3000000){
+  return Math.min(profile.economy?1.45:2.5,Math.max(profile.economy?.86:1,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
 }
 function adjustMobileResolution(frameTime) {
   if(!touch||frameTime<=0||frameTime>500) return;
@@ -517,7 +542,7 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Raster work scales with area. Estimate the new linear scale once
     // instead of cycling through several intermediate framebuffer sizes.
-    const floor=slowWindows>=3||average>=35?.64:.78;
+    const floor=Math.min(devicePixelRatio,profile.economy?.82:mobileCeiling(1550000));
     const lower=Math.max(floor,mobileRatio*Math.sqrt(20/average));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
@@ -1510,13 +1535,22 @@ function attachHands(g){
 function modelGun(slot) {
   held.clear();
   const tier=profile.weapon>=4?2:profile.weapon>=2?1:0;
-  const id=slot+":"+tier;
+  const id=slot+":"+tier+":"+profile.loadout[slot];
   if(weaponRigs.has(id)){
     gunRig=weaponRigs.get(id); held.add(gunRig.g); return;
   }
   const g=group(held), magazine=group(g), action=group(g);
   const data=slot===0?rifleModel(g,magazine,action):pistolModel(g,magazine,action);
   finishWeapon(g,action,slot,tier);
+  const variant=profile.loadout[slot];
+  if(variant>=2){
+    const finish=[0,0,0x9b693d,0x947e58,0x485a3f,0x7c4940][variant];
+    for(const sign of [-1,1]){
+      const trim=mesh(g,"bevel",finish,sign*(slot?.027:.043),slot?.024:.012,slot?-.071:-.18,.012,.038,slot?.118:.25);
+      trim.material=textured(finish,true);
+    }
+    if(variant===4) mesh(magazine,"post",0x3e4740,0,-.135,-.10,.168,.14,.168).rotation.z=Math.PI/2;
+  }
   const gauge=instrumentWeapon(g,action,slot,tier);
   const flash=group(g); flash.position.set(0,slot===0?.018:.056,data.muzzle);
 
@@ -1760,208 +1794,87 @@ function ordinaryModel(type) {
   const enemy=enemyTemplate(type).clone();
   actorLayer.add(enemy); return enemy;
 }
-function buildEnemyModel(type) {
-  const f=foes[type], g=new T.Group();
-  if(type==="medic"){
-    mesh(g,"hull",0x48645e,0,.88,0,1.1,.86,1.1);
-    mesh(g,"sphere",f.color,0,.94,.18,.48,.48,.48,true);
-    for(const side of [-1,1]){
-      const arm=mesh(g,"hull",0x829992,side*.64,.93,-.12,.62,.42,1.05);
-      arm.rotation.z=-side*.36;
-      shell(g,f.color,side*.68,1.02,.16,.21,.06,.30,true);
-    }
-  }else if(type==="sniper"){
-    mesh(g,"post",0x596568,0,.35,0,1.04,.68,1.04);
-    const barrel=mesh(g,"post",0x263238,0,.99,.40,.179,1.37,.179);
-    barrel.rotation.x=Math.PI/2;
-    mesh(g,"hull",0x677b87,0,.89,-.03,1.1,.65,1.12);
-    for(const side of [-1,1]){
-      shell(g,0x46545c,side*.36,.44,.35,.18,.55,.85).rotation.z=-side*.26;
-      shell(g,f.color,side*.24,.99,.38,.09,.07,.32,true);
-    }
-  }else if(type==="runner"){
-    mesh(g,"hull",0x55666f,0,.85,0,1.22,.74,1.22);
-    for(const side of [-1,1]){
-      shell(g,0x26373f,side*.54,.82,0,.35,.25,.65);
-      shell(g,f.color,side*.69,.84,.1,.05,.14,.33,true);
-    }
-  }else if(type==="sentry"){
-    mesh(g,"post",0x182a34,0,.31,0,1.14,.62,1.14);
-    shell(g,0x666760,0,.92,0,1.08,.61,.76);
-    for(const side of [-1,1]) mesh(g,"post",0x242c35,side*.36,.89,.5,.15,.66,.16).rotation.x=Math.PI/2;
-  }else{
-    for(const side of [-1,1]){
-      mesh(g,"mast",0x354254,side*.28,.48,0,.43,.86,.52);
-      shell(g,0x5d5e74,side*.59,1.17,.05,.4,.57,.6);
-    }
-    shell(g,0x3e3c54,0,1.09,0,.79,.78,.6);
-    mesh(g,"hull",0x6b7184,0,1.72,.03,.56,.42,.52);
-    mesh(g,"mast",0x131f28,0,1.52,0,.38,.26,.38);
-    shell(g,0x273038,0,1.689,.23,.53,.213,.42);
-    shell(g,0x899495,0,1.852,.111,.59,.128,.55).rotation.x=.14;
-    for(const sign of [-1,1]){
-      shell(g,0x535e6c,sign*.195,1.17,.313,.39,.44,.155).rotation.z=sign*.23;
-      mesh(g,"mast",0x313c4b,sign*.59,.755,.15,.34,.42,.36).rotation.x=-.38;
-      mesh(g,"hull",0x2a333d,sign*.59,.619,.27,.335,.26,.34);
-      shell(g,0x5c6a78,sign*.28,.338,.239,.352,.334,.241).rotation.x=-.21;
-      hardware(g,"knee joint",0x23303d,sign*.28,.55,.416,.143,.084);
-      hardware(g,"knee pin",0x8f9999,sign*.28,.55,.47,.078,.043);
-      shell(g,0x222937,sign*.28,.084,.229,.50,.151,.635);
-      for(let j=0;j<3;j++)inlay(g,0x172331,sign*.217,1.145-.047*j,.402,.195,.023,.022,false).rotation.z=sign*.23;
-    }
-    for(let j=0;j<3;j++)shell(g,0x27323b,0,.99-j*.122,.306,.35,.099,.116);
-  }
-  if(type!=="shield"){
-    for(const side of [-1,1]){
-      const turbine=mesh(g,"post",0x243744,side*.433,1.029,.035,.37,.132,.415);
-      turbine.rotation.z=-side*.17;
-      mesh(g,"post",0x73858a,side*.433,1.104,.035,.303,.038,.327).rotation.z=-side*.17;
-      mesh(g,"post",0x13232c,side*.433,1.135,.035,.231,.03,.259).rotation.z=-side*.17;
-      for(let j=0;j<3;j++)shell(g,0x162834,side*.31,.83+.047*j,.529-j*.021,.182,.022,.044).rotation.y=side*.49;
-    }
-    shell(g,0x1a2733,0,1.02,.46,.52,.215,.199);
-    shell(g,0x73858a,0,1.15,.38,.49,.083,.34).rotation.x=.16;
-  }
-  const eye=type==="shield"?1.71:1.02;
-  const rim=hardware(g,"enemy sensor rim",0x738891,0,eye,.46,.145,.105);
-  rim.scale.x=1.35; rim.scale.y=.68;
-  mesh(g,"sphere",f.color,0,eye,.53,.25,.132,.115,true);
-  mesh(g,"ring",0x202c33,0,eye,.54,.174,.094,.35);
-  mesh(g,"sphere",0xfff6cf,-.028,eye+.012,.599,.061,.044,.022,true);
-  for(const sign of [-1,1]){
-    const x=sign*(type==="shield"?.59:.47);
-    hardware(g,"ceramic hub",0x263742,x,.91,.393,.119,.071);
-    hardware(g,"steel hub",0x92a8ae,x,.91,.436,.083,.034);
-    hardware(g,"sealed hub",0x24292e,x,.91,.458,.049,.02);
-    if(type==="runner"||type==="medic"){
-      mesh(g,"post",0x213341,sign*.58,.68,-.05,.325,.22,.38);
-      mesh(g,"post",f.color,sign*.58,.568,-.05,.285,.031,.32,true);
+// Curved profiles in local space, with variable elliptical cross sections.
+function profileShell(parent,shade,rows,metal=true,sides=touch?12:20){
+  const pos=[],uv=[],idx=[];
+  for(let i=0;i<rows.length;i++){
+    const [y,w,d,x=0,z=0]=rows[i];
+    for(let j=0;j<=sides;j++){
+      const t=j*tau/sides;
+      pos.push(x+w*Math.sin(t),y,z+d*Math.cos(t));uv.push(j/sides,i/(rows.length-1));
+      if(i&&j){const b=i*(sides+1)+j,a=b-sides-1;idx.push(a-1,a,b,b,b-1,a-1)}
     }
   }
-  refineEnemyArmor(g,type,f.color);
-  g.traverse(part=>{
-    if(part.isMesh&&!part.material.isMeshBasicMaterial&&part.scale.lengthSq()>.26)
-      part.material=textured(part.material.color.getHex(),true);
-  });
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
+  const m=new T.Mesh(geo,textured(shade,metal));parent.add(m);return m;
+}
+function suitPart(g,shade,a,b,r,d=r){
+  const axis=new T.Vector3(...b).sub(new T.Vector3(...a)),l=axis.length();
+  const item=profileShell(g,shade,[[0,.01,.01],[.08*l,r*.76,d*.78],[l*.29,r,d],[l*.7,r*.9,d*.93],[.96*l,r*.64,d*.68],[l,.01,.01]],true, touch?8:12);
+  item.position.set(...a);item.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize());return item;
+}
+function buildEnemyModel(type){
+  const g=new T.Group(),shield=type==="shield",medic=type==="medic",fast=type==="runner",sniper=type==="sniper";
+  const coat={runner:0x77513e,medic:0x697763,shield:0x495563,sentry:0x706552,sniper:0x454e40}[type];
+  const dark=0x222528,steel=0x52585a,hide=0x46392f,accent=foes[type].color;
+  const pad=(col,x,y,z,w,h,d)=>mesh(g,"hull",col,x,y,z,w,h,d);
+  profileShell(g,coat,[[.69,.09,.09],[.78,.227,.159],[.96,.178,.147],[1.19,.222,.155],[1.39,.265,.146],[1.47,.147,.11],[1.48,.06,.06]],false);
+  profileShell(g,dark,[[.94,.17,.145],[.99,.213,.172],[1.34,.255,.20],[1.41,.19,.154],[1.42,.11,.13]]);
+  profileShell(g,coat,[[1.01,.16,.117,0,.077],[1.10,.194,.123,0,.076],[1.31,.18,.128,0,.081],[1.385,.123,.105,0,.06]],false);
+  for(let j=-2;j<=2;j++){
+    const pouch=mesh(g,"bevel",hide,j*.079,.999,.204-Math.abs(j)*.018,.072,.148,.076);
+    pouch.rotation.y=j*.17;
+    mesh(g,"shell",steel,j*.079,1.026,.244-Math.abs(j)*.018,.052,.015,.008);
+  }
+  const pack=mesh(g,"bevel",medic?0x7d8270:coat,0,1.192,-.198,.393,.437,.215);pack.material=textured(coat,false);
+  for(const s of [-1,1]){
+    const leg=group(g);leg.name="stride"+s;leg.position.set(.114*s,.84,0);
+    const shift=s*.087;
+    suitPart(leg,coat,[0,.036,0],[s*.051,-.411,shift+.05],.124,.131);
+    suitPart(leg,coat,[s*.051,-.36,shift+.05],[s*.089,-.784,shift-.05],.098,.11);
+    mesh(leg,"hull",dark,s*.055,-.406,shift+.126,.171,.191,.09);
+    mesh(leg,"hull",steel,s*.055,-.392,shift+.154,.134,.114,.06);
+    mesh(leg,"bevel",coat,s*.124,-.215,shift,.104,.16,.158);
+    mesh(leg,"hull",dark,s*.087,-.758,shift+.019,.177,.153,.304);
+    mesh(leg,"shell",0x191b1b,s*.087,-.812,shift+.029,.16,.051,.254);
+    suitPart(leg,hide,[s*.084,-.719,shift-.03],[s*.080,-.568,shift-.035],.097);
+    const elbow=[s*.36,1.025,s>0?.012:.123],hand=s>0?[.134,1.183,.345]:[-.066,1.166,.557];
+    suitPart(g,coat,[s*.211,1.405,-.022],elbow,.106,.118);
+    suitPart(g,coat,elbow,hand,.089,.082);
+    pad(dark,...hand,.139,.118,.16);
+    pad(steel,s*.282,1.339,-.014,.198,.197,.268);
+    suitPart(g,hide,[s*.143,1.435,.071],[s*.179,1.099,.185],.032,.024);
+    mesh(g,"shell",accent,s*.303,1.343,.125,.079,.021,.017,true);
+  }
+  pad(dark,0,1.495,0,.193,.206,.18);
+  profileShell(g,hide,[[1.389,.108,.089],[1.436,.169,.147],[1.498,.139,.14],[1.53,.105,.105]],false);
+  profileShell(g,0x2a2b29,[[1.473,.07,.085,0,.035],[1.515,.106,.113,0,.047],[1.603,.132,.143,0,.018],[1.714,.119,.129],[1.765,.036,.058]],false);
+  profileShell(g,sniper?coat:steel,[[1.621,.154,.179,0,-.016],[1.649,.166,.195],[1.71,.157,.172],[1.775,.122,.136],[1.809,.058,.07],[1.815,.001,.001]]);
+  for(const s of [-1,1]){
+    pad(dark,.144*s,1.609,-.025,.059,.145,.102);
+    pad(0x13191b,.061*s,1.615,.144,.135,.067,.067);
+    pad(0x566468,.061*s,1.622,.158,.104,.035,.048);
+    pad(steel,.083*s,1.538,.124,.054,.064,.052);
+  }
+  mesh(g,"shell",dark,0,1.672,.178,.076,.067,.028);
+  if(sniper) profileShell(g,coat,[[.53,.303,.088,0,-.254],[1.18,.341,.132,0,-.185],[1.48,.245,.125,0,-.137],[1.74,.16,.093,0,-.105]],false);
+  if(medic){for(const [w,h] of [[.136,.038],[.038,.136]])mesh(g,"shell",accent,0,1.319,.215,w,h,.016,true)}
+  const gun=group(g);gun.position.set(.074,1.22,.36);gun.rotation.y=-.27;gun.rotation.x=fast?.5:.07;
+  mesh(gun,"bevel",dark,0,0,0,.087,.109,.452);
+  mesh(gun,"post",steel,0,.01,.264,.063,sniper?.62:.386,.063).rotation.x=Math.PI/2;
+  mesh(gun,"post",dark,0,.01,sniper?.56:.44,.079,.118,.079).rotation.x=Math.PI/2;
+  mesh(gun,"shell",dark,0,-.102,.05,.062,.171,.096).rotation.x=.22;
+  mesh(gun,"post",dark,0,.085,-.027,.069,sniper?.205:.1,.069).rotation.x=Math.PI/2;
+  if(shield){
+    const plate=profileShell(g,steel,[[.39,.18,.034],[.47,.315,.054],[1.35,.315,.055],[1.435,.215,.037]]);
+    plate.position.set(-.31,0,.624);plate.rotation.y=-.23;
+    for(let i=-2;i<=2;i++) mesh(g,"shell",dark,-.31+i*.093,1.257,.686+i*.022,.068,.065,.018);
+    mesh(g,"shell",accent,-.31,.65,.683,.24,.029,.022,true);
+  }
   return g;
 }
-function refineEnemyArmor(g,type,shade) {
-  const ceramic=0x789092, charcoal=0x263940;
-  if(type==="shield"){
-    const shield=group(g); shield.position.set(-.54,1.05,.51); shield.rotation.y=-.16;
-    mesh(shield,"hull",ceramic,0,0,0,.62,1.05,.40);
-    mesh(shield,"hull",0x535373,0,0,.23,.49,.83,.12);
-    mesh(shield,"hull",0x1c2b3c,0,0,.325,.42,.73,.12);
-    mesh(shield,"ring",shade,0,0,.359,.198,.35,.76,true);
-    hardware(shield,"shield rotor",ceramic,0,0,.39,.155,.072);
-    hardware(shield,"shield spindle",charcoal,0,0,.429,.107,.045);
-    mesh(shield,"hull",shade,0,0,.46,.127,.128,.055,true);
-    for(let j=0;j<12;j++){
-      const a=tau*j/12;
-      shell(shield,j%3?charcoal:ceramic,.265*Math.sin(a),.451*Math.cos(a),.18,.104,.177,.144).rotation.z=-a;
-    }
-    for(const side of [-1,1]){
-      const pauldron=mesh(g,"hull",ceramic,side*.59,1.37,-.045,.52,.34,.67);
-      pauldron.rotation.z=side*.27;
-      mesh(g,"hull",charcoal,side*.29,.52,.19,.49,.61,.44);
-      mesh(g,"post",ceramic,side*.28,.17,.21,.46,.27,.38);
-    }
-    for(let i=0;i<4;i++) shell(g,shade,(i-1.5)*.125,1.27,.315,.078,.045,.037,true);
-    return;
-  }
-  for(const side of [-1,1]){
-    const plate=mesh(g,"hull",ceramic,side*.39,.85,-.04,.66,.37,.94);
-    plate.rotation.set(.18,side*.18,-side*.20);
-    mesh(g,"sphere",charcoal,side*.38,.79,.25,.34,.26,.36);
-    for(let i=0;i<3;i++){
-      const seam=shell(g,shade,side*(.39+i*.088),.85+i*.02,.39-i*.072,.046,.044,.09,true);
-      seam.rotation.y=side*.36;
-    }
-  }
-  if(type==="runner"||type==="medic"){
-    for(const side of [-1,1]){
-      const pod=hardware(g,"hover pod",charcoal,side*.57,.71,-.33,.18,.34);
-      pod.rotation.x=-.28;
-      mesh(g,"sphere",shade,side*.57,.66,-.48,.21,.14,.15,true);
-    }
-    return;
-  }
-  for(const s of [-1,1]){
-    const foot=mesh(g,"hull",0x4a646c,s*.396,.17,.24,.43,.29,.82);
-    foot.rotation.y=s*.34;
-  }
-  if(type==="sniper"){
-    turned(g,"sniper emitter",ceramic,[[.071,-.13],[.097,-.12],[.104,.15],[.075,.16],[.071,-.13]],0,1.0,1.02);
-    mesh(g,"sphere",shade,0,1,1.19,.18,.17,.09,true);
-  }
-}
-function forgeGuardian(g,crown,core,k,palette){
-  const trim=[0x94cbd3,0xffce82,0xffb756][k];
-  const armor=[0x395a69,0x423c58,0x532631][k];
-  // The eye and its segmented aperture share a pivot at the weak point.
-  core.position.y=2.99;
-  const teeth=12+3*k;
-  // Bright radial ticks sit behind the turning aperture, on the fixed hull.
-  for(let i=0;i<24;i++){
-    const a=tau*i/24;
-    const tooth=inlay(g,i%3?palette:0xffedbd,1.16*Math.sin(a),2.99+1.16*Math.cos(a),1.06,
-      i%3?.036:.074,i%3?.135:.26,.035);
-    tooth.rotation.z=-a;
-    if(i%3===0){
-      const fin=mesh(g,"oct",trim,1.39*Math.sin(a),2.99+1.39*Math.cos(a),1.065,.14,.30,.095);
-      fin.rotation.z=-a;
-    }
-  }
-  for(const side of [-1,1]){
-    const brow=mesh(g,"oct",trim,side*.49,4.52,.62,.29,1.8,.44);
-    brow.rotation.z=-side*.49;
-    const horn=mesh(g,"oct",palette,side*.78,5.07,.57,.105,.93,.19,true);
-    horn.rotation.z=-side*.52;
-    for(let i=0;i<4;i++){
-      const vent=inlay(g,i===0?trim:palette,side*(1.13+i*.26),3.21+.14*i,1.03,.12,.34,.045);
-      vent.rotation.z=-side*.48;
-    }
-  }
-  for(let i=0;i<teeth;i++){
-    const a=tau*i/teeth,dx=Math.sin(a),dy=Math.cos(a);
-    const tooth=shell(core,i%2?armor:0x344252,dx*.78,dy*.78,1.22,3.85/teeth,.29,.21);
-    tooth.rotation.z=-a;
-    inlay(core,i%3?palette:trim,dx*.76,dy*.76,1.34,3.28/teeth,.078,.05).rotation.z=-a;
-  }
-  for(const side of [-1,1]){
-    // Layered cheek guards frame the visor without obscuring the chest.
-    mesh(g,"hull",armor,side*.48,4.16,.35,.73,1,.69).rotation.z=-side*.36;
-    box(g,trim,side*.40,4.32,.697,.55,.075,.08).rotation.z=-side*.32;
-    inlay(g,palette,side*.29,4.11,.723,.36,.082,.04).rotation.z=-side*.23;
-    for(let i=0;i<3;i++){
-      const shield=mesh(g,"shell",i===1?armor:0x344251,side*(.62+i*.29),1.55-i*.12,.48,.76,1.75-i*.16,.78);
-      shield.rotation.z=side*(.24+i*.17);
-      box(g,trim,side*(.64+i*.29),1.62-i*.12,1,.094,.53,.07,i===1).rotation.z=shield.rotation.z;
-    }
-    if(k===0){
-      // Twin bridge pylons with signal strips.
-      for(let i=0;i<2;i++){
-        const x=side*(2.56+i*.61);
-        box(crown,armor,x,4.18,-.25,.46,2.22-i*.64,.78);
-        inlay(crown,palette,x,4.25,.156,.11,1.65-i*.64,.04);
-        box(crown,trim,x,5.25-i*.32,-.25,.58,.12,.82);
-      }
-    }else{
-      // The sanctuary's feathered arc fractures into swept blades in overdrive.
-      const count=k===1?4:6;
-      for(let i=0;i<count;i++){
-        const a=.38+i*(k===1?.33:.27),x=side*Math.sin(a),y=Math.cos(a);
-        const radius=k===1?3.93:4.12+(i%2)*.34;
-        const length=k===1?2.12-i*.12:2.94-i*.17;
-        const blade=mesh(crown,"oct",i%2?armor:trim,x*radius,3.26+y*radius,-.77,.67,length,.48);
-        blade.rotation.z=-side*(a+(k===2?.39:.12));
-        const slit=mesh(crown,"oct",palette,x*radius,3.26+y*radius,-.443,.13,length*.86,.16,true);
-        slit.rotation.z=blade.rotation.z;
-      }
-    }
-  }
-}
-// A soft corona and a narrow horizontal flare follow the moving weak point.
 function coreCorona(k,palette){
   const id="core-corona:"+k;
   if(!cache.has(id))cache.set(id,new T.ShaderMaterial({
@@ -1993,73 +1906,85 @@ function coreCorona(k,palette){
   return halo;
 }
 function guardianModel(k) {
-  const g=group(actorLayer), coreGroup=group(g), crown=group(g);
-  const palette=chapters[k].color, smoke=0x202c36, edge=0x5c7780;
-  mesh(g,"hull",smoke,0,2.3,0,2.1,3.55,1.5);
-  shell(g,0x13222b,0,3.3,0,2.1,1.8,.95);
-  for(const sign of [-1,1]){
-    for(let i=0;i<5;i++){
-      const rib=shell(g,i%2?edge:smoke,sign*(.96+i*.15),2.3+i*.33,.57+i*.06,1.75-i*.14,.18,.49);
-      rib.rotation.z=sign*(.47-i*.1);
-      const seam=inlay(g,palette,sign*(.72+i*.18),2.36+i*.33,.86+i*.06,.64,.038,.04);
-      seam.rotation.z=rib.rotation.z;
-    }
-    mesh(g,"hull",edge,sign*2.38,3.61,.02,2.08,1.0,1.55).rotation.z=sign*.34;
+  const g=group(actorLayer),coreGroup=group(g),crown=group(g);
+  const palette=chapters[k].color,dark=0x1a2025,steel=[0x5b6b70,0x535968,0x633a35][k],trim=[0xb89b6d,0xa7abb1,0xc7874a][k];
+  const plate=(color,rows)=>profileShell(g,color,rows,true,touch?18:32);
+  // A broad cuirass over an articulated waist, with recessed chest socket.
+  plate(dark,[[.82,.38,.45],[1.12,1.11,.68],[1.92,.93,.67],[2.45,1.33,.87],[3.35,1.74,.93],[3.86,1.44,.72],[4.08,.61,.53],[4.11,.29,.34]]);
+  for(let n=0;n<5;n++){
+    const y=1.04+n*.255,w=1.21-.095*Math.sin(n*.9);
+    plate(n===0?trim:steel,[[y,w,.78],[y+.061,w+.084,.84],[y+.275,w-.084,.77],[y+.319,w-.18,.65]]);
+  }
+  for(const s of [-1,1]){
+    const shoulder=1.92*s,elbow=2.72*s;
+    suitPart(g,dark,[s*.62,1.51,0],[s*.95,.19,.16],.594,.58);
+    suitPart(g,steel,[s*.95,.83,.41],[s*1.1,-.18,.5],.465,.37);
+    mesh(g,"hull",dark,s*1.04,.024,.51,.95,.54,1.34);
+    suitPart(g,steel,[s*1.1,3.52,0],[s*2.43,3.68,.05],.77,.91);
+    suitPart(g,dark,[shoulder,3.63,0],[elbow,2.34,.12],.615,.635);
+    suitPart(g,steel,[elbow,2.61,.09],[s*3.13,1.02,.75],.61,.61);
     for(let i=0;i<3;i++){
-      const px=sign*(2.12+i*.43),py=3.67+i*.16;
-      mesh(g,"hull",i===1?0x567181:0x253845,px,py,.38,.83,1.39,.77).rotation.z=-sign*.64;
-      mesh(g,"hull",i===2?0xffda82:palette,px,py,.89,.095,1.02,.09,true).rotation.z=-sign*.64;
+      const x=shoulder+s*i*.27,y=3.19+i*.19;
+      const armor=plate(i===1?trim:steel,[[y,.81,.86],[y+.09,.866,.9],[y+.4,.79,.855],[y+.71,.52,.58],[y+.8,.015,.018]]);
+      armor.position.x=x;armor.rotation.z=-s*.09;
+      for(let j=-2;j<=2;j++) mesh(g,"hull",trim,x+j*.224+s*y*.09,y+.14,.89-.068*j*j,.085,.084,.056);
     }
-    const claw=mesh(g,"oct",0x9aabb2,sign*3.7,1.31,.91,.38,1.42,.31);
-    claw.rotation.z=sign*.41;
-    inlay(g,palette,sign*3.46,1.77,1.09,.51,.085,.05).rotation.z=-sign*.27;
-    shell(g,smoke,sign*2.66,3.19,.16,1.49,.38,1.23).rotation.z=sign*.28;
-    mesh(g,"hull",smoke,sign*3.05,2.49,.26,1.32,1.22,.82);
-    mesh(g,"hull",edge,sign*3.5,1.68,.58,1.32,.77,.92).rotation.z=-sign*.36;
-    for(let i=0;i<3;i++) shell(g,smoke,sign*(3.1+i*.22),1.58+i*.14,1.03,.16,.27,.64).rotation.x=-.48;
-    for(let i=0;i<5;i++){
-      const a=.39+i*.46;
-      const p=shell(crown,smoke,sign*Math.sin(a)*3.65,3.26+Math.cos(a)*3.35,-.58,.60,1.05,.37);
-      p.rotation.z=-sign*a;
-      const c=inlay(crown,0xff9e43,p.position.x,p.position.y,-.358,.08,.69,.05);
-      c.rotation.z=p.rotation.z;
+    for(let i=0;i<6;i++){
+      const a=s*(.48+i*.128),y=2.26+i*.236;
+      suitPart(g,i===5?trim:steel,[a,y,.77],[s*(1.43+i*.081),y+.43,.36],.226,.29);
     }
-    mesh(g,"hull",smoke,sign*4.18,2.4,-.35,.39,.78,.51).rotation.z=sign*.63;
-  }
-  mesh(g,"hull",edge,0,4.13,0,1.01,1.26,.83);
-  for(let i=-2;i<=2;i++){
-    const tip=mesh(crown,"oct",i%2?0xffa84a:0xffcd7b,i*.27,4.7+(2-Math.abs(i))*.23,.18,.33,1.28+(2-Math.abs(i))*.23,.4,true);
-    tip.rotation.z=-i*.16;
-  }
-  for(const side of [-1,1]){
-    for(const [x,y,z,r] of [[2.58,3.47,.92,.56],[3.25,2.23,.88,.38]]){
-      hardware(g,"guardian socket "+r,0x243038,side*x,y,z,r,.34);
-      mesh(g,"ring",0xb6bfc1,side*x,y,z+.18,r*.79,r*.79,1.8);
-      mesh(g,"ring",palette,side*x,y,z+.19,r*.61,r*.61,1.65,true);
-      hardware(g,"guardian bearing "+r,0x6b7479,side*x,y,z+.195,r*.36,.09);
+    mesh(g,"hull",dark,s*3.17,1.10,.85,.81,.84,.87);
+    for(let i=0;i<4;i++){
+      const x=s*(2.91+.181*i),h=.38+Math.abs(i-1.5)*.14;
+      suitPart(g,steel,[x,1.27,1.02],[x,h+.26,1.26],.13);
+      suitPart(g,trim,[x,h+.33,1.26],[x-s*.066,h,1.089],.094);
+    }
+    for(let j=0;j<3+k;j++){
+      const x=s*(1.54+j*.394),y=3.56-j*.22;
+      const tip=s*(2.13+j*.56),rise=1.64+k*.37-j*.11;
+      suitPart(crown,steel,[x,y,-.6],[tip,y+rise*.55,-.93],.27,.31);
+      suitPart(crown,j%2?steel:trim,[tip,y+rise*.46,-.93],[tip+s*(.28+.18*k),y+rise,-1.1],.158,.186);
     }
   }
-  forgeGuardian(g,crown,coreGroup,k,palette);
-  mesh(g,"ring",0x637583,0,2.99,1.07,1.03,1.03,3.2);
-  mesh(coreGroup,"ring",palette,0,0,1.405,.615,.615,1.45,true);
-  mesh(coreGroup,"hull",palette,0,0,1.22,.98,1.32,.56,true);
-  mesh(coreGroup,"hull",0xe8fff9,0,0,1.56,.45,.72,.26,true);
-  const halo=mesh(g,touch?"floorEdge":"ring",0xffae63,0,4.1,-.83,2.97,2.97,2.97,true);
-  halo.rotation.y=.05;
-  const light=new T.PointLight(palette,15,9,2); light.position.set(0,3,1.8);
-  if(!touch) g.add(light);
-  const scale=[.78,1,1.13][k]; g.scale.setScalar(scale);
+  plate(steel,[[3.78,.32,.43],[4.05,.52,.52],[4.41,.605,.56],[4.73,.51,.53],[4.91,.29,.36],[4.96,.01,.01]]);
+  plate(dark,[[3.92,.241,.23,0,.35],[4.18,.41,.26,0,.4],[4.49,.51,.214,0,.39],[4.53,.32,.154,0,.4]]);
+  for(let s of [-1,1]){
+    const eye=mesh(g,"hull",palette,s*.212,4.365,.61,.32,.063,.085,true);eye.rotation.z=s*.18;
+    suitPart(g,trim,[0,4.444,.64],[s*.617,4.57,.33],.106);
+    suitPart(g,steel,[s*.49,4.38,.436],[s*.284,3.917,.49],.149);
+    const end=[s*(k===0?.81:k===1?1.45:1.22),5.03+.4*k,-.14];
+    suitPart(crown,trim,[s*.39,4.5,.05],end,.17);
+    suitPart(crown,trim,end,[end[0]-s*.33,end[1]+.49,-.21],.103);
+  }
+  for(let i=-3;i<=3;i++) suitPart(g,steel,[i*.079,4.254,.637],[i*.057,3.936,.582],.029);
+  for(const [r,z,c] of [[.883,.934,trim],[.77,1.04,dark],[.662,1.151,steel],[.556,1.267,trim]]){
+    mesh(g,"ring",c,0,3,z,r,r,2.64);
+  }
+  for(let j=0;j<18;j++){
+    const a=j*tau/18;
+    suitPart(g,j%3?steel:trim,[Math.sin(a)*.606,3+Math.cos(a)*.606,1.215],[Math.sin(a)*.917,3+Math.cos(a)*.917,.926],.096);
+  }
+  coreGroup.position.y=3;
+  mesh(coreGroup,"hull",palette,0,0,1.22,.93,.93,.54,true);
+  mesh(coreGroup,"hull",0xfff5d4,0,0,1.474,.35,.35,.11,true);
+  for(let j=0;j<6;j++){
+    const a=j*tau/6;
+    mesh(coreGroup,"shell",dark,.355*Math.sin(a),.355*Math.cos(a),1.435,.044,.243,.08).rotation.z=-a;
+  }
+  const light=new T.PointLight(palette,15,9,2);light.position.set(0,3,1.8);
+  if(!touch)g.add(light);
+  const scale=[.78,1,1.13][k];g.scale.setScalar(scale);
   combineRigidMeshes(g);
-  const corona=coreCorona(k,palette);
-  g.add(corona);
+  const corona=coreCorona(k,palette);g.add(corona);
   return {g,coreGroup,crown,light,scale,corona};
 }
-
 function renderHome(panel=homePanel) {
   homePanel=panel;
   show("home",true); show("hud",false); setModal(false);
   updateSaveStatus();
-  $("profile").textContent=`Lv. ${level()}　·　합금 ${profile.credits}　·　작전 ${profile.cleared}/3`;
+  $("profile").textContent=`Lv. ${level()}　·　${profile.coins} 코인　·　합금 ${profile.credits}　·　작전 ${profile.cleared}/3`;
+  $("quality").hidden=!touch;
+  $("quality").textContent=profile.economy?"화질 · 성능":"화질 · 고화질";
   $("sound").textContent=profile.muted?"소리 꺼짐":"소리 켜짐";
   show("panel",!!panel);
   const root=$("panel");
@@ -2072,6 +1997,14 @@ function renderHome(panel=homePanel) {
         return `<div class="row"><div><h3>${chapter.area}</h3><p>${chapter.goals.filter(Boolean).map(goal=>goalInfo[goal.kind].label).join(" · ")}<br>${chapter.boss}</p>${score}</div><div class="sector-actions"><button data-sector="${i}" ${profile.cleared<i?"disabled":""}>${profile.cleared<i?"잠김":"진입"}</button>${elite}</div></div>`;
       }).join("");
     root.querySelectorAll("[data-sector]").forEach(button=>button.onclick=()=>requestStart(+button.dataset.sector,button.hasAttribute("data-elite")));
+  }
+  if(panel==="shop"){
+    root.innerHTML='<div class="panel-head"><h2>무기 상점</h2><button class="quiet" data-panel-back>돌아가기</button></div><p>보유 '+profile.coins+' 코인 · 처치 즉시 획득 · 구매 시 자동 장착</p>'+
+      market.map(({slot,gun,price},i)=>{
+        const owned=profile.owned.includes(i),using=profile.loadout[slot]===i;
+        return '<div class="row"><div><h3>'+gun.name+'</h3><p>'+(slot?'보조 · 단발':'주무기 · 연사')+' · 피해 '+gun.power+' · '+gun.ammo+'발</p></div><button data-buy="'+i+'" '+(using||!owned&&profile.coins<price?'disabled':'')+'>'+(using?'장착 중':owned?'장착':price+' 코인')+'</button></div>';
+      }).join("");
+    root.querySelectorAll("[data-buy]").forEach(btn=>btn.onclick=()=>purchase(+btn.dataset.buy));
   }
   if(panel==="forge"){
     root.innerHTML=`<div class="panel-head"><h2>장비 공방</h2><button class="quiet" data-panel-back>돌아가기</button></div><p>합금 ${profile.credits} · 채집한 합금으로 장비를 영구 강화할 수 있어.</p>`+
@@ -2100,7 +2033,7 @@ function renderHome(panel=homePanel) {
     });
   }
   const back=root.querySelector?.("[data-panel-back]");
-  if(panel&&back) back.onclick=()=>{ renderHome(""); $(panel==="forge"?"forge":"deploy").focus?.(); };
+  if(panel&&back) back.onclick=()=>{ renderHome(""); $(panel==="shop"?"shop":panel==="forge"?"forge":"deploy").focus?.(); };
 }
 function enterHome(panel="deploy") {
   retireRunVisuals();
@@ -2395,7 +2328,7 @@ function advance() {
       const [x,z]=(i>=spawnPoints.length?[4.5,-10.2]:spawnPoints[(i+run.wave-1)%spawnPoints.length]);
       const hp=Math.round(foes[type].hp*boost);
       const g=ordinaryModel(type); g.position.set(x,0,z);
-      return {type,x,z,hp,max:hp,g,strafe:i%2?1:-1,attack:.9+i*.22,flash:0,wind:0};
+      return {type,x,z,hp,max:hp,g,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")],stride:0,strafe:i%2?1:-1,attack:.9+i*.22,flash:0,wind:0};
     });
     announce(run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
   }
@@ -2441,7 +2374,7 @@ function stepBossArrival(boss,dt){
   burst(boss.x,.65,boss.z,shade,24);
   if(run.index===2) waveEffect(boss.x,boss.z,11.5,0xffa358,.69);
   sound(74,.43,.17,"triangle",.46);
-  announce("코어 노출 · 교전 개시",1.45);
+  announce("전장 포격 경계 · 가까이서 코어 공격",1.45);
 }
 function installGoal(config) {
   $("objective-markers").replaceChildren?.();
@@ -2590,7 +2523,7 @@ function finish(victory) {
     save(); sound(440,.7,.14,"triangle",2);
   }else sound(70,.55,.13,"triangle",.44);
   screen="result"; releaseLook(); clearInput();
-  $("modalbody").innerHTML=`<div class="eyebrow">${chapters[index].area}${elite?" · 정예":""}</div><h2>${victory?"작전 완료":"작전 실패"}</h2><p>처치 ${kills} · 경과 ${Math.round(clock)}초 · 회수 합금 +${victory?run.reward:reward}</p>${firstClear?`<p class="loot">신규 유물 · ${relics[index].name}</p>`:""}${victory?`<p class="loot">훈장 ${profile.distinctions[index].length}/3${earned.length?" · 신규 "+earned.join(", "):""}</p><p>신속 대응 ${chapters[index].par}초 이내 · 무수리 ${run.repairs}회 사용</p>`:""}<div class="actions">
+  $("modalbody").innerHTML=`<div class="eyebrow">${chapters[index].area}${elite?" · 정예":""}</div><h2>${victory?"작전 완료":"작전 실패"}</h2><p>처치 ${kills} · 코인 +${run.earnedCoins||0} · 경과 ${Math.round(clock)}초 · 회수 합금 +${victory?run.reward:reward}</p>${firstClear?`<p class="loot">신규 유물 · ${relics[index].name}</p>`:""}${victory?`<p class="loot">훈장 ${profile.distinctions[index].length}/3${earned.length?" · 신규 "+earned.join(", "):""}</p><p>신속 대응 ${chapters[index].par}초 이내 · 무수리 ${run.repairs}회 사용</p>`:""}<div class="actions">
   ${victory && index<2?'<button class="primary" id="next">다음 작전</button>':""}<button id="retry">${victory?"다시 도전":"재도전"}</button><button id="return">전초기지</button><button id="result-forge">공방</button></div>`;
   setModal(true);
   const next=$("next"); if(next) next.onclick=()=>requestStart(index+1);
@@ -2715,7 +2648,7 @@ function weakPoint(enemy){
   if(enemy===run.boss){
     return new T.Vector3(enemy.x+Math.sin(enemy.g.rotation.y)*enemy.scale*1.5,guardianCoreHeight(enemy),enemy.z+Math.cos(enemy.g.rotation.y)*enemy.scale*1.5);
   }
-  return new T.Vector3(enemy.x,enemy.kind?enemy.crystal.position.y:enemy.type==="shield"?1.72:1.02,enemy.z);
+  return new T.Vector3(enemy.x,enemy.kind?enemy.crystal.position.y:1.61,enemy.z);
 }
 function sphereNear(origin,direction,point,radius){
   const offset=point.clone().sub(origin), forward=offset.dot(direction);
@@ -2729,9 +2662,9 @@ function shootTrace(origin,direction,range) {
     if(candidate.hp<=0) continue;
     const boss=candidate===run.boss;
     const core=weakPoint(candidate);
-    const head=sphereNear(origin,direction,core,boss?.53*candidate.scale:candidate.type==="shield"?.29:.34);
-    const mid=boss?2.15*candidate.scale+candidate.g.position.y:candidate.type==="shield"?1.02:.73;
-    const body=sphereNear(origin,direction,new T.Vector3(candidate.x,mid,candidate.z),boss?1.85*candidate.scale:foes[candidate.type].size*.68);
+    const head=sphereNear(origin,direction,core,boss?.53*candidate.scale:.214);
+    const mid=boss?2.15*candidate.scale+candidate.g.position.y:1.008;
+    const body=sphereNear(origin,direction,new T.Vector3(candidate.x,mid,candidate.z),boss?1.85*candidate.scale:candidate.type==="shield"?.51:.39);
     if(head<distance && head<body+.78){ distance=head; enemy=candidate; weak=true; }
     else if(body<distance){ distance=body; enemy=candidate; weak=false; }
   }
@@ -2821,6 +2754,11 @@ function damage(enemy, amount, weak=false) {
   if(enemy.hp>0) return;
   if(enemy.kind){ completeNode(enemy); return; }
   run.kills++;
+  const coins=Math.round((boss?100+run.index*50:10+run.index*3)*(run.elite?1.5:1));
+  profile.coins+=coins;run.earnedCoins=(run.earnedCoins||0)+coins;
+  run.coinUntil=run.clock+1.4;run.lastCoins=coins;
+  burst(enemy.x,boss?2:.85,enemy.z,0xffc44c,boss?22:6);
+  if(boss) save();
   if(boss){
     burst(enemy.x,3,enemy.z,0xffad67,42); waveEffect(enemy.x,enemy.z,13,0xffbc7a,.65);
     run.between=1.1; run.shake=.9;
@@ -3309,8 +3247,13 @@ function normalStep(dt) {
       e.attack=e.type==="shield"?2.12:1.47; e.wind=.23;
     }
     e.wind=Math.max(0,e.wind-dt);
+    const oldX=e.x,oldZ=e.z;
     if(!e.wind) seek(e,p,dt);
-    e.g.position.set(e.x,e.type==="runner"||e.type==="medic"?Math.sin(run.clock*8+e.x)*.12+.11:0,e.z);
+    const traveled=Math.hypot(e.x-oldX,e.z-oldZ);
+    e.stride+=traveled*5.2;
+    const swing=reduceMotion.matches?0:Math.sin(e.stride)*Math.min(.46,traveled/Math.max(.0001,dt)*.16);
+    for(let j=0;j<2;j++) e.legs[j].rotation.x+=((j?1:-1)*swing-e.legs[j].rotation.x)*Math.min(1,dt*19);
+    e.g.position.set(e.x,Math.abs(swing)*.046,e.z);
     e.g.scale.setScalar(e.flash>0?1+e.flash*.46:1);
   }
   run.combatants=run.combatants.filter(e=>e.hp>0);
@@ -3347,6 +3290,7 @@ function bossStep(dt) {
   e.stun=Math.max(0,e.stun-dt);
   const phase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
   if(phase>e.phase){
+    p.charges=Math.min(3,p.charges+1);
     e.phase=phase; e.time=1.65; e.stun=e.exposureDuration=.8; run.shake=.55;
     clearEnemyFire();
     waveEffect(e.x,e.z,13,chapters[k].color,.66); burst(e.x,3,e.z,0xffb060,30);
@@ -3354,6 +3298,14 @@ function bossStep(dt) {
     sound(68,.6,.16,"sawtooth",2.5);
   }
   guardPosition(e,p,dt);
+  // Ground marks are fixed at cast time throughout the arena, including behind cover.
+  e.salvo=(e.salvo??3.4)-dt;
+  if(e.salvo<=0&&e.stun<=0){
+    hazard("disk",p.x,p.z,2.45,1.18,24+k*4);
+    if(phase>=2) hazard("disk",clamp(p.x+(p.x>0?-3:3),-16,16),p.z,1.85,1.62,22+k*4);
+    e.salvo=7.2-phase*.52-k*.32;
+    announce("전장 포격 · 표식에서 이탈",1.2);
+  }
   e.x=Math.sin(run.clock*(.39+phase*.12))*(k===0?2.5:4.2);
   e.g.position.set(e.x,.28+Math.sin(run.clock*2.45)*.20,e.z);
   e.g.rotation.y=Math.atan2(p.x-e.x,p.z-e.z);
@@ -3456,6 +3408,7 @@ function syncSparks(sparks=run.sparks){
 }
 function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
+  setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
   setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"수호자의 가슴 코어를 조준"):`교전 ${run.wave}/3 · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
   if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
@@ -3473,7 +3426,7 @@ function updateHud(includeRadar=true) {
   }else show("bearing",false);
   show("bossbar",!!boss);
   if(boss){
-    setLabel("bossname",chapters[run.index].boss);
+    setLabel("bossname",chapters[run.index].boss+" · "+Math.ceil(boss.hp).toLocaleString("ko-KR"));
     const winding=!boss.arrival&&boss.hp>0&&boss.time<=.68&&boss.stun<=0;
     setLabel("phase",`P${boss.phase} / 3${boss.stun>0?" · 코어 노출":winding?" · 충전":bossProtection(boss,p)<.95?" · 원거리 방어":""}`);
     const bar=$("bossbar"),state=boss.stun>0?"open":winding?"charging":String(boss.phase);
@@ -3975,6 +3928,8 @@ $("deploy").onclick=()=>{
   renderHome(homePanel==="deploy"?"":"deploy");
 
 };
+$("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer)resize();renderHome();};
+$("shop").onclick=()=>renderHome(homePanel==="shop"?"":"shop");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
 renderHome();
