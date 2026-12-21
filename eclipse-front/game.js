@@ -1884,12 +1884,12 @@ const sideName=["블루","레드"];
 const teamColors=[0x45baff,0xff624a];
 function leaveRoom(){
   const old=lobby;lobby=null;duel=null;mode="story";
-  clearTimeout(old?.timeout);clearTimeout(old?.retry);old?.peer?.destroy();
+  closeRelay(old);
   equipMarket();input.auto=profile.autoAim??touch;
   $("auto").disabled=false;
 }
 function showDuel(root){
-  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>친구와 직접 연결합니다. 방장과 참가자 사이에 IP 주소가 보일 수 있어요.</p></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
+  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>V33 · 중계 서버 연결 · 방장이 만든 코드로 참가하세요.</p></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
   let size=1;
   const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/i);
   if(invite)$("room").value=invite[1].toUpperCase();
@@ -1903,8 +1903,103 @@ function showDuel(root){
   $("host").onclick=()=>connectRoom(true,size);$("join").onclick=()=>connectRoom(false,size);
   $("room").onkeydown=e=>{if(e.key==="Enter")$("join").click()};
 }
+const relayURL="https://eclipse-front-relay-31ks.dev720148.chatgpt.site/match";
+function relayPost(s,op,extra={}){
+  const body=JSON.stringify({op,code:s.code,ticket:s.ticket,n:s.size,seq:++s.seq,...extra});
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),6500);
+  return fetch(relayURL,{method:"POST",body,credentials:"omit",referrerPolicy:"no-referrer",signal:ctrl.signal,keepalive:op==="leave"||!!extra.finish})
+    .then(r=>{if(!r.ok)throw Error(String(r.status));return r.json()}).finally(()=>clearTimeout(timer));
+}
+function closeRelay(s){
+  if(!s?.ticket||s.closed)return;
+  s.closed=true;clearTimeout(s.timer);
+  if(s.final){
+    const send=()=>relayPost(s,"sync",{packet:s.final,finish:true});
+    send().catch(()=>send().catch(()=>{}));
+  }else relayPost(s,"leave").catch(()=>{});
+}
+window.addEventListener("pagehide",()=>closeRelay(lobby));
 function sendTeam(c,msg){if(c?.open)c.send(msg)}
-function broadcast(msg){for(const c of lobby.links.values())sendTeam(c,msg)}
+function broadcast(msg){
+  if(!lobby.ticket){for(const c of lobby.links.values())sendTeam(c,msg);return}
+  if(msg.kind==="end")lobby.final=msg;
+  else lobby.packet=msg;
+}
+function relaySoon(s){
+  if(!s||s.closed||s.busy)return;
+  clearTimeout(s.timer);s.timer=setTimeout(()=>pollRoom(s),0);
+}
+function relayFail(s,text){
+  if(lobby!==s)return;
+  if(duel){endMatch(text);return}
+  leaveRoom();show("roomSetup",true);show("waiting",false);
+  $("host").disabled=$("join").disabled=false;setLabel("net",text);
+}
+function connectRoom(host,size){
+  if(lobby)return;
+  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join(""):$("room").value.trim().toUpperCase();
+  if(!/^[A-Z2-9]{6}$/.test(code)){setLabel("net","방 코드 6자리를 확인해 줘.");return}
+  const s=lobby={host,size,code,id:0,teams:[],ticket:randomId()+randomId()+randomId(),seq:0,op:host?"create":"join",errors:0,packet:{hits:[]},seen:{},serial:0};
+  s.link={open:true,send(m){
+    if(m.kind==="loaded")s.packet.ready=true;
+    if(m.kind==="pos")s.packet.pos=m;
+    if(m.kind==="hit"){s.packet.hits.push({...m,num:++s.serial});if(s.packet.hits.length>20)s.packet.hits.shift();relaySoon(s)}
+  }};
+  $("host").disabled=$("join").disabled=true;
+  setLabel("net",host?"중계 서버에 방 만드는 중…":"중계 서버에서 방 찾는 중…");
+  pollRoom(s);
+}
+async function pollRoom(s){
+  if(s.busy||s.closed||lobby!==s)return;
+  s.busy=true;
+  const begin=Date.now(),team=s.team,start=s.start;
+  let m;
+  try{m=await relayPost(s,s.op,{team,start,packet:s.packet})}
+  catch(err){
+    s.busy=false;if(lobby!==s)return;
+    if(++s.errors>=(duel?5:3))return relayFail(s,"중계 서버 연결 실패 · "+(err.name==="AbortError"?"응답 지연":"네트워크 확인"));
+    if(!duel)setLabel("net","중계 서버 재연결 중… "+s.errors);
+    s.timer=setTimeout(()=>pollRoom(s),600);return;
+  }
+  s.busy=false;if(lobby!==s||s.closed)return;
+  if(m.error||!validRoster(m)){
+    const reasons={full:"이미 시작했거나 가득 찬 방이에요.",missing:"방이 없거나 종료됐어요. 방 코드와 버전을 확인하세요.",expired:"접속 시간이 만료됐어요.",collision:"방 코드가 겹쳤어요. 다시 만들어 주세요."};
+    return relayFail(s,reasons[m.error]||"중계 서버 응답 오류");
+  }
+  const changed=s.errors||s.op!=="sync"||JSON.stringify(s.teams)!==JSON.stringify(m.teams);
+  s.errors=0;s.op="sync";s.id=m.id;s.size=m.size;s.teams=m.teams;
+  if(s.team===team)s.team=undefined;
+  if(start)s.start=false;
+  if(!m.phase){
+    if(changed||start)roomView();
+  }else{
+    if(!duel){startTeam();if(!duel||!duel.alive)return}
+    if(s.host){
+      for(const [id,p] of m.data){
+        if(!p||!duel.users[id])continue;
+        if(p.ready)duel.ready.add(id);
+        if(p.pos?.kind==="pos")receiveTeam(id,p.pos);
+        if(Array.isArray(p.hits))for(const h of p.hits.slice(-20)){
+          if(h?.kind!=="hit"||!Number.isSafeInteger(h.num)||h.num<=(s.seen[id]||0))continue;
+          s.seen[id]=h.num;receiveTeam(id,h);if(!duel.alive)return;
+        }
+      }
+      for(const u of duel.users){
+        if(!u||u.out||s.teams.some(p=>p.id===u.id))continue;
+        u.out=true;u.hp=0;
+        if(!duel.users.some(v=>v&&v.team===u.team&&!v.out)){finishTeam(1-u.team);return}
+        if(!duel.users.some(v=>v&&v.team===u.team&&v.hp))roundWin(1-u.team);
+      }
+      if(!duel.alive)return;
+      sendState();
+    }else{
+      const state=m.data[0]?.[1];if(state?.kind)receiveTeam(0,state);
+      if(!duel.alive)return;
+    }
+  }
+  const delay=duel?Math.max(5,85-(Date.now()-begin)):s.start||s.team!==undefined?5:850;
+  s.timer=setTimeout(()=>pollRoom(s),delay);
+}
 function roomView(){
   const s=lobby;
   show("roomSetup",false);show("waiting",true);
@@ -1914,134 +2009,24 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=32#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=33#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
     const team=+b.dataset.side;
-    if(s.host)pickSide(0,team);else sendTeam(s.link,{kind:"team",team});
+    s.team=team;relaySoon(s);
   });
   if(s.host)$("battle").onclick=()=>{
     if(lobby!==s||s.teams.length!==2*s.size||duel)return;
-    broadcast({kind:"start"});startTeam();
+    s.start=true;$("battle").disabled=true;setLabel("net","경기 시작 중…");relaySoon(s);
   };
   setLabel("net",full?(s.host?"모두 입장했어요. 경기를 시작하세요.":"방장이 시작할 때까지 기다려 주세요."):(n*2-list.length)+"명 대기 중");
-}
-function syncRoom(){
-  for(const [id,c] of lobby.links)sendTeam(c,{kind:"room",id,size:lobby.size,teams:lobby.teams});
-  roomView();
-}
-function pickSide(id,team){
-  const s=lobby,p=s.teams.find(x=>x.id===id);
-  if(p&&[0,1].includes(team)&&s.teams.filter(x=>x.team===team).length<s.size){p.team=team;syncRoom()}
 }
 function validRoster(m){
   return Number.isInteger(m.size)&&m.size>=1&&m.size<=5&&Array.isArray(m.teams)&&m.teams.length<=2*m.size&&
     m.teams.every(x=>x&&Number.isInteger(x.id)&&x.id>=0&&x.id<10&&[0,1].includes(x.team))&&
     new Set(m.teams.map(p=>p.id)).size===m.teams.length&&m.teams.some(x=>x.id===m.id)&&
     [0,1].every(t=>m.teams.filter(x=>x.team===t).length<=m.size);
-}
-function connectRoom(host,size){
-  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join(""):$("room").value.trim().toUpperCase();
-  if(!/^[A-Z2-9]{6}$/.test(code)){setLabel("net","방 코드 6자리를 확인해 줘.");return}
-  leaveRoom();
-  const s=lobby={host,code,size,id:0,links:new Map(),teams:[{id:0,team:0}]};
-  if(!window.RTCPeerConnection){fail("이 브라우저는 팀전을 지원하지 않아요. Chrome 또는 Safari에서 열어 주세요.");return}
-  function progress(text){
-    setLabel("net",text);$("host").disabled=$("join").disabled=true;
-  }
-  progress("팀전 서버 연결 중…");
-  function fail(reason){
-    if(lobby!==s)return;
-    if(duel){endMatch(reason);return}
-    leaveRoom();$("host").disabled=$("join").disabled=false;show("roomSetup",true);show("waiting",false);setLabel("net",reason);
-  }
-  let attempt=0,connected=false;
-  function retry(reason){
-    if(lobby!==s||s.retry)return;
-    if(connected||attempt>=2){fail(reason);return}
-    clearTimeout(s.timeout);
-    const peer=s.peer;s.peer=null;peer?.destroy();
-    progress("연결 재시도 중… 2/2");
-    s.retry=setTimeout(()=>{s.retry=null;open()},650);
-  }
-  function linked(c){
-    const current=s.peer;let id=-1,closed=false;
-    function lost(){
-      if(lobby!==s||s.peer!==current||closed)return;closed=true;
-      if(!host){retry(connected?"방장 연결 종료":"기기 간 연결 실패 · 다른 Wi-Fi나 모바일 데이터로 다시 시도하세요.");return}
-      if(s.links.get(id)!==c)return;
-      s.links.delete(id);s.teams=s.teams.filter(p=>p.id!==id);
-      if(!duel){syncRoom();return}
-      const u=duel.users[id];if(!u)return;
-      u.out=true;u.hp=0;
-      if(!duel.users.some(v=>v&&v.team===u.team&&!v.out))finishTeam(1-u.team);
-      else if(!duel.users.some(v=>v&&v.team===u.team&&v.hp>0))roundWin(1-u.team);else sendState();
-    }
-    c.on("close",lost);c.on("error",lost);
-    c.on("open",()=>{
-      if(lobby!==s||s.peer!==current||closed){c.close();return}
-      if(!host){progress("연결 완료 · 팀 명단 받는 중…");return}
-      if(duel||s.teams.length>=2*size){sendTeam(c,{kind:"full"});setTimeout(()=>c.close(),450);return}
-      id=1;while(s.links.has(id))id++;
-      const team=s.teams.filter(p=>p.team===0).length*2>s.teams.length?1:0;
-      s.links.set(id,c);s.teams.push({id,team});syncRoom();
-    });
-    c.on("data",m=>{
-      if(lobby!==s||s.peer!==current||closed||!m||typeof m!=="object")return;
-      if(host&&s.links.get(id)!==c)return;
-      if(duel){if(duel.alive)receiveTeam(id,m);return}
-      if(host){if(m.kind==="team")pickSide(id,m.team);return}
-      if(m.kind==="full"){fail("이미 시작했거나 가득 찬 방이에요.");return}
-      if(m.kind==="room"&&validRoster(m)){
-        clearTimeout(s.timeout);connected=true;s.id=m.id;s.size=m.size;s.teams=m.teams;roomView();
-      }
-      if(m.kind==="start"&&s.id&&s.teams.length===s.size*2)startTeam();
-    });
-  }
-  function open(){
-    if(lobby!==s)return;
-    if(!window.Peer){fail("팀전 파일 로드 실패 · 새로고침해 주세요.");return}
-    attempt++;
-    const roomId="ef31-"+code;
-    let peer;
-    try{
-      peer=s.peer=new Peer(host?roomId:"ef-player-"+randomId()+randomId(),{secure:true});
-    }catch{fail("팀전 초기화 실패 · Chrome 또는 Safari에서 열어 주세요.");return}
-    const active=()=>lobby===s&&s.peer===peer;
-    s.timeout=setTimeout(()=>retry("팀전 서버 응답 지연 · 인터넷 연결을 확인해 주세요."),10500);
-    peer.on("error",err=>{
-      if(!active())return;
-      if(err.type==="unavailable-id"){fail("방 코드가 겹쳤어요. 새 방을 만들어 주세요.");return}
-      if(err.type==="peer-unavailable"&&!host){retry("방을 찾을 수 없어요. 코드와 방장 대기 상태를 확인하세요.");return}
-      if(connected){
-        if(err.type==="network"||err.type==="socket-error")setLabel("net","서버 재연결 중 · 기존 연결 유지");
-        return;
-      }
-      retry(err.type==="webrtc"?"기기 간 연결 실패 · 다른 네트워크에서 시도하세요.":"팀전 서버 연결 실패 · 인터넷 연결을 확인하세요. ("+err.type+")");
-    });
-    peer.on("disconnected",()=>{
-      if(!active()||!connected||duel)return;
-      clearTimeout(s.retry);
-      s.retry=setTimeout(()=>{
-        s.retry=null;
-        if(!active()||duel||!peer.disconnected)return;
-        try{peer.reconnect()}catch{setLabel("net","새 참가자 연결 중단 · 방을 다시 만드세요.")}
-      },1200);
-    });
-    peer.on("open",()=>{
-      if(!active())return;
-      clearTimeout(s.timeout);
-      if(connected){if(!duel)roomView();return}
-      if(host){connected=true;roomView();return}
-      progress("방장과 기기 간 연결 중…");
-      s.timeout=setTimeout(()=>retry("방장 연결 시간 초과 · 코드를 확인하고 다른 Wi-Fi나 모바일 데이터로 시도하세요."),14500);
-      try{linked(s.link=peer.connect(roomId,{reliable:true,serialization:"json"}))}
-      catch{retry("기기 간 연결 초기화 실패")}
-    });
-    peer.on("connection",c=>active()&&host?linked(c):c.close());
-  }
-  open();
 }
 function startTeam(){
   const s=lobby,users=[],counts=[0,0];
@@ -2195,7 +2180,7 @@ function endMatch(title){
     save();
   }
   screen="result";clearInput();releaseLook();
-  if(duel){duel.alive=false;const old=lobby;lobby=null;setTimeout(()=>old?.peer?.destroy(),850)}
+  if(duel){duel.alive=false;const old=lobby;lobby=null;closeRelay(old)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
   $("back30").onclick=()=>enterHome("");setModal(true);
 }
@@ -2255,7 +2240,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=32#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=33#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
