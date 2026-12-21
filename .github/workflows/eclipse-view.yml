@@ -5,11 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
-  view:
+  match:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [1,2,3,4,5]
+    timeout-minutes: 12
     runs-on: ubuntu-latest
+    env:
+      N: ${{ matrix.size }}
+      LIVE: ''
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - run: npm install --no-save playwright && npx playwright install chromium --with-deps
       - run: node .github/qa/capture.cjs

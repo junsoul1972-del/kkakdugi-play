@@ -10,9 +10,10 @@ async function make(browser,i){
  p.on('response',r=>{if(r.url().includes('/match')&&!r.ok())console.log('ERROR status',r.status())});
  p.on('requestfailed',r=>{if(r.url().endsWith('/match'))console.log("ERROR relay",r.failure()?.errorText)});
  p.on('console',m=>{if(/CORS|Shader Error|GL_INVALID/.test(m.text()))console.log('ERROR',m.text().split('#')[0].slice(0,140))});
- await p.addInitScript(()=>{
+ await p.addInitScript((i)=>{
+ if(i>1){const ctx=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return /webgl/.test(t)?null:ctx.call(this,t,...a)}}
  window.times=[];const f=window.fetch;window.fetch=async(...a)=>{let t=performance.now();const r=await f(...a);if(String(a[0]).endsWith('/match'))times.push(Math.round(performance.now()-t));return r};
- });
+ },i);
  if(!process.env.LIVE)await p.route(base+'**',r=>r.fulfill({path:'eclipse-front/'+(new URL(r.request().url()).pathname.split('/').at(-1)||'index.html')}));
  return p;
 }
@@ -38,6 +39,36 @@ async function test(b){
  await host.waitForFunction(i=>Math.abs(duel.users[i].x-duel.users[i].spawn.x)>.25,id);
  await guest.evaluate(()=>{input.stickX=0});
  console.log("MOVE",n,Date.now()-t);
+ const attack=async(team,round)=>{
+   // Staggered lanes clear of the containers. Every change propagates through the normal relay.
+   const roles=roster.map(([id,t])=>({id,t,lane:roster.filter(([j,k])=>k===t&&j<id).length}));
+   await Promise.all(pages.map((p,i)=>p.evaluate(({lane,t})=>{
+     const x=[3,-3,6,-6,0][lane],z=t?3.3:7.9;
+     Object.assign(run.player,{x,z});input.yaw=t?Math.PI:0;input.pitch=0;input.ads=true;input.shoot=false;
+   },roles[i])));
+   await Promise.all(pages.map(p=>p.waitForFunction(()=>duel.users.every(u=>u.z>3&&u.z<8.2)&&duel.locked===0,null,{timeout:30000})));
+   const begin=Date.now();
+   const attackers=pages.filter((p,i)=>roles[i].t===team);
+   await Promise.all(attackers.map(p=>p.evaluate(round=>{
+    const aim=()=>{if(!duel?.alive||duel.round!==round||!run.player.hp){input.shoot=false;return}
+     const a=run.player,t=run.combatants.filter(e=>e.team!==duel.team&&e.hp).sort((x,y)=>dist(a,x)-dist(a,y))[0];
+     if(t){input.yaw=Math.atan2(t.x-a.x,a.z-t.z)-a.recoilYaw;input.pitch=Math.atan2(1.61-eyeHeight,dist(a,t))-a.recoilPitch;input.shoot=true}
+     requestAnimationFrame(aim)
+    };aim()
+   },round)));
+   const victim=pages.find((p,i)=>roles[i].t!==team);
+   await victim.waitForFunction(r=>duel.round!==r||!duel.alive||run.player.hp<100,round,{timeout:20000});
+   const hit=Date.now()-begin;
+   await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round!==r||!duel.alive,round,{timeout:35000})));
+   const states=await Promise.all(pages.map(p=>p.evaluate(()=>duel.score.join('-'))));assert.equal(new Set(states).size,1);
+   console.log('ROUND',n,round,states[0],'firstHit',hit,'total',Date.now()-begin);
+ };
+ for(let i=1;i<=4;i++){
+   await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round===r&&!duel.locked&&duel.alive,r,{timeout:32000})));
+   await attack(i===2?0:1,i);
+ }
+ await Promise.all(pages.map(async(p,i)=>{assert.equal(await p.locator('#modal-title').innerText(),roster[i][1]?'팀 승리':'팀 패배');await act(p,'#back30');assert(await p.evaluate(()=>!duel&&!lobby&&screen==='home'))}));
+ console.log("END",n);
  const stats=(await Promise.all(pages.map(p=>p.evaluate(()=>times)))).flat();
  console.log("PASS",n,'RTT',q(stats),q(stats,.95),stats.length);assert.deepEqual(errors,[]);
 }

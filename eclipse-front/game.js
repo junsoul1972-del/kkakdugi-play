@@ -2023,14 +2023,15 @@ function broadcast(msg){
   else lobby.packet=msg;
 }
 function relaySoon(s){
-  if(!s||s.closed||s.busy)return;
+  if(!s||s.closed)return;
+  if(s.busy){s.urgent=true;return}
   clearTimeout(s.timer);s.timer=setTimeout(()=>pollRoom(s),0);
 }
 function relayFail(s,text){
   if(lobby!==s)return;
   if(duel){endMatch(text);return}
   leaveRoom();show("roomSetup",true);show("waiting",false);
-  $("host").disabled=$("join").disabled=false;setLabel("net",text);
+  $("practice").disabled=$("host").disabled=$("join").disabled=false;setLabel("net",text);
 }
 function connectRoom(host,size){
   if(lobby)return;
@@ -2042,20 +2043,30 @@ function connectRoom(host,size){
     if(m.kind==="pos")s.packet.pos=m;
     if(m.kind==="hit"){s.packet.hits.push({...m,num:++s.serial});if(s.packet.hits.length>20)s.packet.hits.shift();relaySoon(s)}
   }};
-  $("host").disabled=$("join").disabled=true;
+  $("practice").disabled=$("host").disabled=$("join").disabled=true;
   setLabel("net",host?"중계 서버에 방 만드는 중…":"중계 서버에서 방 찾는 중…");
   pollRoom(s);
 }
 async function pollRoom(s){
   if(s.busy||s.closed||lobby!==s)return;
   s.busy=true;
-  const begin=Date.now(),team=s.team,start=s.start;
+  const begin=performance.now(),team=s.team,start=s.start;
+  s.urgent=false;
+  // Sample the player at send time, including on low-refresh devices.
+  if(duel?.alive){
+    if(s.host) sendState();
+    else{
+      const me=duel.users[duel.id],p=run.player;
+      s.packet.pos={kind:"pos",x:p.x,z:p.z,yaw:input.yaw,life:me.life};
+    }
+  }
   let m;
   try{m=await relayPost(s,s.op,{team,start,packet:s.packet})}
   catch(err){
     s.busy=false;if(lobby!==s)return;
     if(++s.errors>=(duel?5:3))return relayFail(s,"중계 서버 연결 실패 · "+(err.name==="AbortError"?"응답 지연":"네트워크 확인"));
     if(!duel)setLabel("net","중계 서버 재연결 중… "+s.errors);
+    else announce("중계 서버 재연결 중 · "+s.errors,2);
     s.timer=setTimeout(()=>pollRoom(s),600);return;
   }
   s.busy=false;if(lobby!==s||s.closed)return;
@@ -2063,7 +2074,9 @@ async function pollRoom(s){
     const reasons={full:"이미 시작했거나 가득 찬 방이에요.",missing:"방이 없거나 종료됐어요. 방 코드와 버전을 확인하세요.",expired:"접속 시간이 만료됐어요.",collision:"방 코드가 겹쳤어요. 다시 만들어 주세요."};
     return relayFail(s,reasons[m.error]||"중계 서버 응답 오류");
   }
-  const changed=s.errors||s.op!=="sync"||JSON.stringify(s.teams)!==JSON.stringify(m.teams);
+  const elapsed=performance.now()-begin;
+  s.rtt=s.rtt?s.rtt*.8+elapsed*.2:elapsed;
+  const changed=!duel&&(s.errors||s.op!=="sync"||JSON.stringify(s.teams)!==JSON.stringify(m.teams));
   s.errors=0;s.op="sync";s.id=m.id;s.size=m.size;s.teams=m.teams;
   if(s.team===team)s.team=undefined;
   if(start)s.start=false;
@@ -2088,13 +2101,14 @@ async function pollRoom(s){
         if(!duel.users.some(v=>v&&v.team===u.team&&v.hp))roundWin(1-u.team);
       }
       if(!duel.alive)return;
-      sendState();
     }else{
-      const state=m.data[0]?.[1];if(state?.kind)receiveTeam(0,state);
+      const state=m.data.find(row=>row[0]===0)?.[1];if(state?.kind)receiveTeam(0,state);
       if(!duel.alive)return;
     }
   }
-  const delay=duel?Math.max(5,85-(Date.now()-begin)):s.start||s.team!==undefined?5:850;
+  // Never overlap requests. Flush a queued hit or start immediately.
+  if(s.closed||s!==lobby)return;
+  const delay=s.urgent||s.start||s.team!==undefined?0:duel?Math.max(4,65-(performance.now()-begin)):550;
   s.timer=setTimeout(()=>pollRoom(s),delay);
 }
 function roomView(){
@@ -2106,7 +2120,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=35#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=36#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -2242,19 +2256,30 @@ function teamModels(){
 }
 function sendState(){
   const d=duel;if(d.practice)return;
-  broadcast({kind:"state",score:d.score.slice(),locked:d.locked,seconds:d.seconds,round:d.round,players:d.users.filter(Boolean).map(u=>[u.id,u.x,u.z,u.yaw,u.hp,u.life,u.wait,u.shield,+u.out])});
+  broadcast({kind:"state",score:d.score.slice(),locked:d.locked,seconds:d.seconds,round:d.round,ack:lobby.seen,players:d.users.filter(Boolean).map(u=>[u.id,u.x,u.z,u.yaw,u.hp,u.life,u.wait,u.shield,+u.out])});
 }
 function finishTeam(winner){
   if(!duel?.alive)return;
   if(duel.host)broadcast({kind:"end",score:duel.score.slice(),winner});
   endMatch(winner===duel.team?"팀 승리":"팀 패배");
 }
-function referee(id,target,slot,weak,life,victimLife){
+function referee(id,target,slot,weak,life,victimLife,fireTime){
   const d=duel,a=d.users[id],b=d.users[target];
   if(!d.alive||d.locked>0||!a?.hp||!b?.hp||a.team===b.team||a.life!==life||b.life!==victimLife||b.shield>0||![0,1].includes(slot))return;
   const w=standardGuns[slot];
-  if(run.clock-a.last<w.delay*.7||dist(a,b)>w.range+.5||!clearLine(a,b))return;
-  a.last=run.clock;
+  if(dist(a,b)>w.range+.5||!clearLine(a,b))return;
+  // A delayed sync can contain several shots. Bound catch-up to three
+  // intervals and never grant more firing time than elapsed on the host.
+  const period=w.delay*.86;
+  if(id!==d.id&&!d.practice&&Number.isFinite(fireTime)){
+    if(fireTime-(a.firedAt??-1)<period)return;
+    const due=Math.max(a.last+period,run.clock-period*2);
+    if(due>run.clock+.001)return;
+    a.last=due;a.firedAt=fireTime;
+  }else{
+    if(run.clock-a.last<w.delay*.7)return;
+    a.last=run.clock;
+  }
   b.hp=Math.max(0,b.hp-Math.round(w.power*(weak===true?1.48:1)));
   if(b.id===d.id){run.flash=.65;run.player.hp=b.hp}
   if(!b.hp){
@@ -2262,7 +2287,7 @@ function referee(id,target,slot,weak,life,victimLife){
     if(d.practice)announce((id===d.id?"나":"P"+(id+1))+" ▸ "+(target===d.id?"나":"P"+(target+1))+" 처치",1.15);
     if(d.deciding||!d.users.some(v=>v&&v.team===b.team&&v.hp>0)){roundWin(a.team);return}
   }
-  sendState();
+  if(!d.practice)relaySoon(lobby);
 }
 function roundWin(winner){
   const d=duel;
@@ -2270,7 +2295,7 @@ function roundWin(winner){
   if(++d.score[winner]===3){finishTeam(winner);return}
   d.round++;d.locked=2.5;d.seconds=60;d.deciding=false;
   for(const u of d.users)if(u&&!u.out)Object.assign(u,u.spawn,{hp:100,life:u.life+1,last:-1});
-  spawnLocal();announce(sideName[winner]+" 라운드 승리",2);sendState();
+  spawnLocal();announce(sideName[winner]+" 라운드 승리",2);if(!d.practice)relaySoon(lobby);
 }
 function roundClock(dt){
   const d=duel;
@@ -2291,16 +2316,20 @@ function receiveTeam(id,m){
   if(d.host){
     if(!u||u.out)return;
     if(m.kind==="loaded")d.ready.add(id);
-    if(m.kind==="pos"&&u.hp&&m.life===u.life&&[m.x,m.z,m.yaw].every(Number.isFinite)&&Math.abs(m.x)<=16.3&&Math.abs(m.z)<=11.55&&!blocks(m.x,m.z,.43)){
+    if(m.kind==="pos"&&d.locked<=0&&u.hp&&m.life===u.life&&[m.x,m.z,m.yaw].every(Number.isFinite)&&Math.abs(m.x)<=16.3&&Math.abs(m.z)<=11.55&&!blocks(m.x,m.z,.43)){
       u.x=m.x;u.z=m.z;u.yaw=m.yaw;
     }
-    if(m.kind==="hit"&&Number.isInteger(m.target))referee(id,m.target,m.slot,m.weak,m.life,m.victimLife);
+    if(m.kind==="hit"&&Number.isInteger(m.target))referee(id,m.target,m.slot,m.weak,m.life,m.victimLife,m.at);
     return;
   }
   if(!Array.isArray(m.score)||m.score.length!==2||!m.score.every(v=>Number.isInteger(v)&&v>=0&&v<=25))return;
   if(m.kind==="end"&&[0,1].includes(m.winner)){d.score=m.score;finishTeam(m.winner);return}
   if(m.kind!=="state"||!Number.isFinite(m.locked)||!Array.isArray(m.players)||m.players.length>10)return;
   if(!Number.isFinite(m.seconds)||!Number.isInteger(m.round))return;
+  if(m.round<d.round)return;
+  const ack=m.ack?.[d.id];
+  if(Number.isSafeInteger(ack)&&ack>0&&lobby?.packet?.hits?.length)
+    lobby.packet.hits=lobby.packet.hits.filter(h=>h.num>ack);
   if(m.round>d.round)announce(sideName[m.score[0]>d.score[0]?0:1]+" 라운드 승리",2);
   d.score=m.score;d.locked=m.locked;d.seconds=m.seconds;d.round=m.round;d.deciding=m.seconds===0;
   for(const row of m.players){
@@ -2320,18 +2349,14 @@ function duelStep(dt){
   if(d.practice&&!d.locked){practiceStep(d,dt);if(!d.alive)return}
   for(const e of run.combatants){
     const u=d.users[e.id];e.g.visible=!!u.hp;e.hp=u.hp;if(!u.hp)continue;
-    e.x=u.x;e.z=u.z;e.g.rotation.y=Math.PI-u.yaw;
-    const gap=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z),f=gap>3?1:1-Math.exp(-dt*25);
+    e.x=u.x;e.z=u.z;
+    const turn=Math.PI-u.yaw-e.g.rotation.y;
+    e.g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(d.locked?1:1-Math.exp(-dt*32));
+    const gap=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z),f=d.locked||gap>3?1:1-Math.exp(-dt*32);
     e.g.position.x+=(e.x-e.g.position.x)*f;e.g.position.z+=(e.z-e.g.position.z)*f;
     e.legs.forEach((leg,i)=>leg.rotation.x=gap>.04?Math.sin(run.clock*14)*(i?1:-1)*.39:0);
   }
-  if(d.practice)return;
-  d.next-=dt;
-  if(d.next<=0){
-    if(d.host)sendState();
-    else sendTeam(lobby.link,{kind:"pos",x:p.x,z:p.z,yaw:input.yaw,life:me.life});
-    d.next=.05;
-  }
+
 }
 function challengeWave(){
   if(mode==="duel"){teamModels();return}
@@ -2430,7 +2455,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=35#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=36#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -3286,7 +3311,7 @@ function fire(aim) {
   if(duel){
     const d=duel,me=d.users[d.id],v=d.users[enemy.id];
     if(d.host){me.x=p.x;me.z=p.z;referee(me.id,v.id,p.slot,weak,me.life,v.life)}
-    else sendTeam(lobby.link,{kind:"hit",target:v.id,slot:p.slot,weak,life:me.life,victimLife:v.life});
+    else sendTeam(lobby.link,{kind:"hit",at:run.clock,target:v.id,slot:p.slot,weak,life:me.life,victimLife:v.life});
     shotImpact(weak?"core":"body");return true;
   }
   let factor=weak?1.48:1;
@@ -3881,7 +3906,7 @@ function syncSparks(sparks=run.sparks){
 }
 function updateHud(includeRadar=true) {
   const p=run.player, w=weapons[p.slot], boss=run.boss;
-  setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
+  if(!duel)setLabel("wallet","◈ "+profile.coins+" 코인"+(run.clock<run.coinUntil?"  +"+run.lastCoins:""));
   if(duel){
     const d=duel,remaining=[0,1].map(t=>d.users.filter(u=>u.team===t&&u.hp>0).length);
     setLabel("sector",(d.practice?"AI · ":"")+d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
