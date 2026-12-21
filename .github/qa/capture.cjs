@@ -64,7 +64,7 @@ async function test(b){
    console.log('ROUND',n,round,states[0],'firstHit',hit,'total',Date.now()-begin);
  };
  for(let i=1;i<=4;i++){
-   await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round===r&&!duel.locked&&duel.alive,r,{timeout:32000})));
+   await Promise.all(pages.map(p=>p.waitForFunction(r=>duel.round===r&&!duel.locked&&duel.alive,i,{timeout:32000})));
    await attack(i===2?0:1,i);
  }
  await Promise.all(pages.map(async(p,i)=>{assert.equal(await p.locator('#modal-title').innerText(),roster[i][1]?'팀 승리':'팀 패배');await act(p,'#back30');assert(await p.evaluate(()=>!duel&&!lobby&&screen==='home'))}));

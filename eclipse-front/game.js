@@ -2022,10 +2022,17 @@ function broadcast(msg){
   if(msg.kind==="end")lobby.final=msg;
   else lobby.packet=msg;
 }
+// Only overlap live snapshots. Room creation, joins and team changes are serial.
+function scheduleSync(s,delay){
+  if(!s||s.closed||s!==lobby)return;
+  clearTimeout(s.timer);
+  if(s.busy>=(duel?.alive&&s.rtt>105?2:1))return;
+  s.timer=setTimeout(()=>pollRoom(s),delay);
+}
 function relaySoon(s){
   if(!s||s.closed)return;
-  if(s.busy){s.urgent=true;return}
-  clearTimeout(s.timer);s.timer=setTimeout(()=>pollRoom(s),0);
+  s.urgent=true;
+  scheduleSync(s,0);
 }
 function relayFail(s,text){
   if(lobby!==s)return;
@@ -2037,7 +2044,7 @@ function connectRoom(host,size){
   if(lobby)return;
   const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%32]).join(""):$("room").value.trim().toUpperCase();
   if(!/^[A-Z2-9]{6}$/.test(code)){setLabel("net","방 코드 6자리를 확인해 줘.");return}
-  const s=lobby={host,size,code,id:0,teams:[],ticket:randomId()+randomId()+randomId(),seq:0,op:host?"create":"join",errors:0,packet:{hits:[]},seen:{},serial:0};
+  const s=lobby={host,size,code,id:0,teams:[],ticket:randomId()+randomId()+randomId(),seq:0,op:host?"create":"join",busy:0,applied:0,errors:0,packet:{hits:[]},seen:{},serial:0};
   s.link={open:true,send(m){
     if(m.kind==="loaded")s.packet.ready=true;
     if(m.kind==="pos")s.packet.pos=m;
@@ -2048,8 +2055,9 @@ function connectRoom(host,size){
   pollRoom(s);
 }
 async function pollRoom(s){
-  if(s.busy||s.closed||lobby!==s)return;
-  s.busy=true;
+  if(s.closed||lobby!==s||s.busy>=(duel?.alive&&s.rtt>105?2:1))return;
+  s.busy++;
+  const seq=s.seq+1;
   const begin=performance.now(),team=s.team,start=s.start;
   s.urgent=false;
   // Sample the player at send time, including on low-refresh devices.
@@ -2060,16 +2068,21 @@ async function pollRoom(s){
       s.packet.pos={kind:"pos",x:p.x,z:p.z,yaw:input.yaw,life:me.life};
     }
   }
+  if(duel?.alive&&s.rtt>105&&s.busy===1)scheduleSync(s,Math.max(60,Math.min(220,s.rtt*.5)));
   let m;
   try{m=await relayPost(s,s.op,{team,start,packet:s.packet})}
   catch(err){
-    s.busy=false;if(lobby!==s)return;
+    --s.busy;
+    if(lobby!==s||s.closed||seq<=s.applied||s.busy)return;
     if(++s.errors>=(duel?5:3))return relayFail(s,"중계 서버 연결 실패 · "+(err.name==="AbortError"?"응답 지연":"네트워크 확인"));
     if(!duel)setLabel("net","중계 서버 재연결 중… "+s.errors);
     else announce("중계 서버 재연결 중 · "+s.errors,2);
-    s.timer=setTimeout(()=>pollRoom(s),600);return;
+    scheduleSync(s,duel?250:600);return;
   }
-  s.busy=false;if(lobby!==s||s.closed)return;
+  --s.busy;
+  if(lobby!==s||s.closed)return;
+  if(seq<=s.applied){if(!s.busy)scheduleSync(s,0);return}
+  s.applied=seq;
   if(m.error||!validRoster(m)){
     const reasons={full:"이미 시작했거나 가득 찬 방이에요.",missing:"방이 없거나 종료됐어요. 방 코드와 버전을 확인하세요.",expired:"접속 시간이 만료됐어요.",collision:"방 코드가 겹쳤어요. 다시 만들어 주세요."};
     return relayFail(s,reasons[m.error]||"중계 서버 응답 오류");
@@ -2106,10 +2119,10 @@ async function pollRoom(s){
       if(!duel.alive)return;
     }
   }
-  // Never overlap requests. Flush a queued hit or start immediately.
+  // Preserve shot priority while spacing normal snapshots across the RTT.
   if(s.closed||s!==lobby)return;
   const delay=s.urgent||s.start||s.team!==undefined?0:duel?Math.max(4,65-(performance.now()-begin)):550;
-  s.timer=setTimeout(()=>pollRoom(s),delay);
+  scheduleSync(s,delay);
 }
 function roomView(){
   const s=lobby;
@@ -2302,7 +2315,7 @@ function roundClock(dt){
   if(!d.users.every(v=>v.out||d.ready.has(v.id))){
     if(run.clock>30)endMatch("준비 시간 초과");return;
   }
-  if(d.locked>0){d.locked=Math.max(0,d.locked-dt);return}
+  if(d.locked>0){d.locked=Math.max(0,d.locked-dt);if(!d.locked&&!d.practice)relaySoon(lobby);return}
   if(d.deciding)return;
   d.seconds=Math.max(0,d.seconds-dt);
   if(!d.seconds){
