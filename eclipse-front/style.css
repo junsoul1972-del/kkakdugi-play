@@ -173,3 +173,14 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 #spirit:disabled{opacity:1;border-color:#947349;box-shadow:none;pointer-events:none}
 #spirit[hidden]{display:none}
 .saga .crest small{word-break:keep-all}
+.paths{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.paths button{text-align:left;border-radius:5px;background:#0c2229}
+.paths button[aria-pressed=true]{color:#ffdc93;box-shadow:inset 3px 0 #ffcd73}
+.atlas,.const-reward{margin:12px 0;padding:12px 16px;background:radial-gradient(ellipse at 100% 0,#46406470,transparent 75%),#071820;border:1px solid #52637a;color:#ffdb96;border-radius:6px}
+.atlas .eyebrow{margin:0 0 6px;color:#ffda91}
+.starline{display:flex;align-items:center;gap:12px;color:#9fb6c5;font-size:13px;margin-top:12px}
+.starline strong{display:grid;place-items:center;width:32px;height:32px;border:1px solid currentColor;border-radius:50%;font-size:19px}
+.starline.lit{color:#ffdb8a}
+.starline.lit strong{background:#5f3f24;box-shadow:0 0 14px #ffaa4466}
+#objective-markers .shrine-marker{color:#ffe7af;border:1px solid #fac668;background:#231508db;border-radius:16px;padding:4px 8px}
+@media(min-width:1151px) and (min-height:680px){#panel:has(.paths){max-height:84svh;padding:16px}#panel .paths button{padding:7px 9px}#panel .saga .crest{padding:7px 10px}}
