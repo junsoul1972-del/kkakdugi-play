@@ -154,7 +154,10 @@ function removeAltar(){
 function spawnAltar(phase){
   const h=run.hero;
   if(!h)return;
-  if(h.altar){h.pendingPhase=phase;return}
+  if(h.altar){
+    h.pendingPhase=h.altar.phase+1;
+    return;
+  }
   const [x,z]=[[4.7,3.6],[-5.2,4],[0,-3.9]][phase-1];
   const g=group(actorLayer),tint=[0xffcd69,0x63edfa,0xd5a2ff][phase-1];
   g.position.set(x,0,z);
@@ -176,7 +179,7 @@ function altarStep(dt){
   if(!a){
     if(h.pendingPhase&&run.boss?.hp>0){
       const next=h.pendingPhase;
-      h.pendingPhase=0;
+      h.pendingPhase=next<run.boss.phase?next+1:0;
       spawnAltar(next);
     }
     return;
@@ -4174,7 +4177,8 @@ function bossStep(dt) {
   if(e.hp<=0){ e.g.rotation.z+=dt*.68; e.g.position.y-=dt*1.8; e.g.scale.multiplyScalar(1-dt*.9); return; }
   e.flash=Math.max(0,e.flash-dt);
   e.stun=Math.max(0,e.stun-dt);
-  const phase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
+  const targetPhase=e.hp/e.max>.68?1:e.hp/e.max>.34?2:3;
+  const phase=run.hero?Math.min(e.phase+1,targetPhase):targetPhase;
   if(phase>e.phase){
     p.charges=Math.min(3,p.charges+1);
     e.phase=phase; e.time=1.65; e.stun=e.exposureDuration=.8; run.shake=.55;

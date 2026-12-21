@@ -18,7 +18,7 @@ for(let i=0;i<3;i++){
  await click('[data-job="'+job+'"]');
  await click('[data-path="'+(kind==='pc'?0:1)+'"]');
  if(!i)await click('[data-grow="0"]');
- if(kind==='pc'&&!i){let data=(await p.screenshot({type:'jpeg',quality:86})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
+ if(false){let data=(await p.screenshot({type:'jpeg',quality:86})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
  await click('#journey');await click('[data-sector="'+i+'"]:not([data-elite])');
  await click('[data-route="'+(kind==='mobile'?2:1)+'"]');
  await p.locator('#loading').waitFor({state:'hidden'});
@@ -39,6 +39,7 @@ for(let i=0;i<3;i++){
  }
  await p.evaluate(()=>{const e=run.boss;for(let n=0;n<150&&e.arrival;n++)step(1/60,false);
  updateHud();renderFrame();if(run.hero.spirit!==100)throw Error('charge');});
+ if(kind==='pc'&&i===2){let data=(await p.screenshot({type:'jpeg',quality:88})).toString('base64');for(let k=0;k<data.length;k+=6200)console.log('SHOT '+data.slice(k,k+6200))}
  if(kind==='pc')await p.keyboard.press('e');else await click('#spirit');
  const result=await p.evaluate(()=>{
  const e=run.boss;if(e.hp===e.max||run.hero.spirit!==0)throw Error('awakening');
@@ -47,9 +48,10 @@ for(let i=0;i<3;i++){
  if(e.hp===after)throw Error('boss skill');
  const h=run.hero,p=run.player;
  if(!h.altar||h.altar.phase!==1)throw Error('missing shrine');console.log('PASS initial shrine',profile.job,e.phase,h.pendingPhase);
+ if(run.index===1){e.hp=.32*e.max;step(.016);step(.016);if(h.pendingPhase!==2)throw Error("queue")}
  p.x=h.altar.x;p.z=h.altar.z;step(.016);
  if(h.seals!==1)throw Error('walk');
- e.hp=e.max*.60;step(.016);step(.016);
+ if(run.index!==1)e.hp=e.max*.60;step(.016);step(.016);
  if(!h.altar||h.altar.phase!==2)throw Error('phase2');
  p.x=h.altar.x;p.z=h.altar.z;p.dash=0;dash();step(.016);
  if(h.seals!==2)throw Error('dash');
