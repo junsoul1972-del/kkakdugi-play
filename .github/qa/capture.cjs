@@ -11,7 +11,7 @@ await p.route('**/match',r=>{errors.push('unexpected relay');r.abort()});
 await p.goto('https://capture.test/');
 const click=async sel=>p.locator(sel)[kind==='mobile'?'tap':'click']();
 for(const n of kind==='mobile'?[1,2,3,4,5]:[5]){
-await click('#versus');await click('[data-size="'+n+'"]');await click('#practice');
+await click('#versus');await click('[data-size="'+n+'"]');await p.selectOption('#botLevel',String((n-1)%3));await click('#practice');
 const check=await p.evaluate(n=>{
  profile.muted=true;const coins=profile.coins;
  if(!duel?.practice||duel.users.length!==2*n)throw Error('setup '+screen);
@@ -25,13 +25,19 @@ const check=await p.evaluate(n=>{
 },n);
 assert.equal(check[1],2*n-1);assert.equal(check[2],kind==='cpu');
 if(kind==='mobile'&&n===5){await p.waitForTimeout(180);const data=(await p.screenshot({type:'jpeg',quality:86})).toString('base64');for(let i=0;i<data.length;i+=6200)console.log('SHOT '+data.slice(i,i+6200))}
-const result=await p.evaluate(()=>{
+const result=await p.evaluate(n=>{
  for(let i=0;i<45*380&&screen==='play';i++){
+ if(n===1&&!duel.locked){
+ const t=duel.users[1],a=run.player;
+ input.yaw=Math.atan2(t.x-a.x,a.z-t.z)-a.recoilYaw;
+ input.pitch=Math.atan2(1.61-eyeHeight,dist(t,a))-a.recoilPitch;
+ input.ads=true;input.shoot=clearLine(a,t);
+ }
  step(1/45,false);if(i%18===0&&screen==='play')presentCombat(.04);
  }
  return [screen,duel.score,profile.coins,duel.users.reduce((a,b)=>a+b.kills,0),run.clock]
-});
-console.log('OUTCOME',kind,n,JSON.stringify(result));assert.equal(result[0],'result');assert.equal(Math.max(...result[1]),3);assert.equal(check[0],result[2]);assert(result[3]>0);
+},n);
+if(n===1)assert.equal(result[1][0],3);console.log('OUTCOME',kind,n,JSON.stringify(result));assert.equal(result[0],'result');assert.equal(Math.max(...result[1]),3);assert.equal(check[0],result[2]);assert(result[3]>0);
 if(n===5){await click('#rematch');assert(await p.evaluate(()=>screen==='play'&&duel.round===1&&duel.users.length===10));await p.evaluate(()=>endMatch('테스트'))}
 await click('#back30');assert(await p.evaluate(()=>!duel&&screen==='home'&&!lobby&&mode==='story'));
 }

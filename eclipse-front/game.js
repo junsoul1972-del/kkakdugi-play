@@ -1984,7 +1984,7 @@ function leaveRoom(){
   $("auto").disabled=false;
 }
 function showDuel(root){
-  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>친구와 대결할 때는 방을 만들고 초대 링크를 보내세요.</p><div class="training"><div><h3>AI 모의전</h3><small>나머지 자리는 봇이 채워요. 전적과 코인은 변하지 않아요.</small></div><button id="practice">연습 시작</button></div></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
+  root.innerHTML='<div class="panel-head"><h2>팀 대결</h2><button class="quiet" data-panel-back>돌아가기</button></div><div id="roomSetup"><p>방을 만들거나 친구의 코드를 입력해 참가하세요.</p><div class="sizes">'+[1,2,3,4,5].map(n=>'<button data-size="'+n+'" aria-pressed="'+(n===1)+'">'+n+'v'+n+'</button>').join("")+'</div><p id="rules"></p><button class="primary" id="host">방 만들기</button><div class="actions"><input id="room" aria-label="방 코드" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="방 코드 6자리" autocomplete="off"><button id="join">참가</button></div><p>친구와 대결할 때는 방을 만들고 초대 링크를 보내세요.</p><div class="training"><div><h3>AI 모의전</h3><small>나머지 자리는 봇이 채워요. 전적과 코인은 변하지 않아요.</small></div><div class="drill"><select id="botLevel" aria-label="상대 봇 난이도"><option value="0">입문</option><option value="1" selected>보통</option><option value="2">정예</option></select><button id="practice">연습 시작</button></div></div></div><div id="waiting" hidden></div><p id="net" role="status"></p>';
   let size=1;
   const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/i);
   if(invite)$("room").value=invite[1].toUpperCase();
@@ -1995,7 +1995,7 @@ function showDuel(root){
     setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · 수동 조준");
   }
   root.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>choose(+b.dataset.size));choose(1);
-  $("practice").onclick=()=>practiceTeam(size);
+  $("practice").onclick=()=>practiceTeam(size,+$("botLevel").value);
   $("host").onclick=()=>connectRoom(true,size);$("join").onclick=()=>connectRoom(false,size);
   $("room").onkeydown=e=>{if(e.key==="Enter")$("join").click()};
 }
@@ -2125,10 +2125,10 @@ function validRoster(m){
     new Set(m.teams.map(p=>p.id)).size===m.teams.length&&m.teams.some(x=>x.id===m.id)&&
     [0,1].every(t=>m.teams.filter(x=>x.team===t).length<=m.size);
 }
-function practiceTeam(size){
+function practiceTeam(size,difficulty=1){
   if(lobby||screen!=="home"||!Number.isInteger(size)||size<1||size>5)return;
   const teams=Array.from({length:size*2},(_,id)=>({id,team:id%2}));
-  lobby={id:0,host:true,size,teams,practice:true};
+  lobby={id:0,host:true,size,teams,practice:true,difficulty};
   startTeam();
   if(duel?.practice){
     duel.routes=practiceRoutes();
@@ -2171,6 +2171,7 @@ function practiceRoutes(){
 function practiceStep(d,dt){
   for(const bot of d.users){
     if(!bot.hp||bot.id===d.id)continue;
+    const level=bot.team===d.team?1:d.difficulty;
     if(!bot.target?.hp||bot.think<=run.clock||bot.life!==bot.thoughtLife){
       const prior=bot.target;
       let best=Infinity;
@@ -2181,7 +2182,7 @@ function practiceStep(d,dt){
       }
       if(!bot.target?.hp)continue;
       if(prior!==bot.target||bot.life!==bot.thoughtLife){
-        bot.fireAt=run.clock+.54+Math.random()*.52;
+        bot.fireAt=run.clock+.94-level*.32+Math.random()*.42;
         bot.burst=0;bot.thoughtLife=bot.life;
       }
       bot.think=run.clock+.21+bot.id*.008;
@@ -2196,10 +2197,10 @@ function practiceStep(d,dt){
     const strafe=visible?Math.sin(run.clock*1.85+bot.id*2.4)*2.45:0;
     const x=Math.sin(angle),z=-Math.cos(angle);
     move(bot,(x*advance-z*strafe)*dt,(z*advance+x*strafe)*dt,.43);
-    if(!visible){bot.fireAt=Math.max(bot.fireAt,run.clock+.35);continue}
+    if(!visible){bot.fireAt=Math.max(bot.fireAt,run.clock+.66-level*.26);continue}
     if(run.clock<bot.fireAt||Math.cos(angle-bot.yaw)<.978||gap>27||!clearLine(bot,t))continue;
-    bot.fireAt=run.clock+(++bot.burst%4?.17:1.05);
-    const hit=Math.random()<clamp(.58-gap*.022,.17,.52);
+    bot.fireAt=run.clock+(++bot.burst%4?.205-level*.035:1.32-level*.27);
+    const hit=Math.random()<clamp(.58-gap*.022,.17,.52)*(.62+.38*level);
     const miss=hit?0:(Math.random()<.5?-1:1)*(.86+Math.random());
     tracer(bot.x,1.32,bot.z,t.x+miss*z,1.2+Math.abs(miss)*.36,t.z-miss*x,teamColors[bot.team],.092,.026);
     if(hit)referee(bot.id,t.id,0,false,bot.life,t.life);
@@ -2213,7 +2214,7 @@ function startTeam(){
     const spawn={x,z,yaw:Math.atan2(-x,z)};
     users[id]={id,team,kills:0,deaths:0,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
   }
-  duel={users,practice:!!s.practice,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
+  duel={users,difficulty:s.difficulty,practice:!!s.practice,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
   mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
   start(0);
   if(screen!=="play"){leaveRoom();return}
@@ -2366,10 +2367,10 @@ function endMatch(title){
   if(duel){duel.alive=false;const old=lobby;lobby=null;closeRelay(old)}
   $("modalbody").innerHTML='<h2>'+title+'</h2><p>'+line+'</p><button id="back30">전초기지</button>';
   if(duel?.practice){
-    const size=duel.size;
+    const {size,difficulty}=duel;
     const rows=sideName.map((name,t)=>'<section><b>'+name+'</b>'+duel.users.filter(u=>u.team===t).map(u=>'<p>'+(u.id?'P'+(u.id+1):'나')+' · '+u.kills+'킬 '+u.deaths+'데스</p>').join('')+'</section>').join('');
     $("back30").insertAdjacentHTML('beforebegin','<div class="roster">'+rows+'</div><button class="primary" id="rematch">다시 연습</button> ');
-    $("rematch").onclick=()=>{enterHome("");practiceTeam(size)};
+    $("rematch").onclick=()=>{enterHome("");practiceTeam(size,difficulty)};
   }
   $("back30").onclick=()=>enterHome("");setModal(true);
 }
