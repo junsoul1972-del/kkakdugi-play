@@ -305,6 +305,7 @@ function spellGlyph(id,ultimate,target){
   g.position.set(target.x,target===run.boss?guardianCoreHeight(target):1.16,target.z);
   g.rotation.y=Math.atan2(p.x-target.x,p.z-target.z);
   const count=ultimate?8:4;
+  aura(g,ink,0,0,.52,ultimate?5:3);
   for(let i=0;i<count;i++){
     const a=i*tau/count,x=Math.cos(a),y=Math.sin(a);
     let m;
@@ -450,7 +451,7 @@ function invoke(){
 function heroStep(dt){
   const h=run.hero,p=run.player;
   updateGlyphs(dt);
-  if(h.fury>0){h.fury-=dt;p.dash=Math.max(0,p.dash-dt*.3)}
+  if(h.fury>0){h.fury-=dt;p.dash=Math.min(.48,p.dash)}
   if(h.bloom>0){h.bloom-=dt;p.hp=Math.min(p.maxHp,p.hp+dt*8)}
   if(h.storm>0){
     h.storm-=dt;h.arc-=dt;
@@ -573,20 +574,21 @@ function vaultScenery(i){
   const [,,,,tint,sky]=vaults[i];
   scene.fog.color.setHex(sky);scene.fog.density=.038;
   arena.sky.material.uniforms.horizon.value.setHex(sky);
-  skyLight.color.setHex(tint);skyLight.intensity=.85;
-  artLight.color.setHex(0xb8caff);artLight.intensity=1.26;
+  skyLight.color.setHex(tint);skyLight.intensity=1.12;
+  artLight.color.setHex(0xb8caff);artLight.intensity=1.58;
   dawnLight.color.setHex(tint);dawnLight.intensity=1.4;
   const hall=group(actorLayer);
   for(const s of [-1,1]){
     for(const x of [-12,-6,6,12]){
       const height=6+Math.abs(x)/4;
-      mesh(hall,"mast",0x172333,x,height/2,s*11.9,1.5,height,1.5);
+      mesh(hall,"mast",0x475374,x,height/2,s*11.9,1.5,height,1.5);
       mesh(hall,"oct",tint,x,height+.8,s*11.9,.65,1.9,.65,true);
       for(const y of [.5,height-1])ring(hall,tint,x,y,s*11.9,.82);
     }
     box(hall,0x142132,0,5.9,s*12.4,30,.75,1);
     box(hall,tint,0,5.51,s*12.4,30,.07,1,true);
   }
+  aura(hall,tint,0,3.4,-11.4,9);
   const gate=ring(hall,tint,0,3.5,-11.7,3.4);gate.rotation.x=0;
   ring(hall,tint,0,3.5,-11.7,3.15).rotation.x=0;
   for(let j=0;j<12;j++){
@@ -2471,9 +2473,35 @@ function uniformBody(type,heavy=false,k=0){
  return g;
 }
 function buildEnemyModel(type){return uniformBody(type)}
+function aura(parent,tint,x,y,z,size){
+  if(!cache.has("aura-map")){
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=96;
+    const ctx=canvas.getContext("2d"),r=ctx.createRadialGradient(48,48,0,48,48,48);
+    for(const [at,alpha] of [[0,.78],[.15,.42],[.42,.16],[.77,.033],[1,0]])r.addColorStop(at,"rgba(255,255,255,"+alpha+")");
+    ctx.fillStyle=r;ctx.fillRect(0,0,96,96);
+    cache.set("aura-map",new T.CanvasTexture(canvas));
+  }
+  const key="aura:"+tint;
+  if(!cache.has(key))cache.set(key,new T.SpriteMaterial({map:cache.get("aura-map"),color:tint,transparent:true,blending:T.AdditiveBlending,depthWrite:false,fog:false}));
+  const flare=new T.Sprite(cache.get(key));flare.position.set(x,y,z);flare.scale.setScalar(size);parent.add(flare);
+  return flare;
+}
 function regalia(g,k,core,crown){
   const ink=mode==="dungeon"?vaults[k][4]:[0x56f8df,0xb9a2ff,0xff5226][k];
-  const armor=0x182939;
+  const armor=0x586a85;
+  const shellPlate=mesh(g,"shell",0x8094a3,0,1.38,.18,.69,.66,.28);
+  shellPlate.rotation.x=.16;
+  for(const s of [-1,1]){
+    for(let j=0;j<3;j++){
+      const y=1.54-j*.13;
+      const plate=mesh(g,"oct",j===0?0xd5ab72:0x829fb3,s*.18,y,.37,.43,.21,.2);
+      plate.rotation.z=s*.37;
+      mesh(g,"oct",ink,s*.17,y-.045,.47,.27,.037,.035,true).rotation.z=s*.37;
+    }
+  }
+  mesh(g,"oct",0xffefbd,0,1.52,.47,.14,.25,.1,true);
+  aura(g,ink,0,1.51,.55,1.35);
+  aura(core,0xffbd59,0,0,.16,.94);
   crown.position.set(0,1.62,-.38);
   const wheel=group(crown);
   ring(wheel,ink,0,0,0,1.18).rotation.x=0;
@@ -2500,6 +2528,7 @@ function regalia(g,k,core,crown){
       }
       wing.remove(fin);
     }
+    aura(wing,ink,sign*1.08,.52,.24,2.45);
     const shoulder=mesh(g,"shell",armor,sign*.37,1.63,.012,.46,.34,.56);
     shoulder.rotation.z=-sign*.3;
     mesh(g,"oct",ink,sign*.42,1.66,.32,.2,.25,.1,true);
