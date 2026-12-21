@@ -154,7 +154,7 @@ function removeAltar(){
 function spawnAltar(phase){
   const h=run.hero;
   if(!h)return;
-  removeAltar();
+  if(h.altar){h.pendingPhase=phase;return}
   const [x,z]=[[4.7,3.6],[-5.2,4],[0,-3.9]][phase-1];
   const g=group(actorLayer),tint=[0xffcd69,0x63edfa,0xd5a2ff][phase-1];
   g.position.set(x,0,z);
@@ -173,7 +173,14 @@ function spawnAltar(phase){
 }
 function altarStep(dt){
   const h=run.hero,p=run.player,a=h.altar;
-  if(!a)return;
+  if(!a){
+    if(h.pendingPhase&&run.boss?.hp>0){
+      const next=h.pendingPhase;
+      h.pendingPhase=0;
+      spawnAltar(next);
+    }
+    return;
+  }
   a.time-=dt;
   if(a.time<=0){removeAltar();announce("제단의 빛이 사라졌다",1.4);return}
   a.rotor.position.y=1.2+Math.sin(run.clock*3)*.14;
@@ -337,7 +344,7 @@ function invoke(){
 }
 function heroStep(dt){
   const h=run.hero,p=run.player;
-  if(h.altar)altarStep(dt);
+  if(h.altar||h.pendingPhase)altarStep(dt);
   if(h.bash){
     if(p.dashTime<=0)h.bash=false;
     else{

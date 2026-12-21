@@ -184,3 +184,4 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 .starline.lit strong{background:#5f3f24;box-shadow:0 0 14px #ffaa4466}
 #objective-markers .shrine-marker{color:#ffe7af;border:1px solid #fac668;background:#231508db;border-radius:16px;padding:4px 8px}
 @media(min-width:1151px) and (min-height:680px){#panel:has(.paths){max-height:84svh;padding:16px}#panel .paths button{padding:7px 9px}#panel .saga .crest{padding:7px 10px}}
+.paths button[aria-pressed=true]::after{display:none}.paths button[aria-pressed=true] b::before{content:"◆ ";font-size:11px}.paths button{min-height:64px}

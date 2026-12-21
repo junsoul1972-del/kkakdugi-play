@@ -46,10 +46,10 @@ for(let i=0;i<3;i++){
  run.player.x=e.x;run.player.z=e.z+5;pulse();step(.016);
  if(e.hp===after)throw Error('boss skill');
  const h=run.hero,p=run.player;
- if(!h.altar)throw Error('missing shrine');
+ if(!h.altar||h.altar.phase!==1)throw Error('missing shrine');console.log('PASS initial shrine',profile.job,e.phase,h.pendingPhase);
  p.x=h.altar.x;p.z=h.altar.z;step(.016);
  if(h.seals!==1)throw Error('walk');
- e.hp=e.max*.60;step(.016);
+ e.hp=e.max*.60;step(.016);step(.016);
  if(!h.altar||h.altar.phase!==2)throw Error('phase2');
  p.x=h.altar.x;p.z=h.altar.z;p.dash=0;dash();step(.016);
  if(h.seals!==2)throw Error('dash');
