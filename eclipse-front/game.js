@@ -3024,7 +3024,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=41#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=42#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3397,7 +3397,15 @@ function giftPanel(root){
   root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · PvP / 코인 지급</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><button id="enablePvp" class="primary">PvP 조준 보조 인증</button><p id="accessMsg" role="status"></p><p>이 탭에서만 적용 · 켜진 동안 조준점 근처의 적을 추적 · 발사는 직접</p><hr><h3>코인 지급</h3><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
   setLabel("myId",profile.giftId);
   const unlock=$("enablePvp"),keyFile=$("adminKey"),message=$("accessMsg");
+  const controls=document.createElement("div");
+  controls.className="tracking";
+  controls.innerHTML='<h3>추적 감도</h3><div class="actions">'+trackingModes.map((m,i)=>'<button data-speed="'+i+'">'+m.name+'</button>').join("")+'</div><small>직접 시점을 움직이면 보조가 잠시 멈춰요. 엄폐한 적은 추적하지 않아요.</small>';
+  message.after(controls);
+  const buttons=controls.querySelectorAll("[data-speed]");
+  buttons.forEach((b,i)=>b.onclick=()=>{if(pvpAccess.allowed){tracking=i;refresh()}});
   function refresh(){
+    controls.hidden=!pvpAccess.allowed;
+    buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tracking===i)));
     unlock.textContent=pvpAccess.allowed?"PvP 인증 해제":"PvP 조준 보조 인증";
     message.textContent=pvpAccess.allowed?"인증 완료 · 경기 중 보조 버튼 또는 M으로 전환":"";
   }
@@ -3431,7 +3439,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=41#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=42#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -4183,29 +4191,66 @@ function shootTrace(origin,direction,range) {
   return {distance,enemy,weak};
 }
 // Online assistance turns the view only. Normal crosshair, recoil, spread and hit tests still apply.
+// Track the rendered torso. Drop focus immediately if the current network
+// position or the visible model goes behind cover.
+let tracking=1;
+const trackingModes=[
+  {name:"부드럽게",speed:.58,gain:8,response:13,lead:.055},
+  {name:"정밀 추적",speed:.94,gain:12,response:20,lead:.085},
+  {name:"빠른 대응",speed:1.28,gain:15,response:24,lead:.095}
+];
 function followFocus(dt){
-  if(!input.auto||!canAssist()||!duel.alive||duel.locked||!run.player.hp){
-    duel.focus=null;return;
+  const d=duel,p=run.player;
+  if(!d)return;
+  if(!input.auto||!canAssist()||!pvpAccess.active||!d.alive||d.locked>0||!p.hp||
+     input.manualLook>0||p.dashTime>0||dt<=0||dt>.1){
+    d.focus=null;return;
   }
-  if(input.manualLook>0||run.player.dashTime>0){duel.focus=null;return}
-  const focus=duel.focus??={id:null};
-  const origin=eye(),forward=aimVector(input.yaw,input.pitch);
-  let best=null,cos=Math.cos((focus.id===null?7:9)*Math.PI/180);
+  const f=d.focus,origin=eye(),forward=aimVector(input.yaw,input.pitch);
+  const ads=p.adsBlend||0,dir=new T.Vector3(),snapshot=new T.Vector3();
+  let best=null,score=Math.cos((f?11:7.5)*(1-.24*ads)*Math.PI/180);
   for(const e of run.combatants){
-    if(e.team===duel.team||!duel.users[e.id]?.hp||(focus.id!==null&&focus.id!==e.id))continue;
-    const dir=new T.Vector3(e.x,1.21,e.z).sub(origin),dist=dir.length();
-    if(dist<.12)continue;
-    dir.multiplyScalar(1/dist);
+    const u=d.users[e.id];
+    if(!u?.hp||e.team===d.team||!e.g.visible||(f&&(f.id!==e.id||f.life!==u.life)))continue;
+    const v=e.g.position;
+    dir.set(v.x,1.28,v.z).sub(origin);
+    const distance=dir.length();
+    if(distance<.45||distance>weapons[p.slot].range)continue;
+    dir.multiplyScalar(1/distance);
     const alignment=dir.dot(forward);
-    if(alignment<=cos||traceCover(origin,dir,dist)<dist-.01)continue;
-    best={dir,id:e.id};cos=alignment;
+    if(alignment<=score||traceCover(origin,dir,distance)<distance-.01)continue;
+    snapshot.set(u.x,1.28,u.z).sub(origin);
+    const range=snapshot.length();
+    if(range<.45||Math.hypot(v.x-u.x,v.z-u.z)>2.4||
+       traceCover(origin,snapshot.multiplyScalar(1/range),range)<range-.01)continue;
+    best={id:e.id,life:u.life,x:v.x,z:v.z,distance};score=alignment;
   }
-  if(!best){if(focus.id!==null)duel.focus=null;return}
-  focus.id=best.id;
-  const dyaw=Math.atan2(best.dir.x,-best.dir.z)-input.yaw;
-  const yaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw)),pitch=Math.asin(best.dir.y)-input.pitch;
-  const gain=Math.min(1-Math.exp(-dt*3.4),.32*dt/Math.max(.001,Math.hypot(yaw,pitch)));
-  input.yaw+=gain*yaw;input.pitch=clamp(input.pitch+gain*pitch,-1.05,1.16);
+  if(!best){d.focus=null;return}
+  if(!f){
+    d.focus={...best,age:0,vx:0,vz:0,yawRate:0,pitchRate:0};return;
+  }
+  const dx=best.x-f.x,dz=best.z-f.z;
+  if(Math.hypot(dx,dz)>1.6){d.focus=null;return}
+  const mode=trackingModes[tracking],filter=1-Math.exp(-dt*14);
+  f.vx+=(clamp(dx/dt,-9,9)-f.vx)*filter;
+  f.vz+=(clamp(dz/dt,-9,9)-f.vz)*filter;
+  f.x=best.x;f.z=best.z;f.age+=dt;
+  const ramp=clamp((f.age-.04)/.12,0,1);
+  const lead=Math.min(mode.lead,best.distance*.035/Math.max(.01,Math.hypot(f.vx,f.vz)))*ramp;
+  dir.set(f.x+lead*f.vx,1.28,f.z+lead*f.vz).sub(origin);
+  const length=dir.length();
+  if(traceCover(origin,dir.normalize(),length)<length-.01)dir.set(f.x,1.28,f.z).sub(origin).normalize();
+  const delta=Math.atan2(dir.x,-dir.z)-input.yaw;
+  const yaw=Math.atan2(Math.sin(delta),Math.cos(delta)),pitch=Math.asin(dir.y)-input.pitch;
+  const error=Math.hypot(yaw,pitch),dead=.0016-.0007*ads;
+  const gain=ramp*Math.min(mode.gain,mode.speed*(1-.18*ads)/Math.max(.001,error));
+  const weight=1-Math.exp(-dt*mode.response);
+  f.yawRate+=(yaw*gain-f.yawRate)*weight;
+  f.pitchRate+=(pitch*gain-f.pitchRate)*weight;
+  // Brake each axis at the target, including when a strafe reverses.
+  const turn=(rate,gap)=>Math.sign(gap)*clamp(Math.sign(gap)*rate*dt,0,Math.max(0,Math.abs(gap)-dead));
+  input.yaw+=turn(f.yawRate,yaw);
+  input.pitch=clamp(input.pitch+turn(f.pitchRate,pitch),-1.05,1.16);
 }
 function aimPoint() {
   const p=run.player, weapon=weapons[p.slot];
@@ -5019,7 +5064,7 @@ function updateHud(includeRadar=true) {
   setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+art()[0]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
-  setLabel("auto",duel&&!canAssist()?"오토 제한":input.auto?(duel?"보조 ON":"오토 ON"):(duel?"보조 OFF":"오토 OFF"));
+  setLabel("auto",duel&&!canAssist()?"오토 제한":input.auto?(duel?trackingModes[tracking].name:"오토 ON"):(duel?"보조 OFF":"오토 OFF"));
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   if(!touch) $("hit").style.opacity=String(run.flash);
@@ -5465,7 +5510,7 @@ window.addEventListener("keydown",event=>{
 window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
 function look(dx,dy,sensitivity) {
   if(!Number.isFinite(dx)||!Number.isFinite(dy)) return;
-  if(duel&&input.auto&&Math.abs(dx)+Math.abs(dy)>1)input.manualLook=.12;
+  if(duel&&input.auto&&(dx||dy)){duel.focus=null;input.manualLook=Math.max(input.manualLook,.115)}
   const scale=sensitivity/(1+run.player.adsBlend*(run.player.slot===0?1.5:.5));
   input.yaw+=dx*scale;
   input.pitch=clamp(input.pitch-dy*scale,-1.05,1.16);
