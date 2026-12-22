@@ -237,3 +237,5 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 }
 
 .tracking{padding:10px 0;border-block:1px solid #406066}.tracking .actions{flex-wrap:wrap;gap:6px}.tracking button{font-size:13px;padding:9px}.tracking button[aria-pressed=true]{background:#76f2d4;color:#071c21}.tracking small{display:block;margin-top:9px;line-height:1.5;color:#c5dbe2}
+
+#inkSky{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 35%,#9d001a55 73%,#20000af0),repeating-linear-gradient(149deg,transparent 0 13vh,#fc25453d 13.1vh,transparent 13.4vh 24vh)}#inkEquip{color:#ffb6b6;border-color:#dc465b;background:#381220}

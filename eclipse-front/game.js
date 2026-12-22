@@ -373,11 +373,118 @@ function updateGlyphs(dt){
     }
   }
 }
+let armEnabled=false,armModel;
+function armOn(){return !!run?.arm&&run.player.slot===0&&pvpAccess.allowed&&!duel}
+function makeArm(){
+  const root=new T.Group(),hand=group(root),ink=0x140f1b,skin=0xdf987c;
+  const joint=new T.Vector3(),axis=new T.Vector3(0,1,0);
+  function segment(parent,a,b,r,tone,flat=1){
+    const v=new T.Vector3(...a),w=new T.Vector3(...b),mid=joint.addVectors(v,w).multiplyScalar(.5);
+    const part=mesh(parent,"post",tone,mid.x,mid.y,mid.z,r*2,v.distanceTo(w),r*2*flat,true);
+    part.quaternion.setFromUnitVectors(axis,w.sub(v).normalize());return part;
+  }
+  function line(points,width=.003,tone=ink){
+    for(let i=1;i<points.length;i++)segment(hand,points[i-1],points[i],width,tone);
+  }
+  // Wrist to elbow, with tapered ink bands wrapping the forearm.
+  for(const [z,end,r,c] of [[.02,.105,.054,skin],[.105,.118,.055,ink],[.118,.136,.056,skin],[.136,.16,.058,ink],[.16,.30,.062,skin],[.30,.313,.063,ink],[.313,.56,.067,skin]]){
+    segment(root,[0,0,z],[0,0,end],r,c,.86);
+  }
+  mesh(hand,"hull",skin,0,0,-.039,.123,.086,.205,true);
+  for(const side of [-1,1]){
+    line([[side*.011,.037,.015],[side*.04,.039,-.042],[side*.018,.041,-.095]],.005);
+    line([[side*.043,.036,-.053],[side*.054,.028,-.083]],.0035);
+    line([[side*.02,.047,.046],[side*.031,.046,.10]],.004);
+  }
+  line([[0,.05,-.016],[0,.053,-.087]],.005);
+  line([[-.014,.051,-.05],[0,.053,-.069],[.014,.051,-.05],[0,.053,-.031],[-.014,.051,-.05]],.003);
+  const fingers=[];
+  for(let i=0;i<5;i++){
+    const thumb=i===4,x=thumb?-.052:(i-1.5)*.030;
+    const f=group(root);f.position.set(x,thumb?-.007:0,thumb?-.04:-.106);
+    f.rotation.y=thumb?.94:-x*2.4;
+    const len=[.103,.113,.103,.082,.076][i],r=thumb?.018:.014;
+    let a=[0,0,0];
+    for(let j=0;j<3;j++){
+      const b=[0,-j*j*.005,-len*[.43,.74,1][j]];
+      segment(f,a,b,r-j*.0012,skin);
+      mesh(f,"hull",skin,...b,(r-j*.0012)*1.8,(r-j*.0012)*1.8,(r-j*.0012)*1.8,true);
+      a=b;
+    }
+    segment(f,[0,0,-len*.17],[0,0,-len*.29],r+.001,ink);
+    segment(f,[0,-.009,-len*.85],[0,-.016,-len],.007,0x3a1423);
+    fingers.push(f);
+  }
+  const glow=group(root);
+  segment(glow,[0,.054,-.039],[0,.054,-.062],.003,0xff2929);
+  for(const side of [-1,1])segment(glow,[side*.012,.049,.165],[side*.028,.048,.294],.0028,0xff3434);
+  combineRigidMeshes(root);
+  return {root,fingers,glow};
+}
+function poseArm(p){
+  const active=armOn();
+  held.visible=!active;
+  if(!run.arm)return;
+  const {root,fingers,glow}=run.arm;
+  root.visible=active;
+  if(!active)return;
+  const swing=Math.sin(Math.PI*clamp(p.shot/.33,0,1)),casting=run.domain>0;
+  root.position.set(Math.min(.176,viewCamera.aspect*.115)-swing*.11,-.145+swing*.055,-.45);
+  root.rotation.set(.30+swing*.35,.36+swing*.45,-.32-swing*.91);
+  fingers.forEach((f,i)=>f.rotation.x=(i===4?-.28:i<2||casting?.12:-.84)+swing*.31);
+  glow.visible=casting||swing>.08;
+}
+function inkCut(target,ray){
+  const p=run.player,point=target?new T.Vector3(target.x,target===run.boss?guardianCoreHeight(target):1,target.z):eye().addScaledVector(ray,6);
+  const d=run.domain>0?2.6:1.7,s=run.slant=-run.slant;
+  const x=Math.cos(input.yaw)*d,z=Math.sin(input.yaw)*d;
+  for(const [offset,color,width,life] of [[0,0x130719,.155,.22],[.02,0xff162b,.096,.19],[.046,0xffefdc,.032,.145],[-.24,0xe92f45,.022,.16]]){
+    const y=point.y+offset;
+    tracer(point.x-x,y-s*d*.62,point.z-z,point.x+x,y+s*d*.62,point.z+z,color,life,width);
+  }
+  burst(point.x,point.y,point.z,0xff3442,10);
+}
+function cut(aim){
+  const p=run.player;
+  p.shot=.33;
+  const hit=shootTrace(eye(),aim.direction,31);
+  inkCut(hit.enemy,aim.direction);
+  sound(890,.15,.1,"sawtooth",.07);
+  if(hit.enemy){
+    const e=hit.enemy,value=(e===run.boss?e.max*.024:235)*(hit.weak?1.4:1);
+    if(e===run.boss)interruptBoss(e,1);
+    damage(e,value,hit.weak);gainSpirit(13);p.hitConfirm=.16;
+    showImpact(e,Math.round(value),hit.weak,false);
+  }
+  return true;
+}
+function domainStep(dt){
+  if(!run.domain)return;
+  run.domain=Math.max(0,run.domain-dt);
+  if(!run.domain||run.between){
+    run.domain=0;show("inkSky",false);return;
+  }
+  if((run.slashAt-=dt)>0)return;
+  run.slashAt=.42;
+  const p=run.player;
+  waveEffect(p.x,p.z,16,0xff263d,.55);
+  for(const e of living().slice(0,4)){
+    inkCut(e);damage(e,e===run.boss?e.max*.019:126);
+  }
+  sound(245,.19,.064,"triangle",.18);
+}
 function awaken(){
   const h=run?.hero;
   if(!h||entryPending||screen!=="play"||!run.ready||run.between||h.spirit<100||run.boss?.arrival)return;
   const p=run.player,id=spec(),pack=living();
   if(!pack.length)return;
+  if(armOn()){
+    if(run.domain>0)return;
+    h.spirit=0;run.domain=6;run.slashAt=0;
+    clearEnemyFire();interruptBoss(run.boss,3);
+    show("inkSky",true);announce("영역전개 · 적월의 결계",2);
+    sound(78,1,.16,"triangle",.31);return;
+  }
   h.spirit=0;
   spellGlyph(id,true,pack[0]);interruptBoss(run.boss,3);
   if(id===0){h.fury=7;p.dash=0;h.guard=4}
@@ -399,7 +506,7 @@ function spiritHud(){
   const b=$("spirit"),t=Math.max(h.guard,h.moon,h.fury,h.storm,0);
   b.disabled=h.spirit<100||!!run.boss?.arrival||!!run.between;
   b.style.setProperty("--charge",h.spirit+"%");
-  setLabel("spirit",(touch?"":"E · ")+art()[2]+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.storm>0?"폭풍":h.fury>0?"쇄도":h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
+  setLabel("spirit",(touch?"":"E · ")+(armOn()?(run.domain>0?"결계 "+Math.ceil(run.domain)+"초":"영역전개"):art()[2])+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.storm>0?"폭풍":h.fury>0?"쇄도":h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
 }
 function heroStrike(enemy,scale,origin,shade){
   const p=run.player,boss=enemy===run.boss;
@@ -1870,7 +1977,13 @@ function mobileRigidMaterial(){
         return square*square*x;
       }
       void main(){
-        vec4 mvPosition=modelViewMatrix*vec4(position,1.);
+        vec4 local=vec4(position,1.);
+        vec3 localNormal=normal;
+        #ifdef USE_INSTANCING
+          local=instanceMatrix*local;
+          localNormal=mat3(instanceMatrix)*localNormal;
+        #endif
+        vec4 mvPosition=modelViewMatrix*local;
         gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
         float finishId=color.a*2.;
@@ -1878,7 +1991,7 @@ function mobileRigidMaterial(){
         baseLight=color.rgb;
         highlight=vec3(0.);
         if(finishId<1.5){
-          vec3 n=normalize(normalMatrix*normal);
+          vec3 n=normalize(normalMatrix*localNormal);
           vec3 light=getHemisphereLightIrradiance(hemisphereLights[0],n);
           vec3 viewDir=normalize(-mvPosition.xyz);
           for(int i=0;i<NUM_DIR_LIGHTS;i++){
@@ -3024,7 +3137,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=42#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=43#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3175,6 +3288,42 @@ function fieldUnit(team){
   }
   const body=teamTemplates[team].clone();actorLayer.add(body);return body;
 }
+// One instance stream per repeated part, preserving per-limb motion and culling.
+function batchSquad(){
+  if(!touch||renderer.ctx||run.combatants.length<3)return;
+  const groups=new Map();
+  for(const actor of run.combatants)actor.g.traverse(m=>{
+    if(!m.isMesh||m.material.transparent)return;
+    const key=m.geometry.id+":"+m.material.id;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({actor,m});
+  });
+  run.squad=[];
+  for(const parts of groups.values()){
+    if(parts.length<2)continue;
+    const {geometry,material}=parts[0].m;
+    const batch=new T.InstancedMesh(geometry,material,parts.length);
+    batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    batch.frustumCulled=false;
+    actorLayer.add(batch);
+    for(const {m} of parts)m.visible=false;
+    run.squad.push({batch,parts});
+  }
+}
+const squadFrustum=new T.Frustum(),squadVP=new T.Matrix4();
+function syncSquad(){
+  if(!run.squad)return;
+  squadFrustum.setFromProjectionMatrix(squadVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  for(const actor of run.combatants)if(actor.hp)actor.g.updateMatrixWorld();
+  for(const {batch,parts} of run.squad){
+    batch.count=0;
+    for(const {actor,m} of parts){
+      if(actor.hp&&actor.g.visible&&squadFrustum.intersectsObject(m))batch.setMatrixAt(batch.count++,m.matrixWorld);
+    }
+    batch.visible=batch.count>0;
+    if(batch.visible)batch.instanceMatrix.needsUpdate=true;
+  }
+}
 function teamModels(){
   run.combatants=[];
   for(const u of duel.users){
@@ -3188,6 +3337,7 @@ function teamModels(){
     }
     run.combatants.push({id:u.id,team:u.team,g,type:"sentry",x:u.x,z:u.z,hp:100,max:100,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")]});
   }
+  batchSquad();
   spawnLocal();
 }
 const wireNum=v=>Math.round(v*1000)/1000;
@@ -3394,19 +3544,23 @@ function onlineMatch(){return !!duel&&!duel.practice}
 function canAssist(){return onlineMatch()&&pvpAccess.allowed}
 function giftPanel(root){
   if(!profile.giftId){profile.giftId=randomId();save()}
-  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · PvP / 코인 지급</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><button id="enablePvp" class="primary">PvP 조준 보조 인증</button><p id="accessMsg" role="status"></p><p>이 탭에서만 적용 · 켜진 동안 조준점 근처의 적을 추적 · 발사는 직접</p><hr><h3>코인 지급</h3><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
+  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · 무기 / PvP / 코인</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><button id="enablePvp" class="primary">관리자 인증</button><p id="accessMsg" role="status"></p><p>이 탭에서만 적용 · 켜진 동안 조준점 근처의 적을 추적 · 발사는 직접</p><hr><h3>코인 지급</h3><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
   setLabel("myId",profile.giftId);
   const unlock=$("enablePvp"),keyFile=$("adminKey"),message=$("accessMsg");
   const controls=document.createElement("div");
   controls.className="tracking";
   controls.innerHTML='<h3>추적 감도</h3><div class="actions">'+trackingModes.map((m,i)=>'<button data-speed="'+i+'">'+m.name+'</button>').join("")+'</div><small>직접 시점을 움직이면 보조가 잠시 멈춰요. 엄폐한 적은 추적하지 않아요.</small>';
+  controls.insertAdjacentHTML("afterbegin",'<button id="inkEquip"></button><small>캠페인·던전의 소총을 대체해요. 발사로 해 참격, 각성 100%에서 E로 영역전개.</small>');
   message.after(controls);
+  $("inkEquip").onclick=()=>{if(pvpAccess.allowed){armEnabled=!armEnabled;refresh()}};
   const buttons=controls.querySelectorAll("[data-speed]");
   buttons.forEach((b,i)=>b.onclick=()=>{if(pvpAccess.allowed){tracking=i;refresh()}});
   function refresh(){
     controls.hidden=!pvpAccess.allowed;
+    if(controls.hidden)armEnabled=false;
+    $("inkEquip").textContent=armEnabled?"적월의 팔 · 장착 해제":"적월의 팔 장착";
     buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tracking===i)));
-    unlock.textContent=pvpAccess.allowed?"PvP 인증 해제":"PvP 조준 보조 인증";
+    unlock.textContent=pvpAccess.allowed?"관리자 인증 해제":"관리자 인증";
     message.textContent=pvpAccess.allowed?"인증 완료 · 경기 중 보조 버튼 또는 M으로 전환":"";
   }
   refresh();
@@ -3439,7 +3593,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=42#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=43#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -3656,6 +3810,11 @@ function start(index,elite=false) {
     if(!profile.job)profile.job=1;
     run.hero={glyphs:[],storm:0,bloom:0,fury:0,route:run.vault?0:questRoute,seals:0,twin:0,spirit:profile.sky[1]?35:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
   }
+  if(run.hero&&armEnabled&&pvpAccess.allowed){
+    run.arm=armModel??=makeArm();viewScene.add(run.arm.root);
+    run.hero.spirit=100;run.slant=1;
+  }
+  show("inkSky",false);
   show("artFlash",false);
   document.querySelector('[data-act="pulse"]').textContent=run.hero?art()[0]:"펄스";
   if(preview?.index===index){
@@ -3785,6 +3944,7 @@ function warmEncounterAssets(assets){
   gunRig=rifle;
 }
 function retireRunVisuals(){
+  if(run?.arm){viewScene.remove(run.arm.root);held.visible=true;show("inkSky",false)}
   if(!run) return;
   removeAltar();
   disposeHazards();
@@ -3792,6 +3952,7 @@ function retireRunVisuals(){
   releaseEffects(run);
 }
 function releaseEffects(assets){
+  if(assets.squad)for(const {batch} of assets.squad){actorLayer.remove(batch);batch.dispose()}
   effectLayer.remove(assets.sparkMesh);
   if(assets.mobileFx) assets.sparkMesh.geometry.dispose();
   else assets.sparkMesh.dispose();
@@ -4283,6 +4444,7 @@ function swap(slot=1-run.player.slot) {
   sound(224,.09,.055,"square",.6);
 }
 function reload() {
+  if(armOn())return;
   const p=run.player, w=weapons[p.slot];
   if(p.reload>0 || p.mag[p.slot]===w.ammo) return;
   p.reload=w.reload*(!duel&&profile.talent==="quick"?.72:1);
@@ -4370,6 +4532,7 @@ function damage(enemy, amount, weak=false) {
 function fire(aim) {
   const p=run.player, w=weapons[p.slot];
   if((duel&&(!p.hp||duel.locked>0))||p.reload>0||p.shot>0||run.boss?.arrival) return false;
+  if(armOn())return cut(aim);
   if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
   const accuracy=(1-.68*p.adsBlend)*(p.moving?1.68:1);
@@ -5062,8 +5225,9 @@ function updateHud(includeRadar=true) {
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
   setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+art()[0]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
-  setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
-  setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
+  setLabel("touch-fire",armOn()?"해":"발사");
+  setLabel("ammo",armOn()?"해 · ∞":p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
+  setLabel("gunname",armOn()?"적월의 팔":w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
   setLabel("auto",duel&&!canAssist()?"오토 제한":input.auto?(duel?trackingModes[tracking].name:"오토 ON"):(duel?"보조 OFF":"오토 OFF"));
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
@@ -5234,7 +5398,12 @@ function poseCamera(dt) {
   gunRig.flash.rotation.z=run.clock*9;
   if(touch&&viewScene.userData.key) viewScene.userData.key.intensity=3.8+Math.min(2.2,p.muzzle*35);
   gunRig.flashLight.intensity=p.muzzle*92;
-  if(touch) selectGunFaces();
+  poseArm(p);
+  if(touch&&!armOn()){
+    const stable=!p.reload&&!p.kick&&!p.moving&&!run.boss?.arrival&&p.aimTime===0&&!input.ads;
+    if(!stable||run.lastGun!==gunRig||run.lastAspect!==viewCamera.aspect)selectGunFaces();
+    run.lastGun=stable?gunRig:null;run.lastAspect=viewCamera.aspect;
+  }
   for(const casing of p.cases){
     casing.age+=dt;
     casing.g.position.x=casing.x+casing.age*(.7+casing.age);
@@ -5265,9 +5434,11 @@ function drawLayers(){
       renderer.render(scene,camera);
       gl.depthRange(0,.125);
       viewCamera.layers.set(1);
+      viewScene.matrixWorldAutoUpdate=false;
       renderer.render(viewScene,viewCamera);
     }finally{
       gl.depthRange(0,1);
+      viewScene.matrixWorldAutoUpdate=true;
       scene.background=sky;
       viewCamera.layers.mask=mask;
     }
@@ -5280,7 +5451,7 @@ function drawLayers(){
   renderer.render(viewScene,viewCamera);
 }
 // A single depth-tested draw under all moving bodies, below the warning rings.
-const groundTransform=new T.Matrix4();
+const groundTransform=new T.Matrix4(),shadowScale=new T.Vector3();
 function contactMaterial(){
   if(!cache.has("contact"))cache.set("contact",new T.ShaderMaterial({
     transparent:true,depthWrite:false,toneMapped:false,
@@ -5302,7 +5473,7 @@ function contactShadows(){
     shadows.setMatrixAt(shadows.count++,groundTransform);
     if(shadows.count<48&&!profile.economy){
       const s=enemy===boss?boss.scale:1;
-      groundTransform.makeRotationY(.644).scale(new T.Vector3(.82*s,1,2.22*s)).setPosition(enemy.x+.57*s,.026,enemy.z+.76*s);
+      groundTransform.makeRotationY(.644).scale(shadowScale.set(.82*s,1,2.22*s)).setPosition(enemy.x+.57*s,.026,enemy.z+.76*s);
       shadows.setMatrixAt(shadows.count++,groundTransform);
     }
   }
@@ -5310,6 +5481,7 @@ function contactShadows(){
 }
 function renderFrame(previewSparks){
   if(renderer.ctx){drawCanvasMatch();return}
+  syncSquad();
   contactShadows();
   if(touch){
     cullArena();
@@ -5374,6 +5546,7 @@ function step(dt,present=true) {
   }
   input.tap=Math.max(0,input.tap-dt);
   if(duel&&!duel.alive)return;
+  if(run.domain)domainStep(dt);
   if(run.hero)heroStep(dt);
   if(run.vault)vaultStep(dt);
   if(duel)duelStep(dt);else if(run.boss)bossStep(dt);else normalStep(dt);
