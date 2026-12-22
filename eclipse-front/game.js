@@ -1245,9 +1245,9 @@ function drawCanvasMatch(){
 
 function init3D() {
   const canvas=$("world");
-  const options={canvas,antialias:true,alpha:false,powerPreference:"high-performance"};
+  const options={canvas,antialias:!(touch&&profile.economy),alpha:false,powerPreference:"high-performance"};
   if(touch){
-    const context=canvas.getContext("webgl2",{antialias:true,alpha:false,depth:true,stencil:false,
+    const context=canvas.getContext("webgl2",{antialias:options.antialias,alpha:false,depth:true,stencil:false,
       powerPreference:options.powerPreference,desynchronized:false});
     if(context) options.context=context;
   }
@@ -1428,58 +1428,6 @@ atlasImage.onload=()=>surfaces.forEach((t,i)=>{
   t.needsUpdate=true;
 });
 atlasImage.src="material.webp";
-// The pavement has a single roughness, no normal map and a fixed normal.
-// Resolve direct lighting at grid vertices. Albedo, baked shade and fog
-// still sample per fragment, including at the original texture resolution.
-function litPavement(n,base){
-  const uniforms=T.UniformsUtils.merge([T.UniformsLib.lights,T.UniformsLib.fog]);
-  uniforms.map={value:base.map};uniforms.shadeMap={value:deckShade(n)};
-  uniforms.dye={value:base.color};
-  return new T.ShaderMaterial({
-    uniforms,lights:true,fog:true,
-    vertexShader:`
-    #include <common>
-    #include <lights_pars_begin>
-    #include <fog_pars_vertex>
-    varying vec3 diffuseTerm,specTerm;
-    varying vec4 tex;
-    void main(){
-      vec4 mvPosition=modelViewMatrix*vec4(position,1.);
-      gl_Position=projectionMatrix*mvPosition;
-      #include <fog_vertex>
-      tex=vec4(uv,position.xz/vec2(34.,24.)+.5);
-      vec3 N=normalize(normalMatrix*normal),V=normalize(-mvPosition.xyz);
-      float NV=saturate(dot(N,V)),a2=0.71639296;
-      diffuseTerm=getHemisphereLightIrradiance(hemisphereLights[0],N);
-      specTerm=vec3(0.);
-      for(int i=0;i<NUM_DIR_LIGHTS;i++){
-        vec3 L=directionalLights[i].direction,H=normalize(L+V);
-        float NL=saturate(dot(N,L)),NH=saturate(dot(N,H)),VH=saturate(dot(V,H));
-        vec3 energy=directionalLights[i].color*NL;
-        diffuseTerm+=energy;
-        float g=NL*sqrt(NV*NV*(1.-a2)+a2)+NV*sqrt(NL*NL*(1.-a2)+a2);
-        float q=NH*NH*(a2-1.)+1.;
-        float F=.04+.96*exp2((-5.55473*VH-6.98316)*VH);
-        specTerm+=energy*(F*.5*a2*RECIPROCAL_PI/(max(g,.00001)*q*q));
-      }
-      diffuseTerm*=RECIPROCAL_PI;
-    }`,
-    fragmentShader:`
-    #include <common>
-    #include <fog_pars_fragment>
-    uniform sampler2D map,shadeMap;
-    uniform vec3 dye;
-    varying vec3 diffuseTerm,specTerm;
-    varying vec4 tex;
-    void main(){
-      vec3 albedo=texture2D(map,tex.xy).rgb*dye*pow(texture2D(shadeMap,tex.zw).r,1.8);
-      gl_FragColor=vec4(albedo*diffuseTerm+specTerm,1.);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      #include <fog_fragment>
-    }`
-  });
-}
 function yard(n){
   const sky=[0xc3cdd2,0xb1bdc3,0xe1c1a1][n];
   scene.background=new T.Color(sky);scene.fog=new T.FogExp2(sky,.019);
@@ -1526,7 +1474,7 @@ function yard(n){
     shader.vertexShader="varying vec2 yardUV;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nyardUV=position.xz/vec2(34.,24.)+.5;");
     shader.fragmentShader="uniform sampler2D shadeMap;varying vec2 yardUV;\n"+shader.fragmentShader.replace("#include <map_fragment>","#include <map_fragment>\ndiffuseColor.rgb*=pow(texture2D(shadeMap,yardUV).r,1.8);");
   };
-  const ground=new T.Mesh(floor,touch?litPavement(n,asphalt):asphalt);arena.add(ground);arena.userData.pavement=ground;if(touch)ground.renderOrder=10;
+  const ground=new T.Mesh(floor,asphalt);arena.add(ground);arena.userData.pavement=ground;if(touch)ground.renderOrder=10;
   for(const s of [-1,1]){
     for(let j=-2;j<=2;j++){
       const x=j*11.9,h=8+((j+3+n)*7+(s+1)*2)%6,z=s*(17.2+((j+3)*5+n)%3);
@@ -5902,7 +5850,7 @@ $("deploy").onclick=()=>{
   renderHome(homePanel==="deploy"?"":"deploy");
 
 };
-$("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer)resize();renderHome();};
+$("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer&&!renderer.ctx&&persistenceAvailable&&!lobby&&!pvpAccess.allowed){location.reload();return}if(renderer)resize();renderHome();};
 $("shop").onclick=()=>renderHome(homePanel==="shop"?"":"shop");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
