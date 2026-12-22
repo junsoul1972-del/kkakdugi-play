@@ -11,5 +11,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: npm install --no-save playwright && npx playwright install chromium --with-deps
+      - run: npm install --no-save --no-audit --no-fund --fetch-retries=2 playwright-core
       - run: node .github/qa/capture.cjs

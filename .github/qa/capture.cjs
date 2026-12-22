@@ -1,5 +1,5 @@
-const {chromium,devices}=require("playwright"),fs=require("fs"),crypto=require("crypto"),assert=require("assert"),cp=require("child_process");
-(async()=>{const b=await chromium.launch({args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]});try{
+const {chromium,devices}=require("playwright-core"),fs=require("fs"),crypto=require("crypto"),assert=require("assert"),cp=require("child_process");
+(async()=>{const b=await chromium.launch({executablePath:"/usr/bin/google-chrome",args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]});try{
 const k=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),jwk=key=>JSON.stringify(key.export({format:"jwk"}));
 for(const old of [true,false]){
 const p=await b.newPage({...devices["Pixel 7"],viewport:{width:932,height:430},deviceScaleFactor:1});
