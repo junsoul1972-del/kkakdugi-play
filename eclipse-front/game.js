@@ -967,8 +967,40 @@ function drawCanvasMatch(){
   const sky=c.createLinearGradient(0,0,0,h);
   sky.addColorStop(0,"#476980");sky.addColorStop(.55,"#efcfa2");sky.addColorStop(1,"#9c826a");
   c.fillStyle=sky;c.fillRect(0,0,w,h);
+  // Reuse wall and deck finishes across the projected panels.
+  function surfaceTile(kind){
+    const id="fallback-"+kind;
+    if(cache.has(id))return cache.get(id);
+    const tile=document.createElement("canvas");tile.width=tile.height=256;
+    const t=tile.getContext("2d"),wall=kind===1;
+    t.fillStyle=["#787470","#9c9483","#47595d"][kind];t.fillRect(0,0,256,256);
+    t.globalAlpha=kind===2?.28:.68;t.drawImage(surfaces[kind].image,0,0,256,256);t.globalAlpha=1;
+    if(wall){
+      t.fillStyle="#283238";t.fillRect(11,27,234,104);
+      for(let i=0;i<5;i++)for(let j=0;j<2;j++){
+        const g=t.createLinearGradient(0,28,0,132);g.addColorStop(0,"#38464c");g.addColorStop(1,"#899ba0");
+        t.fillStyle=(i===1||i===3)&&!j?"#e9be81":g;t.fillRect(16+i*46,32+j*49,41,44);
+      }
+      t.fillStyle="#293337";t.fillRect(3,130,250,6);t.fillRect(0,0,6,256);
+      t.fillStyle="#606667";t.fillRect(4,0,5,256);t.fillRect(0,198,256,6);
+      t.fillStyle="#24232555";t.fillRect(10,136,235,10);
+      t.fillStyle="#e7d6b6";t.font="bold 40px monospace";t.fillText("04",185,186);
+    }
+    if(kind===2){
+      for(let i=0;i<256;i+=22){
+        t.fillStyle="#172c3566";t.fillRect(i,0,5,256);
+        t.fillStyle="#e3e2d04a";t.fillRect(i+5,0,3,256);
+      }
+      t.fillStyle="#233338";t.fillRect(12,40,67,60);
+      t.fillStyle="#dfbc71";t.fillRect(15,43,61,11);
+      t.fillStyle="#ccd0c6";for(let i=0;i<4;i++)t.fillRect(19,60+i*8,49-i*4,3);
+      for(let x of [7,243]){t.fillStyle="#243038";t.fillRect(x,0,7,256);t.fillStyle="#9ca39c";t.fillRect(x,0,2,256)}
+    }
+    if(atlasImage.naturalWidth)cache.set(id,tile);
+    return tile;
+  }
   const items=[];
-  function panel(points,color,layer){
+  function panel(points,color,layer,kind){
     const a=points.map(t=>eye(...t)),poly=[];
     let last=a.at(-1);
     for(const v of a){
@@ -981,29 +1013,47 @@ function drawCanvasMatch(){
     if(q.every(t=>t[0]<0)||q.every(t=>t[0]>w)||q.every(t=>t[1]<0)||q.every(t=>t[1]>h))return;
     items.push([layer??(-poly.reduce((sum,v)=>sum+v.z,0)/poly.length),()=>{
       c.beginPath();c.moveTo(...q[0]);for(let i=1;i<q.length;i++)c.lineTo(...q[i]);c.closePath();
-      c.fillStyle=color;c.fill();c.strokeStyle="#0003";c.lineWidth=1;c.stroke();
+      c.fillStyle=color;c.fill();
+      if(atlasImage.naturalWidth&&kind!==undefined&&q.length===4&&a.every(v=>v.z<-.1)){
+        const tile=surfaceTile(kind);if(kind!==0&&q[0][0]>q[1][0])q.splice(0,4,q[1],q[0],q[3],q[2]);
+        c.save();c.clip();c.globalAlpha=kind===0?.52:.92;
+        // Span the wall with two triangles so oblique faces meet at their corners.
+        for(const [o,u,v] of [[3,2,0],[1,0,2]]){
+          const A=q[o],B=q[u],D=q[v];c.save();c.beginPath();c.moveTo(...A);c.lineTo(...B);c.lineTo(...D);c.closePath();c.clip();
+          c.transform((B[0]-A[0])/256,(B[1]-A[1])/256,(D[0]-A[0])/256,(D[1]-A[1])/256,...A);
+          if(o===1){c.translate(256,256);c.scale(-1,-1)}
+          c.drawImage(tile,0,0);c.restore();
+        }
+        c.restore();c.beginPath();c.moveTo(...q[0]);for(let i=1;i<q.length;i++)c.lineTo(...q[i]);c.closePath();
+      }
+      c.strokeStyle="#0003";c.lineWidth=1;c.stroke();
     }]);
   }
   for(let x=-18;x<18;x+=3)for(let z=-12;z<12;z+=3){
-    panel([[x,0,z],[x+3,0,z],[x+3,0,z+3],[x,0,z+3]],(x+z)%2?"#696966":"#71716c",200);
+    panel([[x,0,z],[x+3,0,z],[x+3,0,z+3],[x,0,z+3]],(x+z)%2?"#696966":"#71716c",200,0);
   }
   for(let k=0;k<4;k++){
     const edge=(a,y)=>k<2?[a,y,k?12:-12]:[k===2?17:-17,y,a];
     for(let i=-18;i<18;i+=3){
-      const height=4+Math.sin(i*4+k)*.75;
+      const height=5.7+Math.sin(Math.floor(i/9)*4+k)*.88;
       for(const [lo,hi,col] of [[0,1.1,"#364347"],[1.1,1.22,"#d99b49"],[1.22,height,i%2?"#7d8987":"#88918c"],[height,height+.14,"#25353b"]]){
-        panel([edge(i,lo),edge(i+3,lo),edge(i+3,hi),edge(i,hi)],col,100);
+        panel([edge(i,lo),edge(i+3,lo),edge(i+3,hi),edge(i,hi)],col,100,lo===1.22?1:undefined);
       }
     }
   }
+  for(const side of [-1,1])for(let i=-11;i<12;i+=2){
+    const x=side*4.8;
+    panel([[x,0,i],[x+.12,0,i],[x+.12,0,i+1.33],[x,0,i+1.33]],"#dfb368",170);
+  }
   for(const {min:a,max:b} of shotCover[run.index]){
+    panel([[a.x,0,a.z],[b.x,0,a.z],[b.x+b.y*.65,0,b.z+b.y*.82],[a.x,0,b.z]],"#17263452",150);
     const H=b.y;
     const u=[[a.x,a.z],[b.x,a.z],[b.x,b.z],[a.x,b.z]];
     for(let j=0;j<4;j++){
       if(![p.z<a.z,p.x>b.x,p.z>b.z,p.x<a.x][j])continue;
       const [x,z]=u[j],[X,Z]=u[(j+1)%4];
       for(const [l,r,col] of [[0,.12,"#222d31"],[.12,H-.23,j%2?"#475455":"#5c6968"],[H-.23,H-.14,"#e5a44c"],[H-.14,H,"#273c40"]])
-        panel([[x,l,z],[X,l,Z],[X,r,Z],[x,r,z]],col);
+        panel([[x,l,z],[X,l,Z],[X,r,Z],[x,r,z]],col,undefined,l===.12?2:undefined);
     }
     if(camera.position.y>H)panel(u.map(([x,z])=>[x,H,z]),"#879493");
   }
@@ -1865,7 +1915,7 @@ function combineRigidMeshes(parent) {
     if(child.isGroup){ combineRigidMeshes(child); continue; }
     if(!child.isMesh||child.userData.animateSeparately||child.material.transparent||!child.geometry.attributes.uv) continue;
     const finish=child.material.userData.mobileBatch;
-    const key=touch&&finish&&finish!=="panel-grain"?"rigid":(finish||child.material);
+    const key=touch&&finish&&finish!=="panel-grain"?"rigid":(child.userData.fieldKit?"kit":finish||child.material);
     const batch=batches.get(key)||[];
     batch.push(child); batches.set(key,batch);
   }
@@ -2598,11 +2648,11 @@ function uniformBody(type,heavy=false,k=0){
  const web=heavy?0x393c39:type==="sniper"?0x414737:0x423f35,edge=heavy?0x79776b:0x726851;
  function kit(parent,kind,tone,x,y,z,w,h,d,roll=0){
    const a=mesh(parent,kind,tone,x,y,z,w,h,d);
-   a.rotation.z=roll;return a;
+   a.userData.fieldKit=true;a.rotation.z=roll;return a;
  }
  for(const side of [-1,1]){
    const knee=g.getObjectByName("stride"+side);
-   kit(knee,"hull",web,side*height*.062,-height*.18,.103+side*.077,.144,.174,.076);
+   if(!touch||heavy)kit(knee,"hull",web,side*height*.062,-height*.18,.103+side*.077,.144,.174,.076);
    kit(g,"shell",web,side*height*.084,height*.702,heavy?.218:.149,.059,.286,.045,-side*.16);
    kit(g,"shell",edge,side*height*.084,height*.706,heavy?.242:.173,.065,.038,.022);
    if(!heavy){
@@ -2963,7 +3013,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=40#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=40.1#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3313,7 +3363,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=40#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=40.1#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
