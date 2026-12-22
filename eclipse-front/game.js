@@ -3168,7 +3168,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=43#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=44#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3624,7 +3624,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=43#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=44#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -4391,6 +4391,13 @@ const trackingModes=[
   {name:"정밀 추적",speed:.94,gain:12,response:20,lead:.085},
   {name:"빠른 대응",speed:1.28,gain:15,response:24,lead:.095}
 ];
+// Keep the capture area consistent on screen while zooming. A wider
+// release boundary prevents flickering near the edge of the reticle.
+function focusLimit(p,online,held){
+  const degrees=online?(held?9:6):(held?14:10);
+  const zoom=1+(p.slot===0?1.5:.5)*(p.adsBlend||0);
+  return Math.cos(Math.atan(Math.tan(degrees*Math.PI/180)/zoom));
+}
 function followFocus(dt){
   const d=duel,p=run.player;
   if(!d)return;
@@ -4400,25 +4407,29 @@ function followFocus(dt){
   }
   const f=d.focus,origin=eye(),forward=aimVector(input.yaw,input.pitch);
   const ads=p.adsBlend||0,dir=new T.Vector3(),snapshot=new T.Vector3();
-  let best=null,score=Math.cos((f?11:7.5)*(1-.24*ads)*Math.PI/180);
+  const acquire=focusLimit(p,true,false),release=focusLimit(p,true,true);
+  let best=null,score=-Infinity;
   for(const e of run.combatants){
     const u=d.users[e.id];
-    if(!u?.hp||e.team===d.team||!e.g.visible||(f&&(f.id!==e.id||f.life!==u.life)))continue;
+    if(!u?.hp||e.team===d.team||!e.g.visible)continue;
+    const held=f&&f.id===e.id&&f.life===u.life;
     const v=e.g.position;
     dir.set(v.x,1.28,v.z).sub(origin);
     const distance=dir.length();
     if(distance<.45||distance>weapons[p.slot].range)continue;
     dir.multiplyScalar(1/distance);
     const alignment=dir.dot(forward);
-    if(alignment<=score||traceCover(origin,dir,distance)<distance-.01)continue;
+    if(alignment<(held?release:acquire)||traceCover(origin,dir,distance)<distance-.01)continue;
+    const priority=alignment+(held?(1-acquire)*.3:0);
+    if(priority<=score)continue;
     snapshot.set(u.x,1.28,u.z).sub(origin);
     const range=snapshot.length();
     if(range<.45||Math.hypot(v.x-u.x,v.z-u.z)>2.4||
        traceCover(origin,snapshot.multiplyScalar(1/range),range)<range-.01)continue;
-    best={id:e.id,life:u.life,x:v.x,z:v.z,distance};score=alignment;
+    best={id:e.id,life:u.life,x:v.x,z:v.z,distance};score=priority;
   }
   if(!best){d.focus=null;return}
-  if(!f){
+  if(!f||f.id!==best.id||f.life!==best.life){
     d.focus={...best,age:0,vx:0,vz:0,yawRate:0,pitchRate:0};return;
   }
   const dx=best.x-f.x,dz=best.z-f.z;
@@ -4447,24 +4458,28 @@ function followFocus(dt){
 function aimPoint() {
   const p=run.player, weapon=weapons[p.slot];
   const origin=eye(), forward=aimVector(input.yaw,input.pitch);
-  if(!duel&&input.auto&&input.manualLook<=0){
-    let best, rating=Infinity;
+  if(!duel&&input.auto&&input.manualLook<=0&&!p.dashTime){
+    const acquire=focusLimit(p,false,false),release=focusLimit(p,false,true);
+    let best, selected, rating=-Infinity;
     for(const enemy of targets()){
       if(enemy.hp<=0) continue;
       const point=weakPoint(enemy), delta=point.sub(origin), span=delta.length();
       if(span>weapon.range || span<.12) continue;
       const direction=delta.multiplyScalar(1/span), alignment=forward.dot(direction);
-      if(alignment<(touch?.28:.68) || traceCover(origin,direction,span)<span-.18) continue;
-      const score=span*(1-alignment)+span*.045+(enemy.kind?3:0);
-      if(score<rating){ best=direction; rating=score; }
+      const held=run.aimTarget===enemy;
+      if(alignment<(held?release:acquire)||traceCover(origin,direction,span)<span-.01)continue;
+      const score=alignment+(held?(1-acquire)*.3:0);
+      if(score>rating){best=direction;selected=enemy;rating=score}
     }
     if(best){
+      run.aimTarget=selected;
       const yaw=Math.atan2(best.x,-best.z);
       const pitch=Math.asin(best.y);
       const error=Math.atan2(Math.sin(yaw-input.yaw),Math.cos(yaw-input.yaw));
       return {direction:best,lock:true,error,pitch};
     }
   }
+  run.aimTarget=null;
   return {direction:aimVector(input.yaw+p.recoilYaw,input.pitch+p.recoilPitch),lock:false};
 }
 function guardianCoreHeight(enemy) { return 1.98*enemy.scale+enemy.g.position.y; }
@@ -5714,7 +5729,11 @@ window.addEventListener("keydown",event=>{
 window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
 function look(dx,dy,sensitivity) {
   if(!Number.isFinite(dx)||!Number.isFinite(dy)) return;
-  if(duel&&input.auto&&(dx||dy)){duel.focus=null;input.manualLook=Math.max(input.manualLook,.115)}
+  if(input.auto&&(dx||dy)){
+    if(duel)duel.focus=null;
+    if(run)run.aimTarget=null;
+    input.manualLook=.085;
+  }
   const scale=sensitivity/(1+run.player.adsBlend*(run.player.slot===0?1.5:.5));
   input.yaw+=dx*scale;
   input.pitch=clamp(input.pitch-dy*scale,-1.05,1.16);
@@ -5747,7 +5766,6 @@ $("world").addEventListener("pointerdown",event=>{
 });
 $("world").addEventListener("pointermove",event=>{
   if(screen!=="play" || drag?.id!==event.pointerId) return;
-  if(Math.abs(event.clientX-drag.x)+Math.abs(event.clientY-drag.y)>1) input.manualLook=.19;
   look(event.clientX-drag.x,event.clientY-drag.y,.0061);
   drag.x=event.clientX; drag.y=event.clientY;
 });
@@ -5835,6 +5853,7 @@ function toggleAuto() {
     pvpAccess.toggle();input.auto=pvpAccess.active;duel.focus=null;
     if(screen==="play")updateHud();return;
   }
+  if(run)run.aimTarget=null;
   input.auto=!input.auto; profile.autoAim=input.auto; save();
   if(screen==="play") updateHud();
 }
