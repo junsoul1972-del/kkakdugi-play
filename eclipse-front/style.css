@@ -205,3 +205,33 @@ body.touch #hud .touch-actions button[data-act="dash"]{border-color:#ffce77;back
 @media(max-width:620px){.vault svg{width:29px}.vault{gap:10px}}
 #artFlash{position:absolute;top:68%;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--art);border-block:1px solid var(--art);background:linear-gradient(90deg,transparent,#07101ef5 17% 83%,transparent);font-size:clamp(14px,2vw,22px);font-weight:900;letter-spacing:.05em;padding:.4em 2em;text-shadow:0 0 14px var(--art);pointer-events:none}
 @media(prefers-reduced-motion:no-preference){#artFlash{animation:art-in 1.45s ease-out both}@keyframes art-in{0%{opacity:0;transform:translate(-50%,14px) scale(.84)}15%,72%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-8px)}}}
+
+/* Field menu and combat readouts */
+#home{background-image:linear-gradient(90deg,#030c13df 0%,#0814199e 30%,#09131b14 72%),linear-gradient(0deg,#030b11ed 0%,transparent 33%),url(cover.jpg)}
+.intro h1{letter-spacing:-.082em;text-shadow:0 4px 25px #02080e7d;font-weight:900}
+.intro .eyebrow{display:flex;align-items:center;gap:12px;color:#ffd396;letter-spacing:.14em}
+.intro .eyebrow:before{content:"";width:30px;height:3px;background:#edb361;box-shadow:0 5px 0 #edb36155}
+.intro .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;width:min(100%,27rem)}
+.intro .actions button{text-align:left;min-height:45px;font-size:clamp(13px,1.18vw,15px);font-weight:750;border-radius:3px;padding:.8em 1em;line-height:1.35}
+.intro .actions button:not(.primary){background:linear-gradient(105deg,#11222af7,#10202ad6);border-color:#accee539;border-left:2px solid #93aeb3}
+.intro .actions #versus{color:#ffe0b0;border-left-color:#faad60}
+.intro .actions #deploy{background:linear-gradient(105deg,#90f7da,#58cbb5);box-shadow:0 3px 18px #0b867331}
+.intro .actions #deploy span{float:right}
+.intro .actions button:is(:focus-visible,:hover){border-color:#9df1d7;filter:brightness(1.23)}
+#hud .mission,#hud #bossbar,#gun,#hud .vitals{font-variant-numeric:tabular-nums}
+#ammo{letter-spacing:.03em;text-shadow:0 2px 5px #0008}
+#sector{color:#ffe0a2}
+@media(max-height:570px) and (orientation:landscape){
+  #home main{padding-block:.75rem}
+  .intro h1{font-size:clamp(32px,7vw,54px);margin:.25rem 0}
+  .intro p{font-size:13px;margin:.3rem 0}
+  .intro .actions{grid-template-columns:repeat(4,minmax(0,1fr));width:min(89vw,42rem);max-width:none;margin-top:.7rem}
+  .intro .actions button{font-size:12px;padding:.45rem;min-height:38px;text-align:center}
+  .intro{max-width:90vw}
+  #home header,#home footer{padding-block:.55rem}
+}
+@media(max-width:480px){
+  .intro .actions button{font-size:12px;padding:10px 8px}
+  .intro .eyebrow{font-size:10px}
+  #home main{padding-inline:4vw}
+}
