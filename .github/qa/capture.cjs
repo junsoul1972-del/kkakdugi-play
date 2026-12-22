@@ -16,13 +16,13 @@ startTeam();clearInterval(duel.pump);duel.locked=0;
 const gl=renderer.getContext(),buf=new Uint8Array(4);
 renderer.info.autoReset=false;
 let calls=0,tris=0,ms=[];
-for(let i=0;i<14;i++){
- input.yaw=-.3+i*.018;poseCamera(1/60);renderer.info.reset();
+for(let i=0;i<34;i++){
+ input.yaw=-.3+(i%10)*.018;poseCamera(1/60);renderer.info.reset();
  const t=performance.now();renderFrame();gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,buf);
  if(i>=4){ms.push(performance.now()-t);calls+=renderer.info.render.calls;tris+=renderer.info.render.triangles}
 }
 if(!old&&!run.squad?.length)throw Error("no batches");
-return [calls,tris,ms.sort((a,b)=>a-b)[5],mobileRatio];
+return [calls,tris,ms.reduce((a,b)=>a+b,0)/30,ms.sort((a,b)=>a-b)[15],mobileRatio];
 },old));
 assert.deepEqual(errors,[]);if(old){await p.close();continue}
 await p.reload();const click=s=>p.locator(s).tap();

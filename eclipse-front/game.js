@@ -376,11 +376,11 @@ function updateGlyphs(dt){
 let armEnabled=false,armModel;
 function armOn(){return !!run?.arm&&run.player.slot===0&&pvpAccess.allowed&&!duel}
 function makeArm(){
-  const root=new T.Group(),hand=group(root),ink=0x140f1b,skin=0xdf987c;
+  const root=new T.Group(),hand=group(root),ink=0x140f1b,skin=0xc87b62;
   const joint=new T.Vector3(),axis=new T.Vector3(0,1,0);
   function segment(parent,a,b,r,tone,flat=1){
     const v=new T.Vector3(...a),w=new T.Vector3(...b),mid=joint.addVectors(v,w).multiplyScalar(.5);
-    const part=mesh(parent,"post",tone,mid.x,mid.y,mid.z,r*2,v.distanceTo(w),r*2*flat,true);
+    const part=mesh(parent,"post",tone,mid.x,mid.y,mid.z,r*2,v.distanceTo(w),r*2*flat,tone!==skin);
     part.quaternion.setFromUnitVectors(axis,w.sub(v).normalize());return part;
   }
   function line(points,width=.003,tone=ink){
@@ -390,11 +390,13 @@ function makeArm(){
   for(const [z,end,r,c] of [[.02,.105,.054,skin],[.105,.118,.055,ink],[.118,.136,.056,skin],[.136,.16,.058,ink],[.16,.30,.062,skin],[.30,.313,.063,ink],[.313,.56,.067,skin]]){
     segment(root,[0,0,z],[0,0,end],r,c,.86);
   }
-  mesh(hand,"hull",skin,0,0,-.039,.123,.086,.205,true);
+  mesh(hand,"hull",skin,0,0,-.039,.123,.086,.205,false);
   for(const side of [-1,1]){
     line([[side*.011,.037,.015],[side*.04,.039,-.042],[side*.018,.041,-.095]],.005);
     line([[side*.043,.036,-.053],[side*.054,.028,-.083]],.0035);
     line([[side*.02,.047,.046],[side*.031,.046,.10]],.004);
+    line([[side*.011,.056,.17],[side*.032,.051,.24],[side*.018,.059,.295]],.004);
+    line([[side*.033,.042,.172],[side*.044,.043,.224]],.002);
   }
   line([[0,.05,-.016],[0,.053,-.087]],.005);
   line([[-.014,.051,-.05],[0,.053,-.069],[.014,.051,-.05],[0,.053,-.031],[-.014,.051,-.05]],.003);
@@ -408,11 +410,12 @@ function makeArm(){
     for(let j=0;j<3;j++){
       const b=[0,-j*j*.005,-len*[.43,.74,1][j]];
       segment(f,a,b,r-j*.0012,skin);
-      mesh(f,"hull",skin,...b,(r-j*.0012)*1.8,(r-j*.0012)*1.8,(r-j*.0012)*1.8,true);
+      mesh(f,"hull",skin,...b,(r-j*.0012)*1.8,(r-j*.0012)*1.8,(r-j*.0012)*1.8,false);
       a=b;
     }
     segment(f,[0,0,-len*.17],[0,0,-len*.29],r+.001,ink);
     segment(f,[0,-.009,-len*.85],[0,-.016,-len],.007,0x3a1423);
+    segment(f,[0,.014,-len*.31],[0,.014,-len*.46],.0017,ink);
     fingers.push(f);
   }
   const glow=group(root);
@@ -429,9 +432,9 @@ function poseArm(p){
   root.visible=active;
   if(!active)return;
   const swing=Math.sin(Math.PI*clamp(p.shot/.33,0,1)),casting=run.domain>0;
-  root.position.set(Math.min(.176,viewCamera.aspect*.115)-swing*.11,-.145+swing*.055,-.45);
-  root.rotation.set(.30+swing*.35,.36+swing*.45,-.32-swing*.91);
-  fingers.forEach((f,i)=>f.rotation.x=(i===4?-.28:i<2||casting?.12:-.84)+swing*.31);
+  root.position.set(Math.min(.176,viewCamera.aspect*.115)-swing*.11,-.115+swing*.055,-.45);
+  root.rotation.set(.51+swing*.35,.36+swing*.45,-.09-swing*.91);
+  fingers.forEach((f,i)=>f.rotation.x=(i===4?-.28:i<2||casting?.22:-.84)+swing*.31);
   glow.visible=casting||swing>.08;
 }
 function inkCut(target,ray){
@@ -1446,6 +1449,7 @@ function yard(n){
       gl_FragColor=vec4(air,1.);
       #include <colorspace_fragment>
     }`}));
+  if(touch)dome.renderOrder=20;
   arena.sky=dome;scene.add(dome);
   const batches=new Map();
   function part(kind,mat,x,y,z,w,h,d,rot=0,tilt=0,roll=0){
@@ -1469,7 +1473,7 @@ function yard(n){
     shader.vertexShader="varying vec2 yardUV;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nyardUV=position.xz/vec2(34.,24.)+.5;");
     shader.fragmentShader="uniform sampler2D shadeMap;varying vec2 yardUV;\n"+shader.fragmentShader.replace("#include <map_fragment>","#include <map_fragment>\ndiffuseColor.rgb*=pow(texture2D(shadeMap,yardUV).r,1.8);");
   };
-  const ground=new T.Mesh(floor,asphalt);arena.add(ground);arena.userData.pavement=ground;
+  const ground=new T.Mesh(floor,asphalt);arena.add(ground);arena.userData.pavement=ground;if(touch)ground.renderOrder=10;
   for(const s of [-1,1]){
     for(let j=-2;j<=2;j++){
       const x=j*11.9,h=8+((j+3+n)*7+(s+1)*2)%6,z=s*(17.2+((j+3)*5+n)%3);
@@ -1560,6 +1564,17 @@ function yard(n){
   }
   for(const {kind,mat,list} of batches.values()){
     const batch=new T.InstancedMesh(shape(kind),mat,list.length);
+    if(touch){
+      // Compact the static instances only when the view exits its conservative envelope.
+      const geo=batch.geometry;
+      if(!geo.boundingSphere)geo.computeBoundingSphere();
+      const bounds=list.map(m=>geo.boundingSphere.clone().applyMatrix4(m));
+      const base=bounds.map(b=>b.radius);
+      (arena.userData.sections??=[]).push({batch,list,bounds,base,ids:list.map((_,i)=>i)});
+      batch.frustumCulled=false;
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      if(mat===wall)batch.renderOrder=6;
+    }
     list.forEach((matrix,i)=>batch.setMatrixAt(i,matrix));arena.add(batch);
   }
 }
@@ -1902,7 +1917,7 @@ const arenaFrustum=new T.Frustum(),arenaClip=new T.Matrix4();
 const cullOrigin=new T.Vector3(),cullFacing=new T.Quaternion();
 const cullTravel=.55,cullTurn=.14;
 function cullArena(){
-  const batches=arena.userData.mobileBatches;
+  const batches=arena.userData.mobileBatches||arena.userData.sections;
   if(!batches) return;
   // Expand each bound by the maximum displacement in camera space
   // over a short move or turn. Keep the instance buffers static inside it.
@@ -1915,6 +1930,21 @@ function cullArena(){
   const swing=2*Math.sin(cullTurn/2);
   arenaClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   arenaFrustum.setFromProjectionMatrix(arenaClip);
+  if(batches===arena.userData.sections){
+    for(const {batch,bounds,base,list,ids} of batches){
+      let n=0,changed=false;
+      for(let i=0;i<bounds.length;i++){
+        const sphere=bounds[i];
+        sphere.radius=base[i]+cullTravel+swing*cullOrigin.distanceTo(sphere.center);
+        if(!arenaFrustum.intersectsSphere(sphere))continue;
+        if(ids[n]!==i){ids[n]=i;batch.setMatrixAt(n,list[i]);changed=true}
+        n++;
+      }
+      batch.count=n;batch.visible=n>0;
+      if(changed)batch.instanceMatrix.needsUpdate=true;
+    }
+    return;
+  }
   for(const {batch,bounds,indices,vertices,faces,planes} of batches){
     const geo=batch.geometry,ids=geo.index.array;
     let visible=0,firstChanged=bounds.length,lastChanged=-1;
