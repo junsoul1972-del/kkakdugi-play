@@ -1224,7 +1224,7 @@ function resize() {
   camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix();
   const size=renderer.getSize(new T.Vector2());
   if(size.x!==innerWidth||size.y!==innerHeight) renderer.setSize(innerWidth,innerHeight,false);
-  if(touch){mobileRatio=Math.min(devicePixelRatio,mobileCeiling(profile.economy?850000:2150000));renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);fitCombatViewport();}
+  if(touch){mobileRatio=initialScale();renderer.setDrawingBufferSize(innerWidth,innerHeight,mobileRatio);fitCombatViewport();}
 }
 // Keep the allocated drawing buffer on downshifts. The same number of
 // pixels as setPixelRatio is rendered into its bottom-left corner. Scale
@@ -1243,7 +1243,15 @@ function fitCombatViewport(){
   canvas.style.transform=w===canvas.width&&h===canvas.height?"none":
     `scale(${canvas.width/w},${canvas.height/h})`;
 }
+function matchScale(pixels){
+  return Math.min(devicePixelRatio,1.6,Math.max(.48,Math.sqrt(pixels/(innerWidth*innerHeight))));
+}
+function initialScale(){
+  if(onlineMatch())return matchScale(profile.economy?530000:duel.size>=4?790000:1040000);
+  return Math.min(devicePixelRatio,mobileCeiling(profile.economy?850000:2150000));
+}
 function mobileCeiling(pixels=profile.economy?1150000:3000000){
+  if(onlineMatch())return matchScale(profile.economy?760000:duel.size>=4?1150000:1500000);
   return Math.min(profile.economy?1.45:2.5,Math.max(profile.economy?.86:1,Math.sqrt(pixels/Math.max(1,innerWidth*innerHeight))));
 }
 function adjustMobileResolution(frameTime) {
@@ -1265,7 +1273,7 @@ function adjustMobileResolution(frameTime) {
     slowWindows++;
     // Raster work scales with area. Estimate the new linear scale once
     // instead of cycling through several intermediate framebuffer sizes.
-    const floor=Math.min(devicePixelRatio,profile.economy?.82:mobileCeiling(1550000));
+    const floor=onlineMatch()?matchScale(profile.economy?330000:490000):Math.min(devicePixelRatio,profile.economy?.82:mobileCeiling(1550000));
     const lower=Math.max(floor,mobileRatio*Math.sqrt(20/average));
     if(lower>=mobileRatio) return;
     mobileRatio=lower;
@@ -2831,7 +2839,9 @@ let duel=null,mode="story",lobby=null;
 const sideName=["블루","레드"];
 const teamColors=[0x45baff,0xff624a];
 function leaveRoom(){
+  const restore=onlineMatch();
   const old=lobby;lobby=null;duel=null;mode="story";
+  if(restore&&touch&&renderer&&!renderer.ctx)resize();
   closeRelay(old);
   equipMarket();input.auto=profile.autoAim??touch;
   $("auto").disabled=false;
@@ -2845,7 +2855,7 @@ function showDuel(root){
   function choose(n){
     size=n;setLabel("practice",n+"v"+n+" 연습 시작");
     root.querySelectorAll("[data-size]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.size===n)));
-    setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · 수동 조준");
+    setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · "+(pvpAccess.active?"PvP 조준 보조 ON":"수동 조준"));
   }
   root.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>choose(+b.dataset.size));choose(1);
   $("practice").onclick=()=>practiceTeam(size,+$("botLevel").value);
@@ -2944,7 +2954,7 @@ async function pollRoom(s){
     if(s.host) sendState();
     else{
       const me=duel.users[duel.id],p=run.player;
-      s.packet.pos={kind:"pos",x:p.x,z:p.z,yaw:input.yaw,life:me.life};
+      s.packet.pos={kind:"pos",x:wireNum(p.x),z:wireNum(p.z),yaw:wireNum(input.yaw),life:me.life};
     }
   }
   if(duel?.alive&&s.rtt>105&&s.busy===1)scheduleSync(s,Math.max(60,Math.min(220,s.rtt*.5)));
@@ -3001,7 +3011,8 @@ async function pollRoom(s){
   }
   // Preserve shot priority while spacing normal snapshots across the RTT.
   if(s.closed||s!==lobby)return;
-  const delay=s.urgent||s.start||s.team!==undefined?0:duel?Math.max(4,65-(performance.now()-begin)):550;
+  const cadence=duel?.locked>0?125:65;
+  const delay=s.urgent||s.start||s.team!==undefined?0:duel?Math.max(4,cadence-(performance.now()-begin)):550;
   scheduleSync(s,delay);
 }
 function roomView(){
@@ -3013,7 +3024,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=40.1#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=41#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3122,7 +3133,7 @@ function startTeam(){
     users[id]={id,team,kills:0,deaths:0,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
   }
   duel={users,difficulty:s.difficulty,practice:!!s.practice,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
-  mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
+  mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=canAssist()&&pvpAccess.active;$("auto").disabled=!canAssist();
   start(0);
   if(screen!=="play"){leaveRoom();return}
   run.ready=true;show("ready",false);
@@ -3143,22 +3154,46 @@ function spawnLocal(){
   p.aimTime=p.adsBlend=p.muzzle=p.reloadStage=0;
   p.hitConfirm=0;p.kick=0;p.spray=0;run.flash=0;run.shake=0;clearInput();input.yaw=u.yaw;input.pitch=0;p.recoilPitch=p.recoilYaw=0;
 }
+// Keep one immutable mesh set per team. Fold rigid arms into the torso and
+// batch the team badges. Only the leg pivots need separate transforms.
+const teamTemplates=[];
+function fieldUnit(team){
+  if(!teamTemplates[team]){
+    const g=buildEnemyModel(team?"runner":"sentry");
+    for(const child of [...g.children]){
+      if(!child.isGroup||child.name.startsWith("stride"))continue;
+      child.updateMatrix();
+      for(const part of [...child.children]){
+        part.applyMatrix4(child.matrix);g.add(part);
+      }
+      g.remove(child);
+    }
+    const marker=mesh(g,"oct",teamColors[team],0,2.03,0,.18,.24,.18,true);
+    marker.rotation.z=.25;
+    for(const sign of [-1,1])mesh(g,"hull",teamColors[team],sign*.239,1.374,.029,.11,.073,.154,true);
+    combineRigidMeshes(g);teamTemplates[team]=g;
+  }
+  const body=teamTemplates[team].clone();actorLayer.add(body);return body;
+}
 function teamModels(){
   run.combatants=[];
   for(const u of duel.users){
     if(!u||u.id===duel.id)continue;
-    const g=ordinaryModel(u.team?"runner":"sentry");
+    const g=onlineMatch()?fieldUnit(u.team):ordinaryModel(u.team?"runner":"sentry");
     g.position.set(u.x,0,u.z);g.rotation.y=Math.PI-u.yaw;
+    if(!onlineMatch()){
     const marker=mesh(g,"oct",teamColors[u.team],0,2.03,0,.18,.24,.18,true);
     marker.rotation.z=.25;
     for(const s of [-1,1])mesh(g,"hull",teamColors[u.team],s*.239,1.374,.029,.11,.073,.154,true);
+    }
     run.combatants.push({id:u.id,team:u.team,g,type:"sentry",x:u.x,z:u.z,hp:100,max:100,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")]});
   }
   spawnLocal();
 }
+const wireNum=v=>Math.round(v*1000)/1000;
 function sendState(){
   const d=duel;if(d.practice)return;
-  broadcast({kind:"state",score:d.score.slice(),locked:d.locked,seconds:d.seconds,round:d.round,ack:lobby.seen,players:d.users.filter(Boolean).map(u=>[u.id,u.x,u.z,u.yaw,u.hp,u.life,u.wait,u.shield,+u.out])});
+  broadcast({kind:"state",score:d.score.slice(),locked:wireNum(d.locked),seconds:wireNum(d.seconds),round:d.round,ack:lobby.seen,players:d.users.filter(Boolean).map(u=>[u.id,wireNum(u.x),wireNum(u.z),wireNum(u.yaw),u.hp,u.life,u.wait,u.shield,+u.out])});
 }
 function finishTeam(winner){
   if(!duel?.alive)return;
@@ -3253,12 +3288,14 @@ function duelStep(dt){
   if(!d.alive)return;
   if(me.hp)Object.assign(me,{x:p.x,z:p.z,yaw:input.yaw});
   if(d.practice&&!d.locked){practiceStep(d,dt);if(!d.alive)return}
+  const response=d.practice?32:clamp(2700/Math.max(65,lobby?.rtt||65),13,32);
+  const weight=d.locked?1:1-Math.exp(-dt*response);
   for(const e of run.combatants){
     const u=d.users[e.id];e.g.visible=!!u.hp;e.hp=u.hp;if(!u.hp)continue;
     e.x=u.x;e.z=u.z;
     const turn=Math.PI-u.yaw-e.g.rotation.y;
-    e.g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(d.locked?1:1-Math.exp(-dt*32));
-    const gap=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z),f=d.locked||gap>3?1:1-Math.exp(-dt*32);
+    e.g.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*weight;
+    const gap=Math.hypot(e.x-e.g.position.x,e.z-e.g.position.z),f=gap>3?1:weight;
     e.g.position.x+=(e.x-e.g.position.x)*f;e.g.position.z+=(e.z-e.g.position.z)*f;
     e.legs.forEach((leg,i)=>leg.rotation.x=gap>.04?Math.sin(run.clock*14)*(i?1:-1)*.39:0);
   }
@@ -3338,10 +3375,41 @@ async function redeemGift(token){
   if(!persistenceAvailable){profile.receipts.pop();profile.coins-=amount;throw Error("저장 공간을 확인하세요.")}
   return amount;
 }
+// A fresh challenge is signed locally. Keep only the authorization flag in this page.
+const pvpAccess=(()=>{
+  let verified=false,enabled=false;
+  async function unlock(file){
+    if(!file||file.size>8192)throw Error("file");
+    const challenge=new TextEncoder().encode("EclipseFront/pvp/"+randomId()+randomId());
+    const key=await crypto.subtle.importKey("jwk",JSON.parse(await file.text()),ec,false,["sign"]);
+    const publicKey=await crypto.subtle.importKey("jwk",issuer,ec,false,["verify"]);
+    const proof=await crypto.subtle.sign(signParams,key,challenge);
+    if(!await crypto.subtle.verify(signParams,publicKey,proof,challenge))throw Error("key");
+    verified=enabled=true;
+  }
+  return Object.freeze({unlock,lock(){verified=enabled=false},get allowed(){return verified},
+    get active(){return verified&&enabled},toggle(){if(verified)enabled=!enabled}});
+})();
+function onlineMatch(){return !!duel&&!duel.practice}
+function canAssist(){return onlineMatch()&&pvpAccess.allowed}
 function giftPanel(root){
   if(!profile.giftId){profile.giftId=randomId();save()}
-  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · 코인 지급</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
+  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · PvP / 코인 지급</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><button id="enablePvp" class="primary">PvP 조준 보조 인증</button><p id="accessMsg" role="status"></p><p>이 탭에서만 적용 · 켜진 동안 조준점 근처의 적을 추적 · 발사는 직접</p><hr><h3>코인 지급</h3><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
   setLabel("myId",profile.giftId);
+  const unlock=$("enablePvp"),keyFile=$("adminKey"),message=$("accessMsg");
+  function refresh(){
+    unlock.textContent=pvpAccess.allowed?"PvP 인증 해제":"PvP 조준 보조 인증";
+    message.textContent=pvpAccess.allowed?"인증 완료 · 경기 중 보조 버튼 또는 M으로 전환":"";
+  }
+  refresh();
+  unlock.onclick=async()=>{
+    if(pvpAccess.allowed){pvpAccess.lock();refresh();return}
+    if(!keyFile.files?.length){message.textContent="먼저 관리자 인증 파일을 선택하세요.";return}
+    unlock.disabled=true;
+    try{await pvpAccess.unlock(keyFile.files[0]);refresh()}
+    catch{message.textContent="관리자 파일을 확인하세요."}
+    finally{keyFile.value="";unlock.disabled=false}
+  };
   const token=location.hash.startsWith("#gift=")?location.hash.slice(6):"";
   $("voucher").value=token;
   if(token) $("claim").textContent="코인 받기";
@@ -3363,7 +3431,7 @@ function giftPanel(root){
     const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
     try{
       const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=40.1#gift="+gift;
+      link.value=location.origin+location.pathname+"?v=41#gift="+gift;
       msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
       box.hidden=false;setLabel("copyGift","링크 복사");
     }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
@@ -3553,6 +3621,7 @@ function start(index,elite=false) {
   }
   if(graphicsLost){ onGraphicsLost(); return; }
   if(touch){
+    if(onlineMatch()&&!renderer.ctx){mobileRatio=initialScale();fitCombatViewport()}
     resolutionFrames=0; resolutionTime=0; fastFrames=0; frameMs=17;
     missedRefreshes=0; slowWindows=0;
   }
@@ -3592,7 +3661,7 @@ function start(index,elite=false) {
   if(run.hero)advance();else challengeWave(); poseCamera(0);
   if(touch){
     weaponAudio();
-    warmEncounterAssets(run);
+    if(!onlineMatch())warmEncounterAssets(run);else{modelGun(1);modelGun(0)}
   }
   if(touch&&entryPending){
     gunRig.flash.visible=true;
@@ -3864,6 +3933,7 @@ function clearInput() {
   const pointers=[[$("world"),drag?.id],[$("stick"),stickId],[$("touch-fire"),fireId]];
   drag=null; stickId=null; fireId=null;
   for(const [element,id] of pointers) if(id!=null&&element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
+  if(duel)duel.focus=null;
   keys.clear(); input.shoot=false; input.tap=0; input.ads=false; input.stickX=0; input.stickY=0; input.manualLook=0;
   $("touch-aim").setAttribute("aria-pressed","false");
   $("cross").classList.remove("ads","scope");
@@ -4112,10 +4182,35 @@ function shootTrace(origin,direction,range) {
   }
   return {distance,enemy,weak};
 }
+// Online assistance turns the view only. Normal crosshair, recoil, spread and hit tests still apply.
+function followFocus(dt){
+  if(!input.auto||!canAssist()||!duel.alive||duel.locked||!run.player.hp){
+    duel.focus=null;return;
+  }
+  if(input.manualLook>0||run.player.dashTime>0){duel.focus=null;return}
+  const focus=duel.focus??={id:null};
+  const origin=eye(),forward=aimVector(input.yaw,input.pitch);
+  let best=null,cos=Math.cos((focus.id===null?7:9)*Math.PI/180);
+  for(const e of run.combatants){
+    if(e.team===duel.team||!duel.users[e.id]?.hp||(focus.id!==null&&focus.id!==e.id))continue;
+    const dir=new T.Vector3(e.x,1.21,e.z).sub(origin),dist=dir.length();
+    if(dist<.12)continue;
+    dir.multiplyScalar(1/dist);
+    const alignment=dir.dot(forward);
+    if(alignment<=cos||traceCover(origin,dir,dist)<dist-.01)continue;
+    best={dir,id:e.id};cos=alignment;
+  }
+  if(!best){if(focus.id!==null)duel.focus=null;return}
+  focus.id=best.id;
+  const dyaw=Math.atan2(best.dir.x,-best.dir.z)-input.yaw;
+  const yaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw)),pitch=Math.asin(best.dir.y)-input.pitch;
+  const gain=Math.min(1-Math.exp(-dt*3.4),.32*dt/Math.max(.001,Math.hypot(yaw,pitch)));
+  input.yaw+=gain*yaw;input.pitch=clamp(input.pitch+gain*pitch,-1.05,1.16);
+}
 function aimPoint() {
   const p=run.player, weapon=weapons[p.slot];
   const origin=eye(), forward=aimVector(input.yaw,input.pitch);
-  if(input.auto&&input.manualLook<=0){
+  if(!duel&&input.auto&&input.manualLook<=0){
     let best, rating=Infinity;
     for(const enemy of targets()){
       if(enemy.hp<=0) continue;
@@ -4875,7 +4970,11 @@ function updateHud(includeRadar=true) {
   if(duel){
     const d=duel,remaining=[0,1].map(t=>d.users.filter(u=>u.team===t&&u.hp>0).length);
     setLabel("sector",(d.practice?"AI · ":"")+d.size+"v"+d.size+" · "+sideName[d.team]+" 팀 · "+d.round+"R");
-    setLabel("wallet","블루 "+d.score[0]+" : "+d.score[1]+" 레드 · 3선승");
+    if(!d.practice&&lobby?.rtt&&run.clock>=(d.pingAt||0)){
+      d.pingAt=run.clock+1;d.ping=" · "+Math.round(lobby.rtt)+" ms";
+    }
+    const ping=d.ping||"";
+    setLabel("wallet","블루 "+d.score[0]+" : "+d.score[1]+" 레드 · 3선승"+ping);
     const waiting=d.host&&d.users.some(u=>!u.out&&!d.ready.has(u.id));
     setLabel("objective",waiting?"전장 준비 "+d.ready.size+" / "+(2*d.size):d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
@@ -4920,7 +5019,7 @@ function updateHud(includeRadar=true) {
   setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+art()[0]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
   setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
   setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
-  setLabel("auto",duel?"오토 제한":input.auto?"오토 ON":"오토 OFF");
+  setLabel("auto",duel&&!canAssist()?"오토 제한":input.auto?(duel?"보조 ON":"오토 ON"):(duel?"보조 OFF":"오토 OFF"));
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   if(!touch) $("hit").style.opacity=String(run.flash);
@@ -5214,16 +5313,17 @@ function step(dt,present=true) {
   if(p.dashTime>0) move(p,p.dashX*24*dt,p.dashZ*24*dt,.47);
   else move(p,m.x*speed*dt,m.z*speed*dt,.47);
   if(duel&&!p.hp)p.dashTime=0;
-  const aim=aimPoint();
-  run.hasAimLock=aim.lock;
-  if(aim.lock){
+  if(duel&&input.auto)followFocus(dt);
+  const aim=duel?null:aimPoint();
+  run.hasAimLock=!!aim?.lock;
+  if(aim?.lock){
     const follow=1-Math.exp(-dt*(touch?16:12));
     input.yaw+=aim.error*follow;
     input.pitch+=(aim.pitch-input.pitch)*follow;
   }
   const manualFire=p.slot===0?(input.shoot||input.tap>0):input.tap>0;
   if(manualFire&&(!duel||duel.alive)){
-    const assisted=aim.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065;
+    const assisted=aim?.lock&&Math.abs(aim.error)<.075&&Math.abs(aim.pitch-input.pitch)<.065;
     const fired=fire(assisted?aim:{direction:aimVector(input.yaw+p.recoilYaw,input.pitch+p.recoilPitch),lock:false});
     if(fired) input.tap=0;
   }
@@ -5305,7 +5405,6 @@ function frame(ms){
   const elapsed=Math.max(0,ms-last); last=ms;
   if(screen==="play"&&!entryPending){
     if(duel&&!duel.practice&&run.ready){
-      if(!renderer.ctx)adjustMobileResolution(elapsed);
       simulateOnline(duel,performance.now());
       if(screen==="play")presentCombat(Math.min(.15,elapsed/1000));
     }else if(run.ready){
@@ -5321,6 +5420,9 @@ function frame(ms){
     if(screen!=="play"){requestAnimationFrame(frame);return}
     if(duel&&!duel.practice){
       if(onlineDrawReady(duel,ms)){
+        // RAF can run smoothly while GPU fences skip draws. Track submitted frames.
+        if(!renderer.ctx&&!duel.locked&&duel.drawAt!=null)
+          adjustMobileResolution(Math.min(120,ms-duel.drawAt));
         renderFrame();
         duel.drawAt=ms;duel.drawYaw=input.yaw;duel.drawPitch=input.pitch;
         const gl=renderer.getContext();
@@ -5363,6 +5465,7 @@ window.addEventListener("keydown",event=>{
 window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
 function look(dx,dy,sensitivity) {
   if(!Number.isFinite(dx)||!Number.isFinite(dy)) return;
+  if(duel&&input.auto&&Math.abs(dx)+Math.abs(dy)>1)input.manualLook=.12;
   const scale=sensitivity/(1+run.player.adsBlend*(run.player.slot===0?1.5:.5));
   input.yaw+=dx*scale;
   input.pitch=clamp(input.pitch-dy*scale,-1.05,1.16);
@@ -5478,7 +5581,11 @@ $("gun").onclick=()=>{
   swap(); poseCamera(0); updateHud();
 };
 function toggleAuto() {
-  if(duel)return;
+  if(duel){
+    if(!canAssist())return;
+    pvpAccess.toggle();input.auto=pvpAccess.active;duel.focus=null;
+    if(screen==="play")updateHud();return;
+  }
   input.auto=!input.auto; profile.autoAim=input.auto; save();
   if(screen==="play") updateHud();
 }
