@@ -77,11 +77,11 @@ const relics = [
   { name:"검은 광륜", desc:"대시를 쓰면 펄스 재사용 시간 1.2초 단축" }
 ];
 const foes = {
-  runner:{ label:"돌격병", hp:60, speed:4.5, color:0xff7959, size:.66 },
-  sentry:{ label:"소총병", hp:73, speed:1.8, color:0xffb657, size:.82 },
-  shield:{ label:"방패병", hp:105, speed:2.8, color:0xb39cff, size:.95 },
-  sniper:{ label:"저격수", hp:67, speed:2.1, color:0xff6659, size:.79 },
-  medic:{ label:"의무병", hp:84, speed:3.1, color:0x75f7c3, size:.72 },
+  runner:{ label:"돌격기", hp:60, speed:4.5, color:0xff7959, size:.66 },
+  sentry:{ label:"포격기", hp:73, speed:1.8, color:0xffb657, size:.82 },
+  shield:{ label:"방벽 기체", hp:105, speed:2.8, color:0xb39cff, size:.95 },
+  sniper:{ label:"저격 드론", hp:67, speed:2.1, color:0xff6659, size:.79 },
+  medic:{ label:"정비기", hp:84, speed:3.1, color:0x75f7c3, size:.72 },
   relay:{ label:"억제기", hp:82, speed:0, color:0xc0a5ff, size:.82 }
 };
 const keys = new Set();
@@ -373,122 +373,11 @@ function updateGlyphs(dt){
     }
   }
 }
-let armEnabled=false,armModel;
-function armOn(){return !!run?.arm&&run.player.slot===0&&pvpAccess.allowed&&!duel}
-function makeArm(){
-  const root=new T.Group(),hand=group(root),ink=0x140f1b,skin=0xc87b62;
-  const joint=new T.Vector3(),axis=new T.Vector3(0,1,0);
-  function segment(parent,a,b,r,tone,flat=1){
-    const v=new T.Vector3(...a),w=new T.Vector3(...b),mid=joint.addVectors(v,w).multiplyScalar(.5);
-    const part=mesh(parent,"post",tone,mid.x,mid.y,mid.z,r*2,v.distanceTo(w),r*2*flat,tone!==skin);
-    part.quaternion.setFromUnitVectors(axis,w.sub(v).normalize());return part;
-  }
-  function line(points,width=.003,tone=ink){
-    for(let i=1;i<points.length;i++)segment(hand,points[i-1],points[i],width,tone);
-  }
-  // Wrist to elbow, with tapered ink bands wrapping the forearm.
-  for(const [z,end,r,c] of [[.02,.105,.054,skin],[.105,.118,.055,ink],[.118,.136,.056,skin],[.136,.16,.058,ink],[.16,.30,.062,skin],[.30,.313,.063,ink],[.313,.56,.067,skin]]){
-    segment(root,[0,0,z],[0,0,end],r,c,.86);
-  }
-  mesh(hand,"hull",skin,0,0,-.039,.123,.086,.205,false);
-  for(const side of [-1,1]){
-    line([[side*.011,.037,.015],[side*.04,.039,-.042],[side*.018,.041,-.095]],.005);
-    line([[side*.043,.036,-.053],[side*.054,.028,-.083]],.0035);
-    line([[side*.02,.047,.046],[side*.031,.046,.10]],.004);
-    line([[side*.011,.056,.17],[side*.032,.051,.24],[side*.018,.059,.295]],.004);
-    line([[side*.033,.042,.172],[side*.044,.043,.224]],.002);
-  }
-  line([[0,.05,-.016],[0,.053,-.087]],.005);
-  line([[-.014,.051,-.05],[0,.053,-.069],[.014,.051,-.05],[0,.053,-.031],[-.014,.051,-.05]],.003);
-  line([[-.014,.045,-.041],[0,.046,-.064],[.014,.045,-.041],[0,.044,-.023],[-.014,.045,-.041]],.0035);
-  const fingers=[];
-  for(let i=0;i<5;i++){
-    const thumb=i===4,x=thumb?-.052:(i-1.5)*.030;
-    const f=group(root);f.position.set(x,thumb?-.007:0,thumb?-.04:-.106);
-    f.rotation.y=thumb?.94:-x*2.4;
-    const len=[.103,.113,.103,.082,.076][i],r=thumb?.018:.014;
-    let a=[0,0,0];
-    for(let j=0;j<3;j++){
-      const b=[0,-j*j*.005,-len*[.43,.74,1][j]];
-      segment(f,a,b,r-j*.0012,skin);
-      mesh(f,"hull",skin,...b,(r-j*.0012)*1.8,(r-j*.0012)*1.8,(r-j*.0012)*1.8,false);
-      a=b;
-    }
-    segment(f,[0,0,-len*.17],[0,0,-len*.29],r+.001,ink);
-    segment(f,[0,-.009,-len*.85],[0,-.016,-len],.007,0x3a1423);
-    segment(f,[0,.014,-len*.31],[0,.014,-len*.46],.0017,ink);
-    fingers.push(f);
-  }
-  const glow=group(root);
-  segment(glow,[0,.054,-.039],[0,.054,-.062],.003,0xff2929);
-  for(const side of [-1,1])segment(glow,[side*.012,.049,.165],[side*.028,.048,.294],.0028,0xff3434);
-  combineRigidMeshes(root);
-  return {root,fingers,glow};
-}
-function poseArm(p){
-  const active=armOn();
-  held.visible=!active;
-  if(!run.arm)return;
-  const {root,fingers,glow}=run.arm;
-  root.visible=active;
-  if(!active)return;
-  const swing=Math.sin(Math.PI*clamp(p.shot/.33,0,1)),casting=run.domain>0;
-  root.position.set(Math.min(.176,viewCamera.aspect*.115)-swing*.11,-.115+swing*.055,-.45);
-  root.rotation.set(.51+swing*.35,.36+swing*.45,-.09-swing*.91);
-  fingers.forEach((f,i)=>f.rotation.x=(i===4?-.28:i<2||casting?.22:-.84)+swing*.31);
-  glow.visible=casting||swing>.08;
-}
-function inkCut(target,ray){
-  const p=run.player,point=target?new T.Vector3(target.x,target===run.boss?guardianCoreHeight(target):1,target.z):eye().addScaledVector(ray,6);
-  const d=run.domain>0?2.6:1.7,s=run.slant=-run.slant;
-  const x=Math.cos(input.yaw)*d,z=Math.sin(input.yaw)*d;
-  for(const [offset,color,width,life] of [[0,0x130719,.155,.22],[.02,0xff162b,.096,.19],[.046,0xffefdc,.032,.145],[-.24,0xe92f45,.022,.16]]){
-    const y=point.y+offset;
-    tracer(point.x-x,y-s*d*.62,point.z-z,point.x+x,y+s*d*.62,point.z+z,color,life,width);
-  }
-  burst(point.x,point.y,point.z,0xff3442,10);
-}
-function cut(aim){
-  const p=run.player;
-  p.shot=.33;
-  const hit=shootTrace(eye(),aim.direction,31);
-  inkCut(hit.enemy,aim.direction);
-  sound(890,.15,.1,"sawtooth",.07);
-  if(hit.enemy){
-    const e=hit.enemy,value=(e===run.boss?e.max*.024:235)*(hit.weak?1.4:1);
-    if(e===run.boss)interruptBoss(e,1);
-    damage(e,value,hit.weak);gainSpirit(13);p.hitConfirm=.16;
-    showImpact(e,Math.round(value),hit.weak,false);
-  }
-  return true;
-}
-function domainStep(dt){
-  if(!run.domain)return;
-  run.domain=Math.max(0,run.domain-dt);
-  if(!run.domain||run.between){
-    run.domain=0;show("inkSky",false);return;
-  }
-  if((run.slashAt-=dt)>0)return;
-  run.slashAt=.42;
-  const p=run.player;
-  waveEffect(p.x,p.z,16,0xff263d,.55);
-  for(const e of living().slice(0,4)){
-    inkCut(e);damage(e,e===run.boss?e.max*.019:126);
-  }
-  sound(245,.19,.064,"triangle",.18);
-}
 function awaken(){
   const h=run?.hero;
   if(!h||entryPending||screen!=="play"||!run.ready||run.between||h.spirit<100||run.boss?.arrival)return;
   const p=run.player,id=spec(),pack=living();
   if(!pack.length)return;
-  if(armOn()){
-    if(run.domain>0)return;
-    h.spirit=0;run.domain=6;run.slashAt=0;
-    clearEnemyFire();interruptBoss(run.boss,3);
-    show("inkSky",true);announce("영역전개 · 적월의 결계",2);
-    sound(78,1,.16,"triangle",.31);return;
-  }
   h.spirit=0;
   spellGlyph(id,true,pack[0]);interruptBoss(run.boss,3);
   if(id===0){h.fury=7;p.dash=0;h.guard=4}
@@ -510,7 +399,7 @@ function spiritHud(){
   const b=$("spirit"),t=Math.max(h.guard,h.moon,h.fury,h.storm,0);
   b.disabled=h.spirit<100||!!run.boss?.arrival||!!run.between;
   b.style.setProperty("--charge",h.spirit+"%");
-  setLabel("spirit",(touch?"":"E · ")+(armOn()?(run.domain>0?"결계 "+Math.ceil(run.domain)+"초":"영역전개"):art()[2])+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.storm>0?"폭풍":h.fury>0?"쇄도":h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
+  setLabel("spirit",(touch?"":"E · ")+art()[2]+" "+Math.floor(h.spirit)+"%"+(t>0?"　"+(h.storm>0?"폭풍":h.fury>0?"쇄도":h.guard>0?"방어":"정령")+" "+Math.ceil(t)+"초":""));
 }
 function heroStrike(enemy,scale,origin,shade){
   const p=run.player,boss=enemy===run.boss;
@@ -667,7 +556,7 @@ function dropLoot(boss){
 }
 function vaultBreak(){
   const root=$("modalbody");
-  root.innerHTML='<div class="saga"><div class="eyebrow">'+vaults[run.index][0]+' · '+run.wave+'구역 돌파</div><h2>균열의 보물</h2>'+dropLoot(false)+'<p>'+(run.wave===1?'다음 구역 · 의무병 호위대':'최종 구역 · '+vaults[run.index][1]+'의 수문장')+'</p><small>이번 탐험에 적용할 축복 선택</small>'+
+  root.innerHTML='<div class="saga"><div class="eyebrow">'+vaults[run.index][0]+' · '+run.wave+'구역 돌파</div><h2>균열의 보물</h2>'+dropLoot(false)+'<p>'+(run.wave===1?'다음 구역 · 정비기 호위대':'최종 구역 · '+vaults[run.index][1]+'의 수문장')+'</p><small>이번 탐험에 적용할 축복 선택</small>'+
     fieldMods.map(m=>'<button class="gem" data-blessing="'+m.key+'">'+m.name+'<small>'+m.desc+'</small></button>').join("")+'</div>';
   root.querySelectorAll("[data-blessing]").forEach(b=>b.onclick=()=>equipAugment(b.dataset.blessing));
 }
@@ -729,7 +618,7 @@ function readProfile(saved) {
     weapon:integer(data.weapon,5),armor:integer(data.armor,5),pulse:integer(data.pulse,5),
     talent:talents.some(perk=>perk.key===data.talent)?data.talent:"",
     relic:Number.isInteger(data.relic)&&data.relic>=0&&data.relic<cleared?data.relic:-1,
-    economy:data.economy===true,muted:data.muted===true,autoAim:typeof data.autoAim==="boolean"?data.autoAim:null
+    film:data.film===true,economy:data.economy===true,muted:data.muted===true,autoAim:typeof data.autoAim==="boolean"?data.autoAim:null
   };
 }
 let profile=readProfile();
@@ -1055,21 +944,6 @@ function canvasRenderer(canvas){
     getSize:v=>v.set(canvas.width,canvas.height),getPixelRatio:()=>1,capabilities:{},
     getContext:()=>({getParameter:()=>0,flush(){}})};
 }
-function fallbackSoldier(){
-  if(cache.has("field-unit"))return cache.get("field-unit");
-  const img=unitTexture.image;
-  if(!img?.width)return null;
-  const canvas=document.createElement("canvas");canvas.width=768;canvas.height=384;
-  const ctx=canvas.getContext("2d");
-  ctx.drawImage(img,0,0,img.width,img.height/2,0,0,768,384);
-  const frame=ctx.getImageData(0,0,768,384),pixels=frame.data;
-  for(let i=0;i<pixels.length;i+=4){
-    const paper=Math.min(pixels[i],pixels[i+1],pixels[i+2]);
-    pixels[i+3]=Math.min(255,Math.max(0,(239-paper)*5));
-  }
-  ctx.putImageData(frame,0,0);cache.set("field-unit",canvas);
-  return canvas;
-}
 function drawCanvasMatch(){
   const c=renderer.ctx,w=c.canvas.width,h=c.canvas.height,p=run.player;
   const f=h*.5*camera.projectionMatrix.elements[5];
@@ -1179,31 +1053,18 @@ function drawCanvasMatch(){
       function limb(color,width,...q){
         c.beginPath();c.moveTo(...q[0]);for(const pt of q.slice(1))c.lineTo(...pt);c.strokeStyle=color;c.lineWidth=width;c.stroke();
       }
-      const sprite=fallbackSoldier();
-      if(sprite){
-        const face=Math.sin(e.g.rotation.y)*(p.x-e.x)+Math.cos(e.g.rotation.y)*(p.z-e.z)>0;
-        c.fillStyle="#10151b66";c.beginPath();c.ellipse(.08,.97,.51,.073,0,0,Math.PI*2);c.fill();
-        c.drawImage(sprite,face?0:384,0,384,384,-.93,-.85,1.86,1.86);
-        if(face){
-          limb("#21292b",.081,[-.252,-.28],[.31,-.39]);
-          limb("#15191b",.039,[.27,-.39],[.49,-.43]);
-          limb("#353d3f",.06,[0,-.31],[.04,-.17]);
-          for(const s of [-1,1])limb("#48473b",.103,[s*.23,-.16],[s*.105,-.3]);
-        }
-        for(const s of [-1,1])limb(col,.043,[s*.19,-.45],[s*.239,-.431]);
-      }else{
+
       for(const s of [-1,1]){
-        limb("#222c33",.19,[s*.12,0],[s*.18,.41],[s*.22,.89]);
-        limb("#101c21",.15,[s*.22,.9],[s*.25,.95]);
-        limb("#384549",.16,[s*.22,-.43],[s*.31,-.16],[s*.1,-.28]);
-        limb(col,.055,[s*.2,-.47],[s*.26,-.42]);
+        limb("#15212b",.18,[s*.18,0],[s*.3,.44],[s*.19,.9]);
+        limb("#687986",.13,[s*.3,.46],[s*.19,.83]);
+        limb("#0c141b",.14,[s*.18,.92],[s*.27,.92]);
+        limb("#445969",.25,[s*.4,-.44],[s*.41,-.13]);
+        limb(col,.05,[s*.35,-.44],[s*.46,-.44]);
       }
-      c.fillStyle="#263538";c.fillRect(-.23,-.55,.46,.65);
-      c.fillStyle="#526060";c.fillRect(-.17,-.35,.34,.31);
-      limb("#172327",.31,[0,-.71],[0,-.61]);limb("#506063",.32,[0,-.79],[0,-.76]);
-      limb("#eda951",.065,[-.11,-.7],[.11,-.7]);
-      limb("#12191e",.11,[-.3,-.31],[.33,-.42]);
-      }
+      c.fillStyle="#485969";c.fillRect(-.32,-.59,.64,.74);
+      c.fillStyle="#0d1a23";c.fillRect(-.26,-.81,.52,.35);
+      limb(col,.13,[0,-.65],[0,-.64]);
+      for(let i=0;i<3;i++)limb("#172831",.05,[-.13,-.29+i*.1],[.13,-.29+i*.1]);
       limb(col,.055,[-.15,-1.14],[0,-1.04],[.15,-1.14]);c.restore();
     }]);
   }
@@ -1411,8 +1272,7 @@ function deckPlate(shade,x,y,z,w,h,d){
   return touch?mesh(arena,"floorStripe",shade,x,y+h/2,z,w,1,d):
     box(arena,shade,x,y,z,w,h,d);
 }
-const surfaces=[],photos=new T.TextureLoader(),unitTexture=photos.load("unit.webp");
-unitTexture.colorSpace=T.SRGBColorSpace;unitTexture.anisotropy=4;
+const surfaces=[],photos=new T.TextureLoader();
 const atlasImage=new Image();
 for(let i=0;i<4;i++){
   const c=document.createElement("canvas");c.width=c.height=512;
@@ -2360,31 +2220,23 @@ function pistolModel(g,mag,action) {
   stamp(action,"L–9 HORIZON",-.077,.067,-.717);
   return {muzzle:-.935,sight:sightHeight,magY:-.269,magZ:-.365};
 }
-function gloveModel(parent,side) {
-  const h=group(parent);
-  const sleeve=mesh(h,"sphere",0x354951,side*.051,-.102,.182,.190,.139,.383);
-  sleeve.material=new T.MeshStandardMaterial({map:surfaces[3],roughness:.91});
-  sleeve.rotation.set(.33,0,side*-.20);
-  const cuff=turned(h,"glove cuff",0x1a2428,[[.059,-.034],[.067,-.032],[.071,-.018],[.073,.019],[.065,.031]],side*.024,-.059,.087);
-  cuff.rotation.x=-.28;
-  for(let i=0;i<3;i++){
-    const band=turned(h,"ribbed wrist",i===1?0x687476:0x1d2b2f,[[.071,-.005],[.078,-.004],[.078,.004],[.071,.005]],side*.024,-.057-i*.005,.078+i*.014);
-    band.rotation.x=-.28;
-  }
-  shell(h,0x202829,side*.055,.005,.011,.036,.113,.13).rotation.z=-side*.17;
-  for(let j=0;j<3;j++)shell(h,0x59675e,side*.075,.036-j*.027,.009,.016,.017,.079).rotation.y=side*.2;
-  const palm=mesh(h,"sphere",0x303b38,0,0,0,.113,.142,.135);
-  palm.rotation.z=side*.14;
-  const knuckle=mesh(h,"sphere",0x39463f,side*.047,.018,.004,.052,.10,.091);
-  knuckle.rotation.y=side*.35;
-  for(let i=0;i<4;i++){
-    const finger=mesh(h,"sphere",0x293332,-side*.037,.040-i*.027,-.038,.105,.034,.086);
-    finger.rotation.set(-.16,side*.53,-side*.24);
-    mesh(h,"sphere",0x49534f,-side*.055,.044-i*.027,-.052,.058,.024,.041);
-  }
-  const thumb=mesh(h,"sphere",0x3e4b45,side*.030,-.018,-.046,.065,.055,.142);
-  thumb.rotation.set(.26,-side*.39,side*.21);
-  return h;
+function gloveModel(parent,side){
+ const h=group(parent);
+ function armor(col,x,y,z,w,b,l,angle=0,lit=false){
+  mesh(h,"shell",col,x*side,y,z,w,b,l,lit).rotation.x=angle;
+ }
+ armor(0x13202a,.051,-.102,.182,.127,.106,.33,.33);
+ armor(0x637680,.057,-.05,.195,.143,.052,.25,.33);
+ armor(0x62f2ea,.067,-.022,.196,.025,.009,.18,.33,true);
+ armor(0x101b22,0,0,0,.098,.135,.114);
+ armor(0x455660,.045,.007,0,.044,.136,.135);
+ mesh(h,"post",0x8897a1,.03*side,-.055,.087,.09,.127,.09).rotation.z=1.571;
+ for(let i=-1;i<=1;i++){
+   armor(0x98a6af,0,i*.042,-.058,.118,.032,.054);
+   armor(0x23333b,-.055,i*.042,-.021,.037,.034,.087);
+   armor(0xffb54f,.054,i*.042,-.062,.017,.022,.044,true);
+ }
+ return h;
 }
 const weaponRigs=new Map(),handTemplates=new Map();
 // A triangle facing away from every point in this sphere cannot be seen
@@ -2747,114 +2599,48 @@ function ordinaryModel(type) {
   const enemy=enemyTemplate(type).clone();
   actorLayer.add(enemy); return enemy;
 }
-// Curved profiles in local space, with variable elliptical cross sections.
-// Elliptical section mesh. The front and back have independent photographic UVs.
-// Rows: fraction from crown, outside x, inside x, depth radius, forward offset.
-function uniformBody(type,heavy=false,k=0){
- const g=new T.Group(),height=heavy?2.14:1.84,matKey="uniform"+type+k;
- if(!cache.has(matKey))cache.set(matKey,new T.MeshStandardMaterial({
-   color:heavy?[0xffffff,0xb1c3cc,0xe5b399][k]:({runner:0xeab99c,shield:0xb9c3bd,sentry:0xffffff,sniper:0xa9b99a,medic:0xe0e4d1}[type]),
-   map:unitTexture,roughness:.88,side:T.DoubleSide,emissiveMap:unitTexture,emissive:0x565656
- }));
- const mat=cache.get(matKey);
- function skin(parent,s,rows,pivot=0,offset=0){
-   const pos=[],uv=[],ids=[],count=touch?12:18;
-   for(let face=0;face<2;face++){
-     const base=pos.length/3;
-     rows.forEach(([v,outer,inner,depth,z=0],i)=>{
-       for(let j=0;j<=count;j++){
-         const a=Math.PI*(j/count-.5),x=(outer+inner)/2+Math.sin(a)*(outer-inner)*.5;
-         const front=face===0?1:-1;
-         pos.push((s*x*height),height*(1-v)-pivot,z+depth*Math.cos(a)*front+offset);
-         const sample=(outer+inner)/2+Math.sin(a)*(outer-inner)*.436;
-         uv.push((face?.75:.25)+sample*s*front*.49,1-(heavy?.5:0)-(.008+.483*v));
-         if(i&&j){const b=base+i*(count+1)+j,c=b-count-1;
-           if(s*front>0)ids.push(c-1,b-1,b,c-1,b,c);else ids.push(c-1,b,b-1,c-1,c,b)
-         }
-       }
-     });
-   }
-   const geo=new T.BufferGeometry();geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));geo.setIndex(ids);geo.computeVertexNormals();geo.userData.rigidBatch=true;
-   const part=new T.Mesh(geo,mat);parent.add(part);return part;
- }
- const section=heavy?
- [[.008,.019,.06],[.024,.048,.117],[.06,.066,.151],[.107,.061,.154],[.13,.058,.133],[.146,.084,.176],[.182,.099,.207],[.206,.128,.235],[.288,.13,.256],[.389,.135,.251],[.474,.122,.207],[.526,.128,.213],[.551,.109,.174]]:
- [[.006,.019,.06],[.022,.044,.103],[.046,.055,.132],[.083,.054,.129],[.114,.045,.103],[.14,.038,.082],[.16,.072,.122],[.18,.103,.146],[.232,.109,.17],[.278,.099,.183],[.34,.101,.197],[.404,.097,.18],[.459,.114,.169],[.497,.111,.138]];
- skin(g,1,section.map(([v,w,d])=>[v,w,-w,d]));
- for(const side of [-1,1]){
-   const leg=group(g),pivot=height*.48;leg.name="stride"+side;leg.position.y=pivot;
-   const legRows=heavy?[[.49,.122,.003,.152],[.55,.122,.009,.154],[.62,.119,.014,.14],[.695,.119,.014,.15],[.75,.109,.019,.133],[.83,.108,.026,.121],[.912,.094,.037,.099],[.951,.098,.038,.116,.028],[.98,.107,.04,.159,.059],[.994,.094,.045,.15,.054]]:
-    [[.46,.103,.002,.107],[.515,.108,.005,.12],[.575,.108,.009,.112],[.625,.098,.014,.093],[.668,.104,.021,.108,.018],[.714,.096,.022,.103,.021],[.744,.102,.025,.094],[.803,.099,.022,.101],[.863,.096,.034,.082],[.904,.091,.04,.074],[.94,.093,.039,.081,.027],[.974,.104,.035,.141,.054],[.991,.101,.036,.13,.058]];
-   skin(leg,side,legRows,pivot,side*.077);
-   const arm=group(g),ax=(heavy?.157:.125)*side*height,ay=height*.78;
-   arm.position.set(ax,ay,0);
-   const limb=skin(arm,side,heavy?[[.189,.117,.102,.045],[.226,.164,.11,.104],[.295,.193,.129,.113],[.355,.204,.142,.11],[.43,.211,.146,.104],[.511,.209,.159,.089],[.565,.193,.157,.067],[.596,.18,.169,.025]]:
-    [[.172,.103,.091,.033],[.206,.133,.097,.088],[.271,.148,.107,.092],[.336,.16,.115,.084],[.402,.157,.12,.074],[.454,.15,.12,.067],[.483,.149,.112,.063],[.526,.14,.116,.051],[.54,.13,.127,.03]],ay);
-   limb.position.x=-ax;arm.rotation.x=side>0?-.46:-.75;arm.rotation.z=-side*.28;
-   if(heavy){
-     const shoulder=mesh(g,"hull",0x434638,side*.287,1.568,-.04,.155,.186,.211);
-     shoulder.material=textured(0x545547,false);
+function robotChassis(type,heavy=false,k=0,accent){
+ const g=new T.Group(),light=accent??(heavy?[0xffbb45,0x50faff,0xff492a][k]:foes[type].color);
+ const hull=heavy?[0x927249,0x466587,0x702c31][k]:({runner:0xb24f33,medic:0xd4ded1,sentry:0x586976,shield:0x595778,sniper:0x43585b})[type];
+ const steel=0x81919c,carbon=0x192831,black=0x081319,y=heavy?1.97:1.6;
+ const plate=(...args)=>mesh(g,"shell",...args);
+ const lens=(x,h,z,r,length,shade,lit=false)=>{mesh(g,"post",shade,x,h,z,r,length,r,lit).rotation.x=Math.PI/2};
+ plate(carbon,0,.88,0,.54,.31,.38);
+ plate(hull,0,y-.32,0,.71,.58,.62);
+ plate(black,0,y-.37,.31,.39,.29,.09);
+ for(let i=0;i<3;i++)plate(steel,0,y-.44+.073*i,.365,.32,.03,.055).rotation.x=-.45;
+ plate(carbon,0,y,0,.54,.38,.55);
+ plate(steel,0,y+.16,.05,.59,.09,.58);
+ lens(0,y,.28,.36,.14,black);lens(0,y,.36,.27,.043,steel);lens(0,y,.39,.21,.035,light,true);lens(0,y,.414,.10,.02,black);
+ plate(light,0,y,-.282,.38,.065,.028,true);
+ for(const d of [-1,1]){
+   const leg=group(g);leg.name="stride"+d;leg.position.set(d*.199,.84,0);
+   mesh(leg,"shell",steel,0,-.18,-.11,.155,.47,.18).rotation.x=.56;
+   mesh(leg,"post",black,0,-.38,-.22,.22,.24,.22).rotation.z=1.571;
+   mesh(leg,"shell",hull,0,-.54,-.096,.20,.445,.205).rotation.x=-.66;
+   mesh(leg,"box",light,0,-.52,.032,.12,.046,.046,true);
+   mesh(leg,"shell",carbon,0,-.754,.083,.27,.17,.46);
+   const x=d*.42;
+   plate(hull,x,y-.23,0,.25,.34,.58).rotation.z=-d*.23;
+   plate(light,x,y-.19,.29,.17,.058,.035,true);
+   plate(carbon,x,y-.27,-.29,.17,.46,.25);
+   plate(light,x,y-.27,-.424,.08,.24,.03,true);
+   if(type==="runner"&&!accent){
+     plate(steel,x,y-.42,.375,.075,.22,.67).rotation.x=.4;
+     plate(light,x,y-.493,.39,.083,.046,.66,true).rotation.x=.4;
+   }else if(type==="shield"&&d===1){
+     plate(hull,.34,1,.54,.7,1.19,.15).rotation.y=.22;
+     plate(light,.34,1,.64,.073,.96,.04,true);
+   }else{
+     const z=type==="sniper"?.84:.51;
+     lens(x,y-.447,.18,.18,.47,carbon);lens(x,y-.447,z/2,.113,z,steel);
+     lens(x,y-.447,z,.15,.132,black);lens(x,y-.447,z+.069,.084,.02,light,true);
    }
  }
- // Raised equipment follows each soldier, including the independently moving legs.
- const web=heavy?0x393c39:type==="sniper"?0x414737:0x423f35,edge=heavy?0x79776b:0x726851;
- function kit(parent,kind,tone,x,y,z,w,h,d,roll=0){
-   const a=mesh(parent,kind,tone,x,y,z,w,h,d);
-   a.userData.fieldKit=true;a.rotation.z=roll;return a;
- }
- for(const side of [-1,1]){
-   const knee=g.getObjectByName("stride"+side);
-   if(!touch||heavy)kit(knee,"hull",web,side*height*.062,-height*.18,.103+side*.077,.144,.174,.076);
-   kit(g,"shell",web,side*height*.084,height*.702,heavy?.218:.149,.059,.286,.045,-side*.16);
-   kit(g,"shell",edge,side*height*.084,height*.706,heavy?.242:.173,.065,.038,.022);
-   if(!heavy){
-     kit(g,"hull",0x2e312e,side*.103,1.7,.002,.06,.132,.111);
-     kit(g,"hull",web,side*.109,1.71,-.002,.047,.11,.086);
-   }
- }
- if(!heavy){
-   kit(g,"hull",web,0,1.776,-.005,.235,.15,.271);
-   kit(g,"shell",0x232925,0,1.734,.111,.195,.026,.077);
-   kit(g,"shell",0x343934,0,1.794,.122,.052,.061,.024);
-   for(let i=-1;i<2;i++){
-     kit(g,"shell",web,i*.095,1.046,.17,.089,.138,.059);
-     kit(g,"shell",edge,i*.095,1.081,.201,.087,.043,.016);
-     kit(g,"shell",0x2b2d29,i*.095,1.049,.211,.021,.035,.009);
-   }
-   kit(g,"shell",web,0,1.236,-.198,.32,.434,.128);
-   kit(g,"post",0x272b2a,-.163,1.545,-.168,.011,.346,.011,-.09);
- }else{
-   for(const side of [-1,1])for(let i=0;i<3;i++)
-     kit(g,"shell",i===0?0x8b8068:web,side*(.32+i*.022),1.616-i*.072,.044,.19,.109,.347,-side*.34);
- }
- const gun=group(g);gun.position.set(.043,height*.62,heavy?.365:.285);gun.rotation.set(.09,-.49,-.105);
- const dark=0x262725;
- function component(x,y,z,w,h,d){const m=mesh(gun,"bevel",dark,x,y,z,w,h,d);m.material=textured(0x333534,true);return m}
- component(0,0,.03,.081,.105,.429);component(0,-.092,.059,.055,.185,.095).rotation.x=.21;
- component(0,-.018,-.279,.075,.12,.223);
- const tube=(y,z,r,d)=>{const t=mesh(gun,"post",dark,0,y,z,r,d,r);t.rotation.x=Math.PI/2;return t};
- for(const side of [-1,1]){
-   component(side*.039,.002,.233,.013,.061,.165);
-   for(let i=0;i<4;i++)component(side*.041,.005,.163+i*.038,.016,.075,.011);
- }
- const tip=type==="sniper"?.65:.567;
- tube(.017,tip,.049,.083);
- component(0,.07,.315,.019,.068,.026);
- component(0,.095,-.054,.04,.067,.033);
- tube(.017,.381,.033,type==="sniper"?.524:.367);tube(.077,.015,.064,.129);
- for(let j=0;j<7;j++)component(0,.036,.16+j*.022,.072,.044,.012);
- if(type==="shield"){
-   const guard=mesh(g,"bevel",dark,-.22,.91,.573,.56,.94,.07);guard.material=textured(0x4a4a42,true);
-   mesh(g,"shell",0x131916,-.22,1.20,.621,.34,.085,.019);
- }
- if(heavy){
-   const band=[0xa27339,0x737f83,0x933622][k];
-   for(let i=0;i<4;i++)mesh(g,"bevel",band,(i-1.5)*.096,1.41,.255,.09,.061,.036);
-   for(let s of [-1,1])mesh(g,"hull",dark,s*.117,1.945,.023,.087,.147,.143);
- }else if(type==="medic")for(const [w,h] of [[.104,.033],[.033,.104]])mesh(g,"shell",0xd9dad5,0,1.34,.193,w,h,.014);
+ if(type==="medic"){plate(light,0,1.25,.413,.27,.08,.04,true);plate(light,0,1.25,.414,.08,.27,.04,true)}
  return g;
 }
-function buildEnemyModel(type){return uniformBody(type)}
+function buildEnemyModel(type,accent){return robotChassis(type,false,0,accent)}
 function aura(parent,tint,x,y,z,size){
   if(!cache.has("aura-map")){
     const canvas=document.createElement("canvas");canvas.width=canvas.height=96;
@@ -2972,7 +2758,7 @@ function bossRite(e,p,dt){
   return true;
 }
 function guardianModel(k){
- const g=uniformBody("boss",true,k);actorLayer.add(g);
+ const g=robotChassis("boss",true,k);actorLayer.add(g);
  const scale=[1.24,1.37,1.51][k];g.scale.setScalar(scale);
  const coreGroup=group(g),crown=group(g);
  const legs=[g.getObjectByName("stride-1"),g.getObjectByName("stride1")];
@@ -2999,7 +2785,7 @@ function showDuel(root){
   function choose(n){
     size=n;setLabel("practice",n+"v"+n+" 연습 시작");
     root.querySelectorAll("[data-size]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.size===n)));
-    setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · "+(pvpAccess.active?"PvP 조준 보조 ON":"수동 조준"));
+    setLabel("rules",n*2+"명 · 5판 3선승 · 60초 · "+"수동 조준");
   }
   root.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>choose(+b.dataset.size));choose(1);
   $("practice").onclick=()=>practiceTeam(size,+$("botLevel").value);
@@ -3168,7 +2954,7 @@ function roomView(){
     return '<section><button data-side="'+t+'" aria-pressed="'+(list.find(p=>p.id===me)?.team===t)+'">'+name+' '+ids.length+'/'+n+'</button>'+ids.map(p=>'<p>'+(p.id===me?'● 나 · ':'')+'P'+(p.id+1)+(p.id===0?' (방장)':'')+'</p>').join("")+'</section>';
   }).join("")+'</div><p>팀 이름을 눌러 빈자리로 이동 · 5판 3선승</p>'+(s.host?'<button id="battle" class="primary" '+(full?'':'disabled')+'>경기 시작</button>':'');
   $("invite").onclick=async e=>{
-    const b=e.currentTarget,url=location.origin+location.pathname+"?v=44#room="+s.code;
+    const b=e.currentTarget,url=location.origin+location.pathname+"?v=45#room="+s.code;
     try{await navigator.clipboard.writeText(url);b.textContent="복사 완료"}catch{window.prompt("링크 복사",url)}
   };
   $("waiting").querySelectorAll("[data-side]").forEach(b=>b.onclick=()=>{
@@ -3277,7 +3063,7 @@ function startTeam(){
     users[id]={id,team,kills:0,deaths:0,spawn,...spawn,hp:100,life:0,wait:0,shield:0,last:-1,out:false};
   }
   duel={users,difficulty:s.difficulty,practice:!!s.practice,id:s.id,host:s.host,size:s.size,team:users[s.id].team,score:[0,0],next:0,locked:2,alive:true,ready:new Set(),round:1,seconds:60,deciding:false};
-  mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=canAssist()&&pvpAccess.active;$("auto").disabled=!canAssist();
+  mode="duel";weapons[0]=standardGuns[0];weapons[1]=standardGuns[1];input.auto=false;$("auto").disabled=true;
   start(0);
   if(screen!=="play"){leaveRoom();return}
   run.ready=true;show("ready",false);
@@ -3303,7 +3089,7 @@ function spawnLocal(){
 const teamTemplates=[];
 function fieldUnit(team){
   if(!teamTemplates[team]){
-    const g=buildEnemyModel(team?"runner":"sentry");
+    const g=buildEnemyModel(team?"runner":"sentry",teamColors[team]);
     for(const child of [...g.children]){
       if(!child.isGroup||child.name.startsWith("stride"))continue;
       child.updateMatrix();
@@ -3320,6 +3106,10 @@ function fieldUnit(team){
   const body=teamTemplates[team].clone();actorLayer.add(body);return body;
 }
 // One instance stream per repeated part, preserving per-limb motion and culling.
+function clearBatches(assets){
+  if(assets.squad)for(const {batch} of assets.squad){actorLayer.remove(batch);batch.dispose()}
+  assets.squad=null;
+}
 function batchSquad(){
   if(!touch||renderer.ctx||run.combatants.length<3)return;
   const groups=new Map();
@@ -3483,6 +3273,7 @@ function duelStep(dt){
 
 }
 function challengeWave(){
+  clearBatches(run);
   if(mode==="duel"){teamModels();return}
   run.stage=(run.stage||0)+1;
   run.between=0;run.objective=null;
@@ -3502,6 +3293,7 @@ function challengeWave(){
     g.position.set(x,0,z);const hp=Math.ceil(foes[type].hp*(1.22+.2*n));
     return {type,g,x,z,hp,max:hp,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")],stride:0,strafe:i%2?1:-1,wind:0,flash:0,attack:.85+.13*i};
   });
+  batchSquad();
   announce("생존전 · "+n+"웨이브",1.6);
 }
 function endMatch(title){
@@ -3529,14 +3321,6 @@ function endMatch(title){
 const issuer={"kty":"EC","x":"Ox9mx1eH-KUKerw3fjhOcxi75Mt1aASP9JiGKfZ4R2o","y":"x4FubyZPAIp4aaO96rpBbkjdRawtk8c2JpaakvzqfwQ","crv":"P-256"},ec={name:"ECDSA",namedCurve:"P-256"},signParams={name:"ECDSA",hash:"SHA-256"};
 function randomId(){return Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,"0")).join("").toUpperCase()}
 function giftBytes(body){return new TextEncoder().encode("EclipseFront/coins/"+body)}
-async function issueGift(file,id,amount){
-  if(!/^[A-F0-9]{12}$/.test(id)||!Number.isInteger(amount)||amount<1||amount>1000000)throw Error("받는 ID와 금액(1~100만)을 확인하세요.");
-  const key=await crypto.subtle.importKey("jwk",JSON.parse(await file.text()),ec,false,["sign"]);
-  const body=[id,amount,randomId()].join(".");
-  const signature=await crypto.subtle.sign(signParams,key,giftBytes(body));
-  const token=body+"."+btoa(String.fromCharCode(...new Uint8Array(signature))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-  await verifyGift(token);return token;
-}
 async function verifyGift(token){
   if(!/^[A-F0-9]{12}\.[1-9]\d{0,6}\.[A-F0-9]{12}\.[\w-]{86}$/.test(token))throw Error("지급 링크를 확인하세요.");
   const [id,value,nonce,sig]=token.split(".");
@@ -3556,59 +3340,16 @@ async function redeemGift(token){
   if(!persistenceAvailable){profile.receipts.pop();profile.coins-=amount;throw Error("저장 공간을 확인하세요.")}
   return amount;
 }
-// A fresh challenge is signed locally. Keep only the authorization flag in this page.
-const pvpAccess=(()=>{
-  let verified=false,enabled=false;
-  async function unlock(file){
-    if(!file||file.size>8192)throw Error("file");
-    const challenge=new TextEncoder().encode("EclipseFront/pvp/"+randomId()+randomId());
-    const key=await crypto.subtle.importKey("jwk",JSON.parse(await file.text()),ec,false,["sign"]);
-    const publicKey=await crypto.subtle.importKey("jwk",issuer,ec,false,["verify"]);
-    const proof=await crypto.subtle.sign(signParams,key,challenge);
-    if(!await crypto.subtle.verify(signParams,publicKey,proof,challenge))throw Error("key");
-    verified=enabled=true;
-  }
-  return Object.freeze({unlock,lock(){verified=enabled=false},get allowed(){return verified},
-    get active(){return verified&&enabled},toggle(){if(verified)enabled=!enabled}});
-})();
 function onlineMatch(){return !!duel&&!duel.practice}
-function canAssist(){return onlineMatch()&&pvpAccess.allowed}
 function giftPanel(root){
   if(!profile.giftId){profile.giftId=randomId();save()}
-  root.innerHTML='<div class="panel-head"><h2>코인 지급·수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p><details id="adminPanel"><summary>관리자 패널 · 무기 / PvP / 코인</summary><label>관리자 인증 파일<input type="file" id="adminKey" accept=".json,application/json"></label><button id="enablePvp" class="primary">관리자 인증</button><p id="accessMsg" role="status"></p><p>이 탭에서만 적용 · 켜진 동안 조준점 근처의 적을 추적 · 발사는 직접</p><hr><h3>코인 지급</h3><label>받는 ID<input id="recipient" maxlength="12" placeholder="12자리 ID"></label><label>지급 코인<input type="number" id="amount" min="1" max="1000000" inputmode="numeric" value="1000"></label><button id="issue">지급 링크 만들기</button><p role="status" id="issued"></p><div id="generated" hidden><textarea readonly id="giftLink" aria-label="발급한 링크"></textarea><button id="copyGift">링크 복사</button></div></details></div>';
+  root.innerHTML='<div class="panel-head"><h2>코인 수령</h2><button class="quiet" data-panel-back>돌아가기</button></div><div class="gifts"><p>내 ID · 이 브라우저에서만 수령 가능</p><strong id="myId"></strong> <button id="copyId">복사</button><textarea id="voucher" rows="2" placeholder="지급 링크 붙여넣기" aria-label="지급 링크"></textarea><button class="primary" id="claim">코인 받기</button><p role="status" id="giftMsg"></p></div>';
   setLabel("myId",profile.giftId);
-  const unlock=$("enablePvp"),keyFile=$("adminKey"),message=$("accessMsg");
-  const controls=document.createElement("div");
-  controls.className="tracking";
-  controls.innerHTML='<h3>추적 감도</h3><div class="actions">'+trackingModes.map((m,i)=>'<button data-speed="'+i+'">'+m.name+'</button>').join("")+'</div><small>직접 시점을 움직이면 보조가 잠시 멈춰요. 엄폐한 적은 추적하지 않아요.</small>';
-  controls.insertAdjacentHTML("afterbegin",'<button id="inkEquip"></button><small>캠페인·던전의 소총을 대체해요. 발사로 해 참격, 각성 100%에서 E로 영역전개.</small>');
-  message.after(controls);
-  $("inkEquip").onclick=()=>{if(pvpAccess.allowed){armEnabled=!armEnabled;refresh()}};
-  const buttons=controls.querySelectorAll("[data-speed]");
-  buttons.forEach((b,i)=>b.onclick=()=>{if(pvpAccess.allowed){tracking=i;refresh()}});
-  function refresh(){
-    controls.hidden=!pvpAccess.allowed;
-    if(controls.hidden)armEnabled=false;
-    $("inkEquip").textContent=armEnabled?"적월의 팔 · 장착 해제":"적월의 팔 장착";
-    buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tracking===i)));
-    unlock.textContent=pvpAccess.allowed?"관리자 인증 해제":"관리자 인증";
-    message.textContent=pvpAccess.allowed?"인증 완료 · 경기 중 보조 버튼 또는 M으로 전환":"";
-  }
-  refresh();
-  unlock.onclick=async()=>{
-    if(pvpAccess.allowed){pvpAccess.lock();refresh();return}
-    if(!keyFile.files?.length){message.textContent="먼저 관리자 인증 파일을 선택하세요.";return}
-    unlock.disabled=true;
-    try{await pvpAccess.unlock(keyFile.files[0]);refresh()}
-    catch{message.textContent="관리자 파일을 확인하세요."}
-    finally{keyFile.value="";unlock.disabled=false}
-  };
   const token=location.hash.startsWith("#gift=")?location.hash.slice(6):"";
   $("voucher").value=token;
   if(token) $("claim").textContent="코인 받기";
   async function copy(value,node){try{await navigator.clipboard.writeText(value);node.textContent="복사 완료"}catch{node.textContent="길게 눌러 복사하세요"}}
   $("copyId").onclick=e=>copy(profile.giftId,e.currentTarget);
-  $("copyGift").onclick=e=>copy($("giftLink").value,e.currentTarget);
   $("claim").onclick=async e=>{
     const button=e.currentTarget;button.disabled=true;
     try{
@@ -3618,18 +3359,7 @@ function giftPanel(root){
     }catch(err){if($("giftMsg"))setLabel("giftMsg",err.message)}
     finally{button.disabled=false}
   };
-  $("issue").onclick=async e=>{
-    const button=e.currentTarget,msg=$("issued"),box=$("generated"),link=$("giftLink");
-    box.hidden=true;button.disabled=true;
-    const id=$("recipient").value.trim().toUpperCase(),amount=Number($("amount").value);
-    try{
-      const gift=await issueGift($("adminKey").files[0],id,amount);
-      link.value=location.origin+location.pathname+"?v=44#gift="+gift;
-      msg.textContent=id+" · "+amount.toLocaleString()+" 코인 · 아래 링크만 전달하세요.";
-      box.hidden=false;setLabel("copyGift","링크 복사");
-    }catch{msg.textContent="인증 파일, 받는 ID, 금액(1~100만)을 확인하세요."}
-    finally{button.disabled=false}
-  };
+
 }
 
 function renderHome(panel=homePanel) {
@@ -3841,11 +3571,6 @@ function start(index,elite=false) {
     if(!profile.job)profile.job=1;
     run.hero={glyphs:[],storm:0,bloom:0,fury:0,route:run.vault?0:questRoute,seals:0,twin:0,spirit:profile.sky[1]?35:20,eclipse:0,casts:0,guard:0,retaliate:0,regen:5,boost:0,moon:0,next:0};
   }
-  if(run.hero&&armEnabled&&pvpAccess.allowed){
-    run.arm=armModel??=makeArm();viewScene.add(run.arm.root);
-    run.hero.spirit=100;run.slant=1;
-  }
-  show("inkSky",false);
   show("artFlash",false);
   document.querySelector('[data-act="pulse"]').textContent=run.hero?art()[0]:"펄스";
   if(preview?.index===index){
@@ -3975,7 +3700,6 @@ function warmEncounterAssets(assets){
   gunRig=rifle;
 }
 function retireRunVisuals(){
-  if(run?.arm){viewScene.remove(run.arm.root);held.visible=true;show("inkSky",false)}
   if(!run) return;
   removeAltar();
   disposeHazards();
@@ -4006,6 +3730,7 @@ function releaseEffects(assets){
 }
 const spawnPoints=[[-11.1,-6.15],[11.1,-6.15],[0,-9],[-10,-9],[9,-9],[-14,1],[14,1]];
 function advance() {
+  clearBatches(run);
   run.wave++; run.between=0;
   if(run.vault){run.curseTime=5;if(run.wave===3)run.wave=4}
   if(run.hero)run.hero.storm=run.hero.bloom=run.hero.fury=0;
@@ -4029,6 +3754,7 @@ function advance() {
       const g=ordinaryModel(type); g.position.set(x,0,z);
       return {type,x,z,hp,max:hp,g,legs:[g.getObjectByName("stride-1"),g.getObjectByName("stride1")],stride:0,strafe:i%2?1:-1,attack:.9+i*.22,flash:0,wind:0};
     });
+    batchSquad();
     announce(run.vault?vaults[run.index][0]+" · "+run.wave+"구역":run.objective?goalInfo[run.objective.kind].tip:`교전 ${run.wave} / 3`,run.objective?3:1.3);
   }
 }
@@ -4133,7 +3859,6 @@ function clearInput() {
   const pointers=[[$("world"),drag?.id],[$("stick"),stickId],[$("touch-fire"),fireId]];
   drag=null; stickId=null; fireId=null;
   for(const [element,id] of pointers) if(id!=null&&element.hasPointerCapture?.(id)) element.releasePointerCapture(id);
-  if(duel)duel.focus=null;
   keys.clear(); input.shoot=false; input.tap=0; input.ads=false; input.stickX=0; input.stickY=0; input.manualLook=0;
   $("touch-aim").setAttribute("aria-pressed","false");
   $("cross").classList.remove("ads","scope");
@@ -4382,84 +4107,18 @@ function shootTrace(origin,direction,range) {
   }
   return {distance,enemy,weak};
 }
-// Online assistance turns the view only. Normal crosshair, recoil, spread and hit tests still apply.
-// Track the rendered torso. Drop focus immediately if the current network
-// position or the visible model goes behind cover.
-let tracking=1;
-const trackingModes=[
-  {name:"부드럽게",speed:.58,gain:8,response:13,lead:.055},
-  {name:"정밀 추적",speed:.94,gain:12,response:20,lead:.085},
-  {name:"빠른 대응",speed:1.28,gain:15,response:24,lead:.095}
-];
 // Keep the capture area consistent on screen while zooming. A wider
 // release boundary prevents flickering near the edge of the reticle.
-function focusLimit(p,online,held){
-  const degrees=online?(held?9:6):(held?14:10);
+function focusLimit(p,held){
+  const degrees=held?14:10;
   const zoom=1+(p.slot===0?1.5:.5)*(p.adsBlend||0);
   return Math.cos(Math.atan(Math.tan(degrees*Math.PI/180)/zoom));
-}
-function followFocus(dt){
-  const d=duel,p=run.player;
-  if(!d)return;
-  if(!input.auto||!canAssist()||!pvpAccess.active||!d.alive||d.locked>0||!p.hp||
-     input.manualLook>0||p.dashTime>0||dt<=0||dt>.1){
-    d.focus=null;return;
-  }
-  const f=d.focus,origin=eye(),forward=aimVector(input.yaw,input.pitch);
-  const ads=p.adsBlend||0,dir=new T.Vector3(),snapshot=new T.Vector3();
-  const acquire=focusLimit(p,true,false),release=focusLimit(p,true,true);
-  let best=null,score=-Infinity;
-  for(const e of run.combatants){
-    const u=d.users[e.id];
-    if(!u?.hp||e.team===d.team||!e.g.visible)continue;
-    const held=f&&f.id===e.id&&f.life===u.life;
-    const v=e.g.position;
-    dir.set(v.x,1.28,v.z).sub(origin);
-    const distance=dir.length();
-    if(distance<.45||distance>weapons[p.slot].range)continue;
-    dir.multiplyScalar(1/distance);
-    const alignment=dir.dot(forward);
-    if(alignment<(held?release:acquire)||traceCover(origin,dir,distance)<distance-.01)continue;
-    const priority=alignment+(held?(1-acquire)*.3:0);
-    if(priority<=score)continue;
-    snapshot.set(u.x,1.28,u.z).sub(origin);
-    const range=snapshot.length();
-    if(range<.45||Math.hypot(v.x-u.x,v.z-u.z)>2.4||
-       traceCover(origin,snapshot.multiplyScalar(1/range),range)<range-.01)continue;
-    best={id:e.id,life:u.life,x:v.x,z:v.z,distance};score=priority;
-  }
-  if(!best){d.focus=null;return}
-  if(!f||f.id!==best.id||f.life!==best.life){
-    d.focus={...best,age:0,vx:0,vz:0,yawRate:0,pitchRate:0};return;
-  }
-  const dx=best.x-f.x,dz=best.z-f.z;
-  if(Math.hypot(dx,dz)>1.6){d.focus=null;return}
-  const mode=trackingModes[tracking],filter=1-Math.exp(-dt*14);
-  f.vx+=(clamp(dx/dt,-9,9)-f.vx)*filter;
-  f.vz+=(clamp(dz/dt,-9,9)-f.vz)*filter;
-  f.x=best.x;f.z=best.z;f.age+=dt;
-  const ramp=clamp((f.age-.04)/.12,0,1);
-  const lead=Math.min(mode.lead,best.distance*.035/Math.max(.01,Math.hypot(f.vx,f.vz)))*ramp;
-  dir.set(f.x+lead*f.vx,1.28,f.z+lead*f.vz).sub(origin);
-  const length=dir.length();
-  if(traceCover(origin,dir.normalize(),length)<length-.01)dir.set(f.x,1.28,f.z).sub(origin).normalize();
-  const delta=Math.atan2(dir.x,-dir.z)-input.yaw;
-  const yaw=Math.atan2(Math.sin(delta),Math.cos(delta)),pitch=Math.asin(dir.y)-input.pitch;
-  const error=Math.hypot(yaw,pitch),dead=.0016-.0007*ads;
-  const gain=ramp*Math.min(mode.gain,mode.speed*(1-.18*ads)/Math.max(.001,error));
-  const weight=1-Math.exp(-dt*mode.response);
-  f.yawRate+=(yaw*gain-f.yawRate)*weight;
-  f.pitchRate+=(pitch*gain-f.pitchRate)*weight;
-  // Brake each axis at the target, including when a strafe reverses.
-  const turn=(rate,gap)=>Math.sign(gap)*clamp(Math.sign(gap)*rate*dt,0,Math.max(0,Math.abs(gap)-dead));
-  input.yaw+=turn(f.yawRate,yaw);
-  input.pitch=clamp(input.pitch+turn(f.pitchRate,pitch),-1.05,1.16);
 }
 function aimPoint() {
   const p=run.player, weapon=weapons[p.slot];
   const origin=eye(), forward=aimVector(input.yaw,input.pitch);
   if(!duel&&input.auto&&input.manualLook<=0&&!p.dashTime){
-    const acquire=focusLimit(p,false,false),release=focusLimit(p,false,true);
+    const acquire=focusLimit(p,false),release=focusLimit(p,true);
     let best, selected, rating=-Infinity;
     for(const enemy of targets()){
       if(enemy.hp<=0) continue;
@@ -4490,7 +4149,6 @@ function swap(slot=1-run.player.slot) {
   sound(224,.09,.055,"square",.6);
 }
 function reload() {
-  if(armOn())return;
   const p=run.player, w=weapons[p.slot];
   if(p.reload>0 || p.mag[p.slot]===w.ammo) return;
   p.reload=w.reload*(!duel&&profile.talent==="quick"?.72:1);
@@ -4556,6 +4214,12 @@ function damage(enemy, amount, weak=false) {
   if(enemy.hp>0) return;
   if(enemy.kind){ completeNode(enemy); return; }
   run.kills++;gainSpirit(12);
+  run.chain=run.clock<run.chainLimit?run.chain+1:1;
+  run.chainLimit=run.clock+3;
+  if(boss||run.chain>=2){
+    setLabel("chain",boss?"CORE OFFLINE":run.chain+" × BREAK");
+    run.chainUntil=run.clock+1;
+  }
   const coins=Math.round((boss?100+run.index*50:10+run.index*3)*(run.elite?1.5:1));
   profile.coins+=coins;run.earnedCoins=(run.earnedCoins||0)+coins;
   run.coinUntil=run.clock+1.4;run.lastCoins=coins;
@@ -4578,7 +4242,6 @@ function damage(enemy, amount, weak=false) {
 function fire(aim) {
   const p=run.player, w=weapons[p.slot];
   if((duel&&(!p.hp||duel.locked>0))||p.reload>0||p.shot>0||run.boss?.arrival) return false;
-  if(armOn())return cut(aim);
   if(!p.mag[p.slot]){ reload(); return true; }
   p.mag[p.slot]--; p.shot=w.delay;
   const accuracy=(1-.68*p.adsBlend)*(p.moving?1.68:1);
@@ -4684,15 +4347,19 @@ function tracer(x,y,z,ex,ey,ez,shade,life,thickness) {
   g.quaternion.copy(rotation);
   run.traces.push({g,life});
 }
+const sparkPool=[];
 function burst(x,y,z,shade,count) {
   const limit=touch?96:run.sparkMesh.instanceMatrix.count;
   // Reserve room for fresh impacts even when a finishing shot triggers
   // several overlapping bursts. Leave boss and hazard effects intact.
   const compact=touch&&mobileRatio<=.55&&!run.boss;
   const allowed=Math.min(limit-run.sparks.length,touch?Math.ceil(count*(compact?.28:mobileRatio<.9?.43:.65)):count);
-  const tint=new T.Color(shade);
+  if(allowed<=0)return;
   for(let i=0;i<allowed;i++){
-    run.sparks.push({x,y,z,tint,size:(compact?.10:.08)+Math.random()*.14,vx:(Math.random()-.5)*7,vy:.6+Math.random()*5,vz:(Math.random()-.5)*7,life:.16+Math.random()*(compact?.21:.36)});
+    const a=sparkPool.pop()||{tint:new T.Color()};
+    a.tint.set(shade);a.x=x;a.y=y;a.z=z;a.size=(compact?.10:.08)+Math.random()*.14;
+    a.vx=(Math.random()-.5)*7;a.vy=.6+Math.random()*5;a.vz=(Math.random()-.5)*7;
+    a.life=.16+Math.random()*(compact?.21:.36);run.sparks.push(a);
   }
 }
 function waveEffect(x,z,r,shade,life) {
@@ -5071,7 +4738,7 @@ function normalStep(dt) {
     e.g.position.set(e.x,Math.abs(swing)*.046,e.z);
     e.g.rotation.x=-e.flash*.38;
   }
-  run.combatants=run.combatants.filter(e=>e.hp>0);
+  if(run.combatants.some(e=>e.hp<=0))run.combatants=run.combatants.filter(e=>e.hp>0);
   const secured=goalStep(dt);
   if(secured&&!run.combatants.length && run.between===0){
     run.between=2.55;
@@ -5193,7 +4860,7 @@ function visualStep(dt) {
   kept=0;
   for(const spark of run.sparks){
     spark.life-=dt;
-    if(spark.life<=0) continue;
+    if(spark.life<=0){if(sparkPool.length<256)sparkPool.push(spark);continue}
     spark.x+=spark.vx*dt; spark.y+=spark.vy*dt; spark.z+=spark.vz*dt;
     spark.vy-=10*dt; spark.size*=1-dt*2.9;
     run.sparks[kept++]=spark;
@@ -5216,6 +4883,8 @@ function syncSparks(sparks=run.sparks){
   if(sparks.length) uploadInstances(sparkMesh);
 }
 function updateHud(includeRadar=true) {
+  $("hud").classList.toggle("team-score",!!duel);
+  show("chain",run.clock<run.chainUntil);
   const p=run.player, w=weapons[p.slot], boss=run.boss;
   spiritHud();
   if(run.hero&&boss)setLabel("wallet",paths[profile.job-1][profile.paths[profile.job-1]][0]+" · 제단 "+run.hero.seals+"/3");
@@ -5232,7 +4901,7 @@ function updateHud(includeRadar=true) {
     const waiting=d.host&&d.users.some(u=>!u.out&&!d.ready.has(u.id));
     setLabel("objective",waiting?"전장 준비 "+d.ready.size+" / "+(2*d.size):d.locked>0?"준비 "+Math.ceil(d.locked):(!p.hp?"탈락 · ":"")+(d.deciding?"연장전":Math.ceil(d.seconds)+"초")+" · 생존 "+remaining.join(" : "));
   }else if(mode==="survival")setLabel("objective","생존전 "+run.stage+"차 · 남은 적 "+run.combatants.length);
-  else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"지휘관의 헬멧을 조준"):`교전 ${run.wave}/${run.vault?2:3} · 남은 적 ${run.combatants.length}`);
+  else setLabel("objective",boss?(boss.arrival?"수호자 접근 중":"광학 코어를 조준"):`교전 ${run.wave}/${run.vault?2:3} · 남은 적 ${run.combatants.length}`);
   show("boss-arrival",!!boss?.arrival);
   if(boss?.arrival) $("arrival-progress").style.transform=`scaleX(${boss.arrival.elapsed/boss.arrival.duration})`;
   if(mode==="rush")setLabel("sector","보스 러시 "+run.stage+" / 3");
@@ -5271,10 +4940,9 @@ function updateHud(includeRadar=true) {
   setLabel("health",Math.ceil(p.hp)+" / "+p.maxHp);
   $("hp").style.transform=`scaleX(${p.hp/p.maxHp})`;
   setLabel("skills",duel?"대시 "+(p.dash>0?p.dash.toFixed(1):"준비"):`대시 ${p.dash>0?p.dash.toFixed(1):"준비"}　${run.hero?"Q "+art()[0]:"펄스"} ${p.pulse>0?p.pulse.toFixed(1):"준비"}　수리 ${p.charges}`);
-  setLabel("touch-fire",armOn()?"해":"발사");
-  setLabel("ammo",armOn()?"해 · ∞":p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
-  setLabel("gunname",armOn()?"적월의 팔":w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
-  setLabel("auto",duel&&!canAssist()?"오토 제한":input.auto?(duel?trackingModes[tracking].name:"오토 ON"):(duel?"보조 OFF":"오토 OFF"));
+  setLabel("ammo",p.reload>0?`장전 ${p.reload.toFixed(1)}`:`${p.mag[p.slot]} / ${w.ammo}`);
+  setLabel("gunname",w.name+(p.adsBlend>.97?(p.slot===0?" · 2.5×":" · 1.5×"):""));
+  setLabel("auto",duel?"수동 조준":input.auto?"오토 ON":"오토 OFF");
   const auto=$("auto");
   if(auto.getAttribute("aria-pressed")!==String(input.auto)) auto.setAttribute("aria-pressed",String(input.auto));
   if(!touch) $("hit").style.opacity=String(run.flash);
@@ -5341,7 +5009,7 @@ function updateGoalMarkers(goal) {
   }
 }
 function updateRadar() {
-  if(run.clock<run.radarAt) return;
+  if(profile.film||run.clock<run.radarAt) return;
   run.radarAt=run.clock+.085;
   // Keep the tiny radar on a CPU-backed canvas where supported, so its
   // periodic repaint need not switch away from the WebGL context.
@@ -5425,7 +5093,7 @@ function poseCamera(dt) {
   if(viewCamera.fov!==opticFov){ viewCamera.fov=opticFov; viewCamera.updateProjectionMatrix(); }
   p.stride+=dt*(p.dashTime>0?18:p.moving?12:2);
   const bob=reduceMotion.matches?0:Math.sin(p.stride)*sway*(1-p.adsBlend*.97);
-  const shake=reduceMotion.matches?0:run.shake*.022;
+  const shake=reduceMotion.matches?0:run.shake*(profile.film?.009:.022);
   camera.position.set(p.x+Math.cos(input.yaw)*bob*.026,eyeHeight+Math.abs(bob)*.027+(Math.random()-.5)*shake,p.z+Math.sin(input.yaw)*bob*.026);
   camera.rotation.set(input.pitch+p.recoilPitch,-input.yaw-p.recoilYaw,-bob*.006);
   camera.updateMatrixWorld();
@@ -5444,8 +5112,7 @@ function poseCamera(dt) {
   gunRig.flash.rotation.z=run.clock*9;
   if(touch&&viewScene.userData.key) viewScene.userData.key.intensity=3.8+Math.min(2.2,p.muzzle*35);
   gunRig.flashLight.intensity=p.muzzle*92;
-  poseArm(p);
-  if(touch&&!armOn()){
+  if(touch){
     const stable=!p.reload&&!p.kick&&!p.moving&&!run.boss?.arrival&&p.aimTime===0&&!input.ads;
     if(!stable||run.lastGun!==gunRig||run.lastAspect!==viewCamera.aspect)selectGunFaces();
     run.lastGun=stable?gunRig:null;run.lastAspect=viewCamera.aspect;
@@ -5576,7 +5243,6 @@ function step(dt,present=true) {
   if(p.dashTime>0) move(p,p.dashX*24*dt,p.dashZ*24*dt,.47);
   else move(p,m.x*speed*dt,m.z*speed*dt,.47);
   if(duel&&!p.hp)p.dashTime=0;
-  if(duel&&input.auto)followFocus(dt);
   const aim=duel?null:aimPoint();
   run.hasAimLock=!!aim?.lock;
   if(aim?.lock){
@@ -5592,7 +5258,6 @@ function step(dt,present=true) {
   }
   input.tap=Math.max(0,input.tap-dt);
   if(duel&&!duel.alive)return;
-  if(run.domain)domainStep(dt);
   if(run.hero)heroStep(dt);
   if(run.vault)vaultStep(dt);
   if(duel)duelStep(dt);else if(run.boss)bossStep(dt);else normalStep(dt);
@@ -5707,6 +5372,7 @@ function controlCode(event) {
 }
 window.addEventListener("keydown",event=>{
   const code=controlCode(event);
+  if(code==="KeyH"&&screen==="play"&&!event.repeat){toggleFilm();return}
   if(code==="Tab"&&(screen==="graphics"||screen==="pause"||screen==="upgrade"||screen==="result")){
     const dialog=$(screen==="graphics"?"graphics-recovery":"modal");
     const buttons=Array.from(dialog.querySelectorAll("button:not(:disabled)"));
@@ -5730,7 +5396,6 @@ window.addEventListener("keyup",event=>keys.delete(controlCode(event)));
 function look(dx,dy,sensitivity) {
   if(!Number.isFinite(dx)||!Number.isFinite(dy)) return;
   if(input.auto&&(dx||dy)){
-    if(duel)duel.focus=null;
     if(run)run.aimTarget=null;
     input.manualLook=.085;
   }
@@ -5848,17 +5513,21 @@ $("gun").onclick=()=>{
   swap(); poseCamera(0); updateHud();
 };
 function toggleAuto() {
-  if(duel){
-    if(!canAssist())return;
-    pvpAccess.toggle();input.auto=pvpAccess.active;duel.focus=null;
-    if(screen==="play")updateHud();return;
-  }
+  if(duel)return;
   if(run)run.aimTarget=null;
   input.auto=!input.auto; profile.autoAim=input.auto; save();
   if(screen==="play") updateHud();
 }
 instantAction($("spirit"),awaken);
 instantAction($("auto"),toggleAuto);
+function paintFilm(){
+  document.body.classList.toggle("film",profile.film);
+  $("film").setAttribute("aria-pressed",String(profile.film));
+  setLabel("film",profile.film?"촬영 ON":"촬영 OFF");
+}
+function toggleFilm(){profile.film=!profile.film;paintFilm();save()}
+$("film").onclick=toggleFilm;
+paintFilm();
 $("gifts").onclick=()=>renderHome("gifts");
 $("versus").onclick=()=>renderHome("duel");
 $("extra").onclick=()=>renderHome("modes");
@@ -5869,7 +5538,7 @@ $("deploy").onclick=()=>{
   renderHome(homePanel==="deploy"?"":"deploy");
 
 };
-$("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer&&!renderer.ctx&&persistenceAvailable&&!lobby&&!pvpAccess.allowed){location.reload();return}if(renderer)resize();renderHome();};
+$("quality").onclick=()=>{profile.economy=!profile.economy;save();if(renderer&&!renderer.ctx&&persistenceAvailable&&!lobby){location.reload();return}if(renderer)resize();renderHome();};
 $("shop").onclick=()=>renderHome(homePanel==="shop"?"":"shop");
 $("forge").onclick=()=>renderHome(homePanel==="forge"?"":"forge");
 $("sound").onclick=()=>{ profile.muted=!profile.muted; save(); renderHome(); sound(380,.11,.07); };
