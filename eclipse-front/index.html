@@ -6,30 +6,30 @@
 <meta name="theme-color" content="#071419">
 <title>일식 전선 · Eclipse Front</title>
 <link rel="preload" href="cover.jpg" as="image">
-<link rel="stylesheet" href="style.css?v=44">
+<link rel="stylesheet" href="style.css?v=45">
 <script defer src="three.min.js"></script>
 
-<script defer src="game.js?v=44"></script>
-<style>header #quality{margin-left:auto;margin-right:6px;font-size:12px;padding:8px}.intro .actions{flex-wrap:wrap}#shop{color:#ffe0a1;border-color:#977546}#panel .row button[data-buy]{white-space:nowrap}#bossname{font-size:clamp(10px,1.6vw,15px)}</style></head>
+<script defer src="game.js?v=45"></script>
+<style>header #quality{margin-right:6px;font-size:12px;padding:8px}.intro .actions{flex-wrap:wrap}#shop{color:#ffe0a1;border-color:#977546}#panel .row button[data-buy]{white-space:nowrap}#bossname{font-size:clamp(10px,1.6vw,15px)}</style></head>
 <body>
 <div id="play-surface"><canvas id="world" tabindex="-1" aria-label="3D 전장"></canvas></div>
 <div id="hit"></div>
 <section id="home">
-  <header><span class="brand"><i></i> ECLIPSE FRONT</span><button id="quality" class="quiet" hidden>화질 · 고화질</button><button id="sound" class="quiet">소리 켜짐</button></header>
+  <header><span class="brand"><i></i> ECLIPSE FRONT</span><button id="film" class="quiet" title="촬영용 화면 전환 · H">촬영 OFF</button><button id="quality" class="quiet" hidden>화질 · 고화질</button><button id="sound" class="quiet">소리 켜짐</button></header>
   <main>
     <div class="intro"><div class="eyebrow">CHRONICLE　/　03　　균열의 수문장</div><h1>일식 전선</h1>
-      <p>태양이 사라진 지 일곱 해.<br>세 개의 서약 중 하나를 골라, 마지막 열차에 올라라.</p>
-      <div class="actions"><button id="deploy" class="primary">RPG 캠페인 <span>↗</span></button><button id="hero">직업 선택</button><button id="vault">균열 던전</button><button id="versus">팀 대결 · PvP / AI</button><button id="extra">특별 작전</button><button id="shop">무기 상점</button><button id="gifts">코인 지급·수령</button><button id="forge">장비 공방</button></div>
+      <p>태양이 사라진 지 일곱 해.<br>전투 기체를 깨워 마지막 열차의 길을 열어라.</p>
+      <div class="actions"><button id="deploy" class="primary">RPG 캠페인 <span>↗</span></button><button id="hero">직업 선택</button><button id="vault">균열 던전</button><button id="versus">팀 대결 · PvP / AI</button><button id="extra">특별 작전</button><button id="shop">무기 상점</button><button id="gifts">코인 수령</button><button id="forge">장비 공방</button></div>
     </div>
     <div id="panel" class="panel" hidden></div>
   </main>
   <footer><span id="profile"></span><span id="save-status" role="status" hidden></span><span>PC · 키보드 + 마우스　 /　 모바일 · 자동 조준 · 직접 발사</span></footer>
 </section>
 <section id="hud" hidden aria-label="전투 정보">
-  <div id="inkSky" hidden></div><div class="mission"><div class="eyebrow" id="sector"></div><div id="wallet" style="color:#f5c76a;font-size:12px;font-weight:700"></div><strong id="objective"></strong><div id="goal" hidden></div><div class="track" id="goal-track" hidden><b></b></div><button id="spirit" hidden disabled></button><canvas id="radar" width="176" height="126" aria-label="전장 미니맵"></canvas></div>
+  <div class="mission"><div class="eyebrow" id="sector"></div><div id="wallet" style="color:#f5c76a;font-size:12px;font-weight:700"></div><strong id="objective"></strong><div id="goal" hidden></div><div class="track" id="goal-track" hidden><b></b></div><button id="spirit" hidden disabled></button><canvas id="radar" width="176" height="126" aria-label="전장 미니맵"></canvas></div>
   <div id="bossbar" hidden><div><strong id="bossname"></strong><small id="phase"></small></div><div class="track boss-track"><b id="bosshp"></b></div><div id="rite" hidden><strong id="riteName"></strong><div class="track"><b id="riteTime"></b></div></div><div id="exposure" aria-hidden="true"></div></div>
   <div class="top-actions"><button id="auto" aria-label="오토 조준" aria-pressed="false" class="quiet">오토 OFF</button><button id="pause" class="quiet" aria-label="일시 정지">Ⅱ</button></div>
-  <div id="artFlash" hidden></div><div id="notice" aria-live="polite"></div>
+  <div id="artFlash" hidden></div><div id="chain" hidden></div><div id="notice" aria-live="polite"></div>
   <div id="boss-arrival" hidden>
     <span id="arrival-status">수호자 접근</span><strong id="arrival-name"></strong>
     <div class="track"><b id="arrival-progress"></b></div>
@@ -49,7 +49,7 @@
     <div class="meter"><div><span>체력</span><strong id="health"></strong></div><div class="track"><b id="hp"></b></div><div class="cool" id="skills"></div></div>
     <button id="gun" aria-label="무기 교체" title="무기 교체"><strong id="ammo"></strong><span id="gunname"></span></button>
   </div>
-  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 유지 확대　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 직업 기술　·　E 각성　·　F 수리　·　M 자동 조준　·　Esc 메뉴</div>
+  <div id="tips">WASD 이동　·　마우스 시점　·　클릭 발사　·　우클릭 유지 확대　·　R 장전　·　1/2 무기　·　Space 대시　·　Q 직업 기술　·　E 각성　·　F 수리　·　H 촬영 화면　·　M 자동 조준　·　Esc 메뉴</div>
   <div id="touch" hidden><div id="stick" aria-label="이동 스틱"><b></b></div><button id="touch-fire" aria-label="발사">발사</button><div class="touch-actions"><button data-act="repair">수리</button><button data-act="pulse">펄스</button><button data-act="swap">교체</button><button data-act="reload">장전</button><button id="touch-aim" aria-pressed="false">조준</button><button data-act="dash">대시</button></div></div>
 </section>
 <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden><div class="panel" id="modalbody"></div></div>
