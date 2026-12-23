@@ -1,7 +1,7 @@
 const {chromium,devices}=require("playwright-core"),fs=require("fs"),crypto=require("crypto"),assert=require("assert"),cp=require("child_process");
 (async()=>{const b=await chromium.launch({executablePath:"/usr/bin/google-chrome",args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]});try{
 const k=crypto.generateKeyPairSync("ec",{namedCurve:"prime256v1"}),jwk=key=>JSON.stringify(key.export({format:"jwk"}));
-for(const i of [1,0]){
+for(const i of [0,1]){
 const old=i===1||i===4,low=i===2||i===3;
 const p=await b.newPage({...devices["Pixel 7"],viewport:{width:932,height:430},deviceScaleFactor:1});
 const errors=[];p.on("pageerror",e=>{console.log('ERROR',e.stack);errors.push(e.message)});p.on('console',e=>{if(/Shader Error|GL_INVALID/.test(e.text())){errors.push(e.text());console.log('ERROR',e.text().slice(-400))}});
@@ -9,7 +9,7 @@ await p.addInitScript(()=>{const orig=requestAnimationFrame.bind(window);window.
 await p.route("https://capture.test/**",r=>{const name=new URL(r.request().url()).pathname.slice(1)||"index.html";
 if(/^(index.html|game.js|style.css)$/.test(name)){let body=old?cp.execFileSync("git",["show","44682fc:eclipse-front/"+name],{encoding:"utf8"}):fs.readFileSync("eclipse-front/"+name,"utf8");return r.fulfill({body,contentType:name==="game.js"?"application/javascript":name==="style.css"?"text/css":"text/html"})}
 return r.fulfill({path:"eclipse-front/"+name})});
-await p.addInitScript(low=>localStorage.setItem("eclipse-front-save-v1",JSON.stringify({muted:true,economy:low})),low);
+await p.addInitScript(low=>localStorage.getItem("eclipse-front-save-v1")||localStorage.setItem("eclipse-front-save-v1",JSON.stringify({muted:true,economy:low})),low);
 await p.goto("https://capture.test/");
 console.log("PASS metrics",i,await p.evaluate(old=>{
 profile.muted=true;
@@ -42,7 +42,7 @@ for(let n=0;n<3;n++){
 }
 for(let i=0;i<150;i++)step(1/60,false);
 updateHud();poseCamera(.016);renderFrame();
-return [result,screen,!!run.boss,run.wave];
+return [JSON.stringify(result),screen,!!run.boss,run.wave];
 }));
 const data=(await p.screenshot({type:"jpeg",quality:84})).toString('base64');for(let j=0;j<data.length;j+=6200)console.log("SHOT "+data.slice(j,j+6200));
 assert(await p.evaluate(()=>!!run.boss));
